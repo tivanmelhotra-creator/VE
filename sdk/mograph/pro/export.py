@@ -54,7 +54,7 @@ def phrases(R):
     if R.subs:
         for p in R.subs["_phr"]:
             txt = " ".join(w["w"].strip("*") for w in p["words"])
-            out.append((p["t0"] + 0.06, p["t1"], txt))
+            out.append((p["t0"] + (0 if getattr(R,"technical",False) else .06), p["t1"], txt))
         return out
     ws = R.tl.words
     for i in range(0, len(ws), 4):
@@ -101,6 +101,8 @@ def write_ass(ph, path, W=1080, H=1920, font="Vazirmatn", size=64):
 # ============================================================================================== EDL
 def write_edl(R, path, title=None, reel="AX"):
     """CMX3600: one event per kept source segment (record = edited time) + locator comments per layer / retime."""
+    if getattr(R, "technical", False):
+        raise ValueError("technical scenes have no source footage for a CMX EDL; use pro timeline")
     fps = R.sfps or 30.0
     title = title or os.path.splitext(os.path.basename(R.src))[0]
     lines = [f"TITLE: {title}", "FCM: NON-DROP FRAME", ""]
@@ -142,7 +144,10 @@ def timeline(R):
     ev = sorted(sfx_events(R), key=lambda e: e[0])
     rows.append(f"── sfx: {len(ev)} events: " + ", ".join(f"{e[0]:.2f}:{e[1] if isinstance(e[1], str) else e[1][0]}"
                                                        for e in ev[:40]))
-    rows.append("── camera keys: " + ", ".join(f"{k[0]:.2f}×{k[1]:.2f}" for k in R.cam.keys))
+    if getattr(R, "technical", False):
+        rows.append("── 3D shots: " + ", ".join(f"{s['t']:.2f}:{s['id']}" for s in R.cfg["shots"]))
+    else:
+        rows.append("── camera keys: " + ", ".join(f"{k[0]:.2f}×{k[1]:.2f}" for k in R.cam.keys))
     g = R.spec.get("grade", {})
     if g.get("look") or g.get("lut"):
         rows.append(f"── grade: look={g.get('look')} lut={g.get('lut')} strength={g.get('lut_strength', 1.0)}")
@@ -169,6 +174,8 @@ def chapters(R, min_gap=10.0):
 def best_frame_time(R, n=24):
     """sharpness (Laplacian var) × eye-region contrast (not blinking) × bonus when a hero layer is on screen."""
     import cv2
+    if getattr(R, "technical", False):
+        return min(R.duration * .3, 1.5)
     best, bt = -1.0, R.duration * 0.3
     heroes = [(L["_t0"] + 0.6, L["_t1"]) for L in R.layers if L["type"] in ("kinetic_title", "halo", "aecomp")]
     for i in range(n):

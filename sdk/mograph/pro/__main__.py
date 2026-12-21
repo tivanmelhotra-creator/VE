@@ -1,7 +1,7 @@
 """
 python3 -m mograph.pro <command>      — v19 PRO EDITOR (colour · B-roll · delivery · lint · parallel render · doctor)
 
-  doctor [--fix] [--no-tests]                 environment + caches + all 5 selftests (run FIRST after a reset)
+  doctor [--fix] [--no-tests] [--scene]                 environment + caches + all 5 selftests (run FIRST after a reset)
   selftest                                    regression tests of the pro kit (< 5 s) — must say 12/12
   lint <edit.json>                            spec linter: types, typo'd keys, anchors, files, hero overlaps
   lint-all [root]                             lint every edit_*.json under root (default: projects/)
@@ -13,6 +13,7 @@ python3 -m mograph.pro <command>      — v19 PRO EDITOR (colour · B-roll · de
   edl <edit.json> [-o edit.edl]               CMX3600 EDL of the cut (+ layer markers) for NLE round-trip
   chapters <edit.json>                        YouTube chapters
   thumbnail <edit.json> [--t auto|3.2] [-o thumb.jpg]     best frame, rendered with all layers
+  scene-sheet <edit.json> [--t 1,4,7] [-o sheet.png]  technical QA grid + projected anchors JSON
   frame <edit.json> --t 3.2 [-o f.jpg]        one composited frame (same renderer as v14 frame)
   platform <edit.json> [--to instagram_reels|youtube_shorts|tiktok|youtube|instagram_feed|linkedin]
   render <edit.json> [-j 2] [--chunk 4] [--preview] [--start a --end b] [--crf 17] [--profile master|web|social]
@@ -46,6 +47,7 @@ def main(argv=None):
     ap.add_argument("-o", "--out")
     ap.add_argument("--fix", action="store_true")
     ap.add_argument("--no-tests", action="store_true")
+    ap.add_argument("--scene", action="store_true", help="include the optional Three.js/SwiftShader regression suite")
     ap.add_argument("--src")
     ap.add_argument("--spec")
     ap.add_argument("--fmt", default="all")
@@ -105,7 +107,7 @@ def main(argv=None):
         return st()
     if cmd == "doctor":
         from .doctor import doctor
-        return 1 if doctor(a.fix, not a.no_tests) else 0
+        return 1 if doctor(a.fix, not a.no_tests, scene=a.scene) else 0
     if cmd == "lint":
         from .lint import run
         return run(A[0])
@@ -144,10 +146,13 @@ def main(argv=None):
                       ("white", [1, 1, 1]), ("skin", [.85, .62, .50]), ("sky", [.45, .65, .90]), ("grass", [.3, .55, .2])):
             print(f"  {nm:<9} {c} → {np.round(sample(L3, np.array(c, np.float32)), 3).tolist()}")
         return 0
+    if cmd == "scene-sheet":
+        from ..three_scene.__main__ import sheet
+        return sheet(A[0], a.out, a.t)
     if cmd in ("timeline", "captions", "edl", "chapters", "thumbnail", "platform", "frame"):
-        from ..v14.compositor import Renderer
+        from ..three_scene import make_renderer
         from . import export as EX
-        R = Renderer(A[0])
+        R = make_renderer(A[0])
         base = os.path.dirname(os.path.abspath(A[0]))
         name = os.path.splitext(os.path.basename(A[0]))[0]
         if cmd == "timeline":
@@ -167,7 +172,11 @@ def main(argv=None):
         elif cmd in ("thumbnail", "frame"):
             import cv2
             t = EX.best_frame_time(R) if (a.t == "auto" and cmd == "thumbnail") else float(a.t if a.t != "auto" else 1.0)
-            img, _ = R.render(t)
+            try:
+                img, _ = R.render(t)
+            finally:
+                if getattr(R, "technical", False):
+                    R.close()
             os.makedirs(os.path.join(base, "out"), exist_ok=True)
             p = a.out or os.path.join(base, "out", f"{name}_{'thumb' if cmd == 'thumbnail' else f'f{t:.2f}'}.jpg")
             cv2.imwrite(p, img, [cv2.IMWRITE_JPEG_QUALITY, 92])
