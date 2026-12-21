@@ -1,10 +1,33 @@
 import {createInterface} from 'node:readline';
+import {existsSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {validate} from './scene.mjs';
 
 const rl=createInterface({input:process.stdin,crlfDelay:Infinity});
 const send=o=>process.stdout.write(JSON.stringify(o)+'\n');
 let browser, page;
+
+function chromiumOpts() {
+  const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox'];
+  const envPath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if(envPath && existsSync(envPath)) return {executablePath:envPath, args};
+  return {args};
+}
+
+async function launchChromium(chromium) {
+  const opts=chromiumOpts();
+  try {
+    return await chromium.launch(opts);
+  } catch (err) {
+    if(!opts.executablePath) {
+      for(const fallback of ['/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome']) {
+        if(existsSync(fallback)) return await chromium.launch({...opts, executablePath:fallback});
+      }
+    }
+    throw err;
+  }
+}
+
 try {
   for await (const line of rl) {
     const msg=JSON.parse(line);
@@ -12,7 +35,7 @@ try {
     if(msg.cmd==='init') {
       validate(msg.config);
       const {chromium}=await import('playwright');
-      browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+      browser=await launchChromium(chromium);
       page=await browser.newPage({serviceWorkers:'block'});
       const local='http://ve-scene.invalid';
       const html=`<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>`;

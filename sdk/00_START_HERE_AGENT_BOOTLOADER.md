@@ -1,3 +1,9 @@
+# 🏗️ v7 TECHNICAL 3D EXPLAINER DIRECTOR (CPU Three.js — NO GPU/Blender) → READ `skills/technical-3d-director/SKILL.md` & `TECHNICAL_DIRECTOR_PLAYBOOK.md`
+> **Mandatory for all structural / architectural / engineering 3D explainers (`meta.profile: "technical_explainer"`):**
+> Never settle for boxy slabs, floating primitive cones, wide-angle `44°` toy lenses, or static camera holds.
+> Use `three_scene.version: 7`, `building.detail: "architectural"`, `flow.style: "chevron"` (`rail: true`), `arrow.style: "pro"`, `dimension` 3D brackets, `studio.preset: "alabaster" | "arch_editorial" | "dark_engineering"`, and `camera.fit.preset` (`hero_establishing`, `cutaway_reveal`, `elevation_clean`, `top_oblique`, `macro_detail`).
+> Verify `node --test mograph/three_scene/selftest.mjs` (29/29) + `pro lint` + `pro scene-sheet` (0 warnings) before `pro render`. Reference: `../projects/structural/edit_arch_v7.json`.
+
 > ⛔ **v21 SUPREME LAW — NO COPYING, NO REPETITION (قانون منع مطلق کپی و تکرار):** references
 > (`sdk/style_bank/references/`), templates, archived specs (`sdk/tests/legacy_maghale/`) and earlier projects are
 > STYLE STUDIES ONLY. Extract the principle, synthesise a new form. Read `sdk/style_bank/STYLE_BANK_PLAYBOOK.md` and

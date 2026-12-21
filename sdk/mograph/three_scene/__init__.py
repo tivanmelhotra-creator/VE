@@ -169,8 +169,12 @@ def resolve_scene(spec, tl):
         def local(v):
             return tl.resolve(v) - shot['t'] if isinstance(v,str) else float(v)
         fit=shot['camera'].get('fit',{})
-        camera_tracks=[v for k,v in shot['camera'].items() if k!='fit'] + [v for v in (fit.get('azimuth'),fit.get('elevation')) if isinstance(v,list)]
-        for track in camera_tracks + [k for tr in shot.get('tracks',{}).values() for k in tr.values()]:
+        fit_tracks=[v for v in (fit.get('azimuth'),fit.get('elevation'),fit.get('zoom')) if isinstance(v,list)]
+        if isinstance(fit.get('offset'),list) and fit['offset'] and isinstance(fit['offset'][0],list):
+            fit_tracks.append(fit['offset'])
+        camera_tracks=[v for k,v in shot['camera'].items() if k in ('position','target','fov','orthoHeight')] + fit_tracks
+        node_tracks=[v for tr in shot.get('tracks',{}).values() for name,v in tr.items() if name not in ('clipAxis','peelDir')]
+        for track in camera_tracks + node_tracks:
             for k in track:
                 k[0] = local(k[0])
         if 'cards' in shot:

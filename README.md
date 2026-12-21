@@ -1,7 +1,7 @@
 # VE — mograph: automatic video editor & motion-graphics SDK (v22)
 
 > **Agents: read [`AGENT_INDEX.md`](AGENT_INDEX.md) first** (one page: request → file → key). After any reset:
-> `cd sdk && python3 -m mograph.pro doctor --fix` → `ALL GOOD ✓` (86 selftests).
+> `cd sdk && python3 -m mograph.pro doctor --fix` → `ALL GOOD ✓` (88 selftests).
 
 An agent-driven engine for editing **Persian talking-head footage** and making **vector motion graphics**,
 designed to run inside a small sandbox (2 vCPU, ~1 GB RAM, no GPU).
@@ -14,8 +14,17 @@ The agent writes one JSON spec; the engine does the drawing, word-locked timing,
 profile supports multistory glass/cutaways, keyframed cameras, steel profiles and trusses, bracing, uplift details,
 portrait auto-framing, projected Persian labels, and the VE narration, SFX and caption pipeline from a single JSON file. Start with
 [`sdk/THREE_SCENE_GUIDE.md`](sdk/THREE_SCENE_GUIDE.md) and the [cantilever demo](projects/structural/edit_cantilever_v2.json).
-Use `mograph.pro lint`, `scene-sheet` and `render`; the result is local MP4 plus captions in the spec's ignored `out/`.
-No hosting or database is used. These are teaching animations, not finite-element or code-compliance analyses.
+The [v7 Persian proof](projects/structural/edit_arch_v7.json) shows a twin-tower sky pool, compatible storey joints
+under sway/torsion, layered glass fracture, a supported stair pour with physical formwork stripping, and an articulated
+construction yard with lattice crane and crawler excavator. The 23-second proof has 690 frames at 720×1280/30 fps.
+See the [Director Playbook](sdk/TECHNICAL_DIRECTOR_PLAYBOOK.md) for the visual QA workflow and the scene guide for
+reference commands. Run `python3 -m mograph.pro doctor --scene` to include the technical Node/SwiftShader tests (29).
+
+From `sdk/`, run `python3 -m mograph.pro lint`, `scene-sheet`, and `render` with the edit JSON as the argument.
+The output is a local MP4 plus captions in the spec's ignored `out/`. Node, locally cached Chromium, Python and FFmpeg
+are required; the proof fetches Persian voice and VAD models into the user cache on its first run. Scene data is JSON;
+no public API, hosting or database is used. Glass uses screen-space transmission, not multi-layer ray tracing.
+These are teaching animations, not finite-element or code-compliance analyses.
 
 ## v22 — Concat-inspired kit (`sdk/V22_GUIDE.md`)
 An MCP server with a warm renderer (`python3 -m mograph.mcp`, 15 tools). The RVM temporal matte runs prep about 5× faster.
