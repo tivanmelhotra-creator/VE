@@ -23,7 +23,7 @@ def sheet(path, out=None, times='auto'):
         ts = [float(t) for t in times.split(',')]
     if len(ts)>80 or any(not 0<=t<r.duration for t in ts):
         raise ValueError('give at most 80 sample times within the edit')
-    cols = min(5,len(ts))
+    cols = 4 if len(ts) == 12 else min(5,len(ts))
     w,h,band = r.W,r.H,31
     result = np.full((((len(ts)+cols-1)//cols)*(h+band),cols*w,3),28,np.uint8)
     rows = []
@@ -62,6 +62,8 @@ def selftest():
     y,warning = card_y(788,68,1000,.55,.78)
     assert warning and y+34 <= 739
     assert not card_y(680,68,1000,1,.78)[1]
+    y, warning = card_y(704,68,1000,.02,.78)
+    assert not warning and y+34 <= 739
     print('Python selftests: 2 pass (Persian grouping + card gutter)',flush=True)
     return subprocess.run(['node','--test',str(HERE/'selftest.mjs')]).returncode
 

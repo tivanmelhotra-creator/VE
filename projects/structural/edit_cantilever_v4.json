@@ -1,0 +1,1835 @@
+{
+  "meta": {
+    "profile": "technical_explainer",
+    "w": 720,
+    "h": 1280,
+    "fps": 30,
+    "duration": 29.0
+  },
+  "audio": {
+    "music": {
+      "style": "cinematic",
+      "bpm": 96,
+      "gain": 0.14,
+      "seed": 23
+    },
+    "sfx_gain": 0.24,
+    "lufs": -15
+  },
+  "subtitles": [
+    {
+      "t": 0.2,
+      "end": 3.0,
+      "text": "پنج متر کنسول معلق، چطور روی هوا می‌ایستد؟"
+    },
+    {
+      "t": 3.15,
+      "end": 5.8,
+      "text": "نما و شیشه را می‌بریم؛ خرپای انتقال نمایان می‌شود."
+    },
+    {
+      "t": 6.0,
+      "end": 8.6,
+      "text": "بار از نوک کنسول وارد خرپا می‌شود."
+    },
+    {
+      "t": 8.75,
+      "end": 11.2,
+      "text": "وتر بالا در کشش و وتر پایین در فشار است."
+    },
+    {
+      "t": 11.4,
+      "end": 13.8,
+      "text": "تیرورق زیر بارِ زیاد دچار خیز و تنش می‌شود."
+    },
+    {
+      "t": 13.95,
+      "end": 16.0,
+      "text": "اما خرپا با عمق بیشتر، سختی بالایی دارد."
+    },
+    {
+      "t": 16.2,
+      "end": 18.9,
+      "text": "تلهٔ اول: وتر فشاری بدون مهار، کمانش جانبی می‌کند."
+    },
+    {
+      "t": 19.05,
+      "end": 21.8,
+      "text": "بادبند افقی و تیر عرضی، کمانش را قفل می‌کنند."
+    },
+    {
+      "t": 22.0,
+      "end": 24.7,
+      "text": "تلهٔ دوم: در پی عقب، نیروی بالاکشندگی رخ می‌دهد."
+    },
+    {
+      "t": 24.85,
+      "end": 27.1,
+      "text": "با برش بتن، بولت‌های مهار و قفسهٔ میلگرد پیداست."
+    },
+    {
+      "t": 27.25,
+      "end": 28.85,
+      "text": "مسیر نیرو باید پیوسته تا پی بسته شود."
+    }
+  ],
+  "three_scene": {
+    "version": 4,
+    "shadowSize": 1024,
+    "shots": [
+      {
+        "id": "reveal_cutaway",
+        "t": 0,
+        "studio": {
+          "preset": "arch_editorial",
+          "grid": true,
+          "ground": -0.4,
+          "center": [
+            1.0,
+            5.2,
+            0
+          ],
+          "radius": 14
+        },
+        "camera": {
+          "fit": {
+            "node": "tower",
+            "preset": "hero_establishing",
+            "azimuth": [
+              [
+                0,
+                34
+              ],
+              [
+                2.2,
+                26,
+                "in_out_cubic"
+              ],
+              [
+                5.8,
+                14,
+                "out_cubic"
+              ]
+            ],
+            "elevation": [
+              [
+                0,
+                10
+              ],
+              [
+                5.8,
+                13,
+                "in_out_cubic"
+              ]
+            ],
+            "zoom": [
+              [
+                0,
+                0.96
+              ],
+              [
+                2.0,
+                1.02,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                1.32,
+                "out_cubic"
+              ]
+            ],
+            "offset": [
+              [
+                0,
+                [
+                  0.4,
+                  0.0,
+                  0
+                ]
+              ],
+              [
+                5.6,
+                [
+                  1.0,
+                  0.6,
+                  0
+                ],
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "tower",
+            "type": "building",
+            "stories": 5,
+            "story": 2.2,
+            "span": 5.2,
+            "depth": 4.4,
+            "cantilever": 2.3,
+            "transfer": 2,
+            "glassOpacity": 0.28,
+            "spandrel": true,
+            "detail": "architectural",
+            "scaleFigure": true
+          },
+          {
+            "id": "cantDim",
+            "type": "dimension",
+            "a": [
+              3.0,
+              7.15,
+              2.55
+            ],
+            "b": [
+              5.5,
+              7.15,
+              2.55
+            ],
+            "offset": [
+              0,
+              0.55,
+              0
+            ],
+            "color": "#1e293b",
+            "radius": 0.032,
+            "tickSize": 0.34
+          }
+        ],
+        "anchors": {
+          "trussFront": {
+            "node": "tower",
+            "point": [
+              3.0,
+              5.5,
+              2.05
+            ]
+          }
+        },
+        "tracks": {
+          "tower.facade-2": {
+            "clipAxis": [
+              -1,
+              0,
+              0
+            ],
+            "clipOffset": [
+              [
+                0,
+                6.0
+              ],
+              [
+                2.7,
+                6.0
+              ],
+              [
+                4.7,
+                -4.0,
+                "in_out_cubic"
+              ]
+            ]
+          },
+          "tower.facade-3": {
+            "peelDir": [
+              0,
+              1.4,
+              2.2
+            ],
+            "peel": [
+              [
+                0,
+                0
+              ],
+              [
+                3.1,
+                0
+              ],
+              [
+                4.8,
+                0.72,
+                "out_cubic"
+              ]
+            ]
+          },
+          "tower.facade-4": {
+            "peelDir": [
+              0,
+              2.0,
+              2.2
+            ],
+            "peel": [
+              [
+                0,
+                0
+              ],
+              [
+                3.3,
+                0
+              ],
+              [
+                5.0,
+                0.85,
+                "out_cubic"
+              ]
+            ]
+          },
+          "tower.slab-3": {
+            "opacity": [
+              [
+                0,
+                1
+              ],
+              [
+                3.2,
+                1
+              ],
+              [
+                4.7,
+                0.25,
+                "smooth"
+              ]
+            ]
+          },
+          "tower.truss": {
+            "highlight": [
+              [
+                0,
+                0
+              ],
+              [
+                3.4,
+                0
+              ],
+              [
+                4.8,
+                0.38,
+                "out_cubic"
+              ]
+            ]
+          },
+          "cantDim": {
+            "progress": [
+              [
+                0.4,
+                0
+              ],
+              [
+                1.4,
+                1,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۱  /  برش زندهٔ نما",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "کنسول ۵ متری پشت شیشه",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.056
+          },
+          {
+            "kind": "tag",
+            "text": "خرپای انتقال",
+            "anchor": "trussFront",
+            "offset": [
+              -0.2,
+              0.11
+            ],
+            "t": 3.8,
+            "sfx": "whoosh"
+          }
+        ]
+      },
+      {
+        "id": "load_flow",
+        "t": 5.9,
+        "studio": {
+          "preset": "arch_editorial",
+          "grid": true,
+          "ground": -0.4,
+          "center": [
+            0,
+            1.8,
+            0
+          ],
+          "radius": 10
+        },
+        "camera": {
+          "fit": {
+            "node": "beam",
+            "preset": "elevation_clean",
+            "azimuth": [
+              [
+                0,
+                4
+              ],
+              [
+                5.2,
+                -3,
+                "in_out_cubic"
+              ]
+            ],
+            "elevation": 4,
+            "zoom": [
+              [
+                0,
+                0.96
+              ],
+              [
+                5.2,
+                1.04,
+                "in_out_cubic"
+              ]
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "beam",
+            "type": "truss",
+            "position": [
+              0,
+              2.0,
+              0
+            ],
+            "span": 6.4,
+            "height": 1.35,
+            "panels": 6,
+            "chord": {
+              "width": 0.22
+            },
+            "web": {
+              "width": 0.13
+            },
+            "gussets": true,
+            "color": "#d4942a"
+          },
+          {
+            "id": "f0pad",
+            "type": "box",
+            "position": [
+              -3.0,
+              -0.21,
+              0
+            ],
+            "size": [
+              1.0,
+              0.38,
+              1.0
+            ],
+            "finish": "concrete",
+            "bevel": 0.03
+          },
+          {
+            "id": "f0post",
+            "type": "member",
+            "a": [
+              -3.0,
+              -0.02,
+              0
+            ],
+            "b": [
+              -3.0,
+              2.0,
+              0
+            ],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "f1pad",
+            "type": "box",
+            "position": [
+              0.3,
+              -0.21,
+              0
+            ],
+            "size": [
+              1.0,
+              0.38,
+              1.0
+            ],
+            "finish": "concrete",
+            "bevel": 0.03
+          },
+          {
+            "id": "f1post",
+            "type": "member",
+            "a": [
+              0.3,
+              -0.02,
+              0
+            ],
+            "b": [
+              0.3,
+              2.0,
+              0
+            ],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "flowTop",
+            "type": "flow",
+            "points": [
+              [
+                3.1,
+                3.68,
+                0.22
+              ],
+              [
+                0.3,
+                3.68,
+                0.22
+              ],
+              [
+                -3.0,
+                3.68,
+                0.22
+              ]
+            ],
+            "count": 8,
+            "radius": 0.11,
+            "speed": 0.55,
+            "role": "tension",
+            "style": "chevron",
+            "rail": true
+          },
+          {
+            "id": "flowBot",
+            "type": "flow",
+            "points": [
+              [
+                -2.9,
+                1.68,
+                0.22
+              ],
+              [
+                0.3,
+                1.68,
+                0.22
+              ],
+              [
+                3.0,
+                1.68,
+                0.22
+              ]
+            ],
+            "count": 8,
+            "radius": 0.11,
+            "speed": 0.55,
+            "role": "compression",
+            "style": "chevron",
+            "rail": true
+          },
+          {
+            "id": "flowCol",
+            "type": "flow",
+            "points": [
+              [
+                0.3,
+                1.9,
+                0.35
+              ],
+              [
+                0.3,
+                0.15,
+                0.35
+              ]
+            ],
+            "count": 4,
+            "radius": 0.11,
+            "speed": 0.7,
+            "role": "load",
+            "style": "chevron",
+            "rail": true
+          }
+        ],
+        "anchors": {
+          "topFace": {
+            "node": "beam",
+            "point": [
+              0,
+              1.48,
+              0.22
+            ]
+          },
+          "botFace": {
+            "node": "beam",
+            "point": [
+              0,
+              -0.14,
+              0.22
+            ]
+          }
+        },
+        "tracks": {
+          "flowTop": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.3,
+                0
+              ],
+              [
+                1.4,
+                1,
+                "out_cubic"
+              ]
+            ]
+          },
+          "flowBot": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                1.0,
+                0
+              ],
+              [
+                2.2,
+                1,
+                "out_cubic"
+              ]
+            ]
+          },
+          "flowCol": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                1.6,
+                0
+              ],
+              [
+                2.8,
+                1,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۲  /  جریان زندهٔ نیرو",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "کشش بالا، فشار پایین",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.056
+          },
+          {
+            "kind": "note",
+            "text": "مسیر کشش (آبی)",
+            "anchor": "topFace",
+            "offset": [
+              0.2,
+              -0.11
+            ],
+            "t": 0.8,
+            "sfx": "tick"
+          },
+          {
+            "kind": "warning",
+            "text": "مسیر فشار (قرمز)",
+            "anchor": "botFace",
+            "offset": [
+              -0.2,
+              0.13
+            ],
+            "t": 1.9,
+            "sfx": "pop"
+          }
+        ]
+      },
+      {
+        "id": "compare_stiff",
+        "t": 11.3,
+        "studio": {
+          "preset": "arch_editorial",
+          "grid": true,
+          "ground": -0.4,
+          "center": [
+            0,
+            1.6,
+            0
+          ],
+          "radius": 10
+        },
+        "camera": {
+          "fit": {
+            "node": "stage",
+            "preset": "elevation_clean",
+            "azimuth": [
+              [
+                0,
+                -5
+              ],
+              [
+                4.8,
+                5,
+                "in_out_cubic"
+              ]
+            ],
+            "elevation": 6,
+            "zoom": [
+              [
+                0,
+                0.94
+              ],
+              [
+                4.8,
+                1.0,
+                "in_out_cubic"
+              ]
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "stage",
+            "type": "group"
+          },
+          {
+            "id": "farms",
+            "type": "truss",
+            "position": [
+              -1.85,
+              1.25,
+              0
+            ],
+            "span": 3.2,
+            "height": 1.15,
+            "pattern": "pratt",
+            "panels": 4,
+            "chord": {
+              "width": 0.15
+            },
+            "web": {
+              "width": 0.095
+            },
+            "gussets": true,
+            "color": "#d4942a",
+            "parent": "stage"
+          },
+          {
+            "id": "girder",
+            "type": "member",
+            "a": [
+              0.35,
+              2.28,
+              0
+            ],
+            "b": [
+              3.55,
+              2.28,
+              0
+            ],
+            "profile": "i",
+            "width": 0.44,
+            "depth": 0.56,
+            "wall": 0.06,
+            "stiffeners": 7,
+            "color": "#c9533e",
+            "deform": {
+              "kind": "cantilever_bending"
+            },
+            "value": 0,
+            "parent": "stage"
+          },
+          {
+            "id": "apad",
+            "type": "box",
+            "position": [
+              -3.3,
+              -0.21,
+              0
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "apost",
+            "type": "member",
+            "a": [
+              -3.3,
+              -0.02,
+              0
+            ],
+            "b": [
+              -3.3,
+              1.25,
+              0
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          },
+          {
+            "id": "bpad",
+            "type": "box",
+            "position": [
+              -1.2,
+              -0.21,
+              0
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "bpost",
+            "type": "member",
+            "a": [
+              -1.2,
+              -0.02,
+              0
+            ],
+            "b": [
+              -1.2,
+              1.25,
+              0
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          },
+          {
+            "id": "cpad",
+            "type": "box",
+            "position": [
+              0.45,
+              -0.21,
+              0
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "cpost",
+            "type": "member",
+            "a": [
+              0.45,
+              -0.02,
+              0
+            ],
+            "b": [
+              0.45,
+              2.02,
+              0
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          }
+        ],
+        "tracks": {
+          "girder": {
+            "value": [
+              [
+                0,
+                0
+              ],
+              [
+                0.7,
+                0
+              ],
+              [
+                2.2,
+                0.38,
+                "out_back"
+              ],
+              [
+                3.6,
+                0.34,
+                "smooth"
+              ]
+            ],
+            "stress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.8,
+                0
+              ],
+              [
+                2.2,
+                0.85,
+                "out_cubic"
+              ],
+              [
+                4.0,
+                0.65,
+                "smooth"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۳  /  مقایسهٔ سختی",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "خرپا در برابر تیرورق",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.056
+          },
+          {
+            "kind": "tag",
+            "text": "خرپای عمیق",
+            "x": 0.27,
+            "y": 0.65,
+            "t": 0.3
+          },
+          {
+            "kind": "warning",
+            "text": "خیز و تنش تیرورق",
+            "x": 0.72,
+            "y": 0.65,
+            "t": 0.9,
+            "sfx": "hit"
+          }
+        ]
+      },
+      {
+        "id": "buckling_lock",
+        "t": 16.1,
+        "studio": {
+          "preset": "dark_engineering",
+          "grid": true,
+          "ground": -0.4,
+          "center": [
+            0,
+            1.8,
+            0
+          ],
+          "radius": 11
+        },
+        "camera": {
+          "fit": {
+            "node": "stage",
+            "preset": "top_oblique",
+            "azimuth": [
+              [
+                0,
+                22
+              ],
+              [
+                2.6,
+                30,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                16,
+                "out_cubic"
+              ]
+            ],
+            "elevation": [
+              [
+                0,
+                20
+              ],
+              [
+                3.0,
+                30,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                26,
+                "out_cubic"
+              ]
+            ],
+            "zoom": [
+              [
+                0,
+                0.9
+              ],
+              [
+                2.6,
+                0.98,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                0.96,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "stage",
+            "type": "group"
+          },
+          {
+            "id": "rear",
+            "type": "truss",
+            "position": [
+              0,
+              1.5,
+              -1.15
+            ],
+            "span": 5.8,
+            "height": 1.25,
+            "panels": 5,
+            "color": "#d4942a",
+            "gussets": true,
+            "parent": "stage"
+          },
+          {
+            "id": "front",
+            "type": "truss",
+            "position": [
+              0,
+              1.5,
+              1.15
+            ],
+            "span": 5.8,
+            "height": 1.25,
+            "panels": 5,
+            "deformTarget": "bottom",
+            "deform": {
+              "kind": "buckling",
+              "axis": [
+                0,
+                0,
+                1
+              ]
+            },
+            "gussets": true,
+            "color": "#d4942a",
+            "parent": "stage"
+          },
+          {
+            "id": "ties",
+            "type": "bracing",
+            "position": [
+              0,
+              1.52,
+              0
+            ],
+            "span": 5.5,
+            "depth": 2.3,
+            "panels": 4,
+            "parent": "stage"
+          },
+          {
+            "id": "tiesTop",
+            "type": "bracing",
+            "position": [
+              0,
+              2.75,
+              0
+            ],
+            "span": 5.5,
+            "depth": 2.3,
+            "panels": 4,
+            "parent": "stage"
+          },
+          {
+            "id": "lateral",
+            "type": "arrow",
+            "attach": "front.bottom",
+            "attachAt": "tail",
+            "position": [
+              0,
+              0,
+              0.14
+            ],
+            "direction": [
+              0,
+              0.05,
+              1
+            ],
+            "length": 1.35,
+            "radius": 0.075,
+            "role": "compression",
+            "pulse": 0.12,
+            "style": "pro",
+            "parent": "stage"
+          },
+          {
+            "id": "s0pad",
+            "type": "box",
+            "position": [
+              -2.75,
+              -0.21,
+              -1.15
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "s0post",
+            "type": "member",
+            "a": [
+              -2.75,
+              -0.02,
+              -1.15
+            ],
+            "b": [
+              -2.75,
+              1.5,
+              -1.15
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          },
+          {
+            "id": "s1pad",
+            "type": "box",
+            "position": [
+              2.75,
+              -0.21,
+              -1.15
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "s1post",
+            "type": "member",
+            "a": [
+              2.75,
+              -0.02,
+              -1.15
+            ],
+            "b": [
+              2.75,
+              1.5,
+              -1.15
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          },
+          {
+            "id": "s2pad",
+            "type": "box",
+            "position": [
+              -2.75,
+              -0.21,
+              1.15
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "s2post",
+            "type": "member",
+            "a": [
+              -2.75,
+              -0.02,
+              1.15
+            ],
+            "b": [
+              -2.75,
+              1.5,
+              1.15
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          },
+          {
+            "id": "s3pad",
+            "type": "box",
+            "position": [
+              2.75,
+              -0.21,
+              1.15
+            ],
+            "size": [
+              0.9,
+              0.38,
+              0.9
+            ],
+            "finish": "concrete",
+            "bevel": 0.03,
+            "parent": "stage"
+          },
+          {
+            "id": "s3post",
+            "type": "member",
+            "a": [
+              2.75,
+              -0.02,
+              1.15
+            ],
+            "b": [
+              2.75,
+              1.5,
+              1.15
+            ],
+            "profile": "hss",
+            "width": 0.26,
+            "color": "#263d50",
+            "parent": "stage"
+          }
+        ],
+        "anchors": {
+          "bucklePt": {
+            "node": "front",
+            "point": [
+              0.35,
+              -0.02,
+              1.08
+            ]
+          },
+          "bracePt": {
+            "node": "tiesTop",
+            "point": [
+              0,
+              0.14,
+              0.35
+            ]
+          }
+        },
+        "tracks": {
+          "front": {
+            "value": [
+              [
+                0,
+                0
+              ],
+              [
+                0.4,
+                0
+              ],
+              [
+                1.8,
+                0.72,
+                "out_back"
+              ],
+              [
+                2.7,
+                0.72
+              ],
+              [
+                3.5,
+                0,
+                "in_out_cubic"
+              ]
+            ],
+            "stress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.5,
+                0
+              ],
+              [
+                1.8,
+                0.92,
+                "out_cubic"
+              ],
+              [
+                2.7,
+                0.85
+              ],
+              [
+                3.5,
+                0,
+                "smooth"
+              ]
+            ]
+          },
+          "lateral": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.5,
+                0
+              ],
+              [
+                1.3,
+                1,
+                "out_back"
+              ],
+              [
+                2.7,
+                1
+              ],
+              [
+                3.2,
+                0,
+                "smooth"
+              ]
+            ]
+          },
+          "ties": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                3.0,
+                0
+              ],
+              [
+                4.9,
+                1,
+                "out_cubic"
+              ]
+            ]
+          },
+          "tiesTop": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                3.5,
+                0
+              ],
+              [
+                5.3,
+                1,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۴  /  تلهٔ کمانش",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "کمانش جانبی بال فشاری",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.054
+          },
+          {
+            "kind": "warning",
+            "text": "کمانش بدون مهار افقی",
+            "anchor": "bucklePt",
+            "offset": [
+              -0.14,
+              -0.14
+            ],
+            "t": 0.7,
+            "end": 2.9,
+            "sfx": "hit"
+          },
+          {
+            "kind": "success",
+            "text": "قفل با بادبند افقی ✓",
+            "anchor": "bracePt",
+            "offset": [
+              0.16,
+              -0.13
+            ],
+            "t": 3.4,
+            "sfx": "whoosh"
+          }
+        ]
+      },
+      {
+        "id": "concrete_cut_uplift",
+        "t": 21.9,
+        "studio": {
+          "preset": "arch_editorial",
+          "grid": false,
+          "ground": 0.0,
+          "center": [
+            0,
+            0.9,
+            0
+          ],
+          "radius": 4.2
+        },
+        "camera": {
+          "fit": {
+            "node": "base",
+            "preset": "macro_detail",
+            "azimuth": [
+              [
+                0,
+                36
+              ],
+              [
+                2.8,
+                28,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                18,
+                "out_cubic"
+              ]
+            ],
+            "elevation": [
+              [
+                0,
+                16
+              ],
+              [
+                5.6,
+                20,
+                "in_out_cubic"
+              ]
+            ],
+            "zoom": [
+              [
+                0,
+                1.05
+              ],
+              [
+                3.2,
+                1.18,
+                "in_out_cubic"
+              ],
+              [
+                5.6,
+                1.24,
+                "out_cubic"
+              ]
+            ],
+            "offset": [
+              0,
+              0.12,
+              0
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "base",
+            "type": "connection",
+            "height": 1.35,
+            "rebar": true
+          },
+          {
+            "id": "up1",
+            "type": "arrow",
+            "attach": "base.upliftLeft",
+            "attachAt": "tail",
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "length": 0.72,
+            "radius": 0.048,
+            "role": "uplift",
+            "pulse": 0.11,
+            "style": "pro"
+          },
+          {
+            "id": "up2",
+            "type": "arrow",
+            "attach": "base.upliftRight",
+            "attachAt": "tail",
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "length": 0.72,
+            "radius": 0.048,
+            "role": "uplift",
+            "pulse": 0.11,
+            "style": "pro"
+          },
+          {
+            "id": "hold",
+            "type": "arrow",
+            "attach": "base.boltAxis",
+            "attachAt": "tip",
+            "direction": [
+              0,
+              -1,
+              0
+            ],
+            "length": 0.56,
+            "radius": 0.045,
+            "role": "restraint",
+            "pulse": 0.1,
+            "style": "pro"
+          }
+        ],
+        "anchors": {
+          "rebarFront": {
+            "node": "base",
+            "point": [
+              0.55,
+              0.28,
+              0.72
+            ]
+          }
+        },
+        "tracks": {
+          "base": {
+            "value": [
+              [
+                0,
+                0
+              ],
+              [
+                0.4,
+                0
+              ],
+              [
+                1.4,
+                0.21,
+                "out_back"
+              ],
+              [
+                2.6,
+                0.21
+              ],
+              [
+                3.5,
+                0,
+                "in_out_cubic"
+              ]
+            ],
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                3.4,
+                0
+              ],
+              [
+                4.5,
+                1,
+                "out_back"
+              ]
+            ]
+          },
+          "base.pad": {
+            "clipAxis": [
+              0,
+              0,
+              -1
+            ],
+            "clipOffset": [
+              [
+                0,
+                2.0
+              ],
+              [
+                1.8,
+                2.0
+              ],
+              [
+                3.4,
+                0.05,
+                "in_out_cubic"
+              ]
+            ]
+          },
+          "up1": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.4,
+                0
+              ],
+              [
+                1.2,
+                1,
+                "out_back"
+              ],
+              [
+                2.4,
+                1
+              ],
+              [
+                2.9,
+                0,
+                "smooth"
+              ]
+            ]
+          },
+          "up2": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                0.4,
+                0
+              ],
+              [
+                1.2,
+                1,
+                "out_back"
+              ],
+              [
+                2.4,
+                1
+              ],
+              [
+                2.9,
+                0,
+                "smooth"
+              ]
+            ]
+          },
+          "hold": {
+            "progress": [
+              [
+                0,
+                0
+              ],
+              [
+                3.2,
+                0
+              ],
+              [
+                4.2,
+                1,
+                "out_back"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۵  /  برش بتن و مهار",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "مهار بالاکشندگی در پی",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.054
+          },
+          {
+            "kind": "warning",
+            "text": "گپ زیر بیس‌پلیت",
+            "anchor": "base.gap",
+            "to": "base.foundation",
+            "offset": [
+              0.05,
+              0.11
+            ],
+            "t": 0.9,
+            "end": 2.6,
+            "sfx": "hit"
+          },
+          {
+            "kind": "success",
+            "text": "بولت مهار و قفسهٔ میلگرد ✓",
+            "anchor": "rebarFront",
+            "offset": [
+              -0.26,
+              -0.14
+            ],
+            "t": 3.5,
+            "sfx": "tick"
+          }
+        ]
+      },
+      {
+        "id": "finale",
+        "t": 27.1,
+        "studio": {
+          "preset": "arch_editorial",
+          "grid": true,
+          "ground": -0.4,
+          "center": [
+            1.0,
+            5.2,
+            0
+          ],
+          "radius": 14
+        },
+        "camera": {
+          "fit": {
+            "node": "tower",
+            "preset": "hero_establishing",
+            "azimuth": [
+              [
+                0,
+                16
+              ],
+              [
+                2.4,
+                32,
+                "out_cubic"
+              ]
+            ],
+            "elevation": [
+              [
+                0,
+                14
+              ],
+              [
+                2.4,
+                10,
+                "out_cubic"
+              ]
+            ],
+            "zoom": [
+              [
+                0,
+                1.18
+              ],
+              [
+                2.4,
+                0.96,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "nodes": [
+          {
+            "id": "tower",
+            "type": "building",
+            "stories": 5,
+            "story": 2.2,
+            "span": 5.2,
+            "depth": 4.4,
+            "cantilever": 2.3,
+            "transfer": 2,
+            "glassOpacity": 0.28,
+            "spandrel": true,
+            "detail": "architectural",
+            "scaleFigure": true
+          }
+        ],
+        "tracks": {
+          "tower.facade-2": {
+            "clipAxis": [
+              -1,
+              0,
+              0
+            ],
+            "clipOffset": [
+              [
+                0,
+                -3.5
+              ],
+              [
+                1.7,
+                6.0,
+                "out_cubic"
+              ]
+            ]
+          }
+        },
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۶  /  جمع‌بندی",
+            "x": 0.5,
+            "y": 0.102,
+            "size": 0.029
+          },
+          {
+            "kind": "title",
+            "text": "مسیر نیرو را کامل ببندید",
+            "x": 0.5,
+            "y": 0.165,
+            "size": 0.055
+          }
+        ]
+      }
+    ]
+  }
+}
