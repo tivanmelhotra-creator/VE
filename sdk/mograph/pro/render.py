@@ -53,20 +53,30 @@ def x264_args(crf, preset="superfast", maxrate=None, bufsize=None):
 def _chunk_worker(spec, out, f0, f1, scale, crf, preset="superfast", maxrate=None, bufsize=None):
     """render frames [f0, f1) of spec into out (runs in a subprocess)."""
     import cv2
-    from ..v14.compositor import Renderer
+    from ..three_scene import make_renderer
     from .rtime import ff_rate, time_of
-    R = Renderer(spec)
+    R = make_renderer(spec, scale)
+    if getattr(R, "technical", False):
+        scale = 1.0  # SwiftShader renders directly at preview resolution
     W, H = int(R.W * scale) // 2 * 2, int(R.H * scale) // 2 * 2
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r",
                           ff_rate(R.fps), "-i", "-", *x264_args(crf, preset, maxrate, bufsize), out],
                          stdin=subprocess.PIPE)
-    for i in range(f0, f1):
-        img, _ = R.render(float(time_of(i, R.fps)))     # v22 exact rational frame time
-        if scale != 1.0:
-            img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
-        p.stdin.write(img.tobytes())
-    p.stdin.close()
-    return p.wait()
+    try:
+        for i in range(f0, f1):
+            img, _ = R.render(float(time_of(i, R.fps)))
+            if scale != 1.0:
+                img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+            p.stdin.write(img.tobytes())
+        p.stdin.close()
+        return p.wait()
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        if getattr(R, "technical", False):
+            R.close()
+
 
 
 def _spec_hash(spec_path):
@@ -75,36 +85,51 @@ def _spec_hash(spec_path):
 
 def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, end=None, captions=True, log=print,
            profile="master", preset=None):
-    from ..v14.compositor import Renderer
+    from ..three_scene import make_renderer, signature
+    from pathlib import Path
     spec_path = os.path.abspath(spec_path)
     base = os.path.dirname(spec_path)
     name = os.path.splitext(os.path.basename(spec_path))[0] + ("_preview" if preview else "")
     od = os.path.join(base, "out")
     cd = os.path.join(od, "chunks", name)
     os.makedirs(cd, exist_ok=True)
-    R = Renderer(spec_path)
+    R = make_renderer(spec_path)
+    technical = getattr(R, "technical", False)
     from . import rtime as RT                      # v22: every frame<->time conversion is an exact Fraction
     fps = R.fps
     total = RT.frames_in(R.duration, fps)
     a = 0 if start is None else max(0, RT.frame_at(start, fps))
     b = total if end is None else min(RT.frame_at(end, fps), total)
+    if b <= a:
+        raise ValueError("render range contains no frames")
     step = max(1, RT.frame_at(chunk, fps))
     ranges = RT.chunks(a, b, step)
     sh = _spec_hash(spec_path)
+    if technical:
+        sh += signature(R.spec, Path(base))
+        if R.tl.words:
+            sh += hashlib.sha256(repr(R.tl.words).encode()).hexdigest()[:16]
     P = dict(PROFILES.get(profile) or PROFILES["master"])
     if preset:
         P["preset"] = preset
     scale, q = (0.5, crf or 23) if preview else (1.0, crf or P["crf"])
     enc = f"{P['preset']} {P.get('maxrate') or '-'}"
     mem = _mem_avail_mb()
-    jobs = max(1, min(int(jobs), os.cpu_count() or 1, int(mem // 330) or 1, len(ranges)))
+    if technical:
+        try:
+            mem = min(mem, (int(Path('/sys/fs/cgroup/memory.max').read_text()) -
+                            int(Path('/sys/fs/cgroup/memory.current').read_text())) / 2**20)
+        except (OSError, ValueError):
+            pass
+        jobs = min(jobs, 2)
+    jobs = max(1, min(int(jobs), os.cpu_count() or 1, int(mem // (850 if technical else 330)) or 1, len(ranges)))
     log(f"[pro render] {name}: {b - a} frames, {len(ranges)} chunks, {jobs} worker(s)  (RAM free {mem:.0f} MB)")
     env = dict(os.environ, PYTHONPATH=SDK + os.pathsep + os.environ.get("PYTHONPATH", ""), OMP_NUM_THREADS="1",
                OPENCV_NUM_THREADS="1", NUMBA_NUM_THREADS="1")
     wav = os.path.join(od, f"{name}.wav")
     audio_p = subprocess.Popen([sys.executable, "-c",
-                                "import sys; from mograph.v14.compositor import Renderer; from mograph.v14.audio import "
-                                "build_audio; build_audio(Renderer(sys.argv[1]), sys.argv[2], float(sys.argv[3]), "
+                                "import sys; from mograph.three_scene import make_renderer; from mograph.v14.audio import "
+                                "build_audio; build_audio(make_renderer(sys.argv[1]), sys.argv[2], float(sys.argv[3]), "
                                 "float(sys.argv[4]))", spec_path, wav, str(float(RT.time_of(a, fps))), str(float(RT.time_of(b, fps)))],
                                cwd=SDK, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     todo = []
@@ -162,11 +187,15 @@ def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, en
                         P["abr"], "-shortest", "-movflags", "+faststart", out], check=True)
         os.remove(silent)
     else:
-        log("[pro render] ⚠ audio build failed → silent master\n" + audio_p.stderr.read().decode(errors="ignore")[-800:])
+        err = audio_p.stderr.read().decode(errors="ignore")[-800:]
+        if technical:
+            raise RuntimeError("technical audio build failed: " + err)
+        log("[pro render] ⚠ audio build failed → silent master\n" + err)
         os.replace(silent, out)
     if captions:
         from . import export as EX
-        ph = [(max(0.0, x0 - a / fps), x1 - a / fps, s) for x0, x1, s in EX.phrases(R) if x1 > a / fps and x0 < b / fps]
+        ta, tb = (float(RT.time_of(i, fps)) for i in (a, b))
+        ph = [(max(0.0, x0 - ta), min(x1, tb) - ta, s) for x0, x1, s in EX.phrases(R) if x1 > ta and x0 < tb]
         EX.write_srt(ph, os.path.join(od, f"{name}.srt"))
         EX.write_vtt(ph, os.path.join(od, f"{name}.vtt"))
         with open(os.path.join(od, f"{name}_timeline.txt"), "w", encoding="utf-8") as f:

@@ -22,7 +22,10 @@ The tracking cache (normally 9 min of MODNet/MediaPipe) is restored in seconds f
 | material | engine | spec | read |
 |---|---|---|---|
 | real talking-head footage (the normal case) | `mograph.v14` | `projects/<p>/edit_*.json` | `sdk/V14_GUIDE.md` |
+| Persian structural / architecture video, no footage | `mograph.three_scene` + `pro render` | `meta.profile: technical_explainer`, `three_scene.shots` | [`sdk/THREE_SCENE_GUIDE.md`](sdk/THREE_SCENE_GUIDE.md) · demo `projects/structural/edit_cantilever_v2.json` |
 | pure vector / infographic, no footage | `mograph` (v5–v13) | `scene spec` | `sdk/00_START_HERE_AGENT_BOOTLOADER.md`, `sdk/SPEC_REFERENCE.md` |
+
+For technical scenes: `pro lint` → `pro scene-sheet` (renders projected callouts, raycast and subtitle gutter QA; inspect all beats) → `pro render`. Use `pro doctor --scene` after the optional Chromium setup. The footage-specific originality heuristics remain scoped to v14; scene authors still follow the no-copy policy.
 
 ## 2. Request → key (v14 edit.json)
 | the user says | key | LOOK first | guide |

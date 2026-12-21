@@ -81,6 +81,11 @@ def lint(spec_path):
     except json.JSONDecodeError as e:
         return [f"JSON syntax error: {e}"], []
 
+    from ..three_scene import is_technical, lint as lint_scene
+    if is_technical(spec):
+        from pathlib import Path
+        return lint_scene(spec, Path(base))
+
     def rel(p):
         return p if os.path.isabs(p) else os.path.join(base, p)
     src = spec.get("source") or {}

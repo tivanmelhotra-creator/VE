@@ -44,17 +44,23 @@ def _hp(x, fc=80.0):
         return y
 
 
-def _level(x, win=0.4, target=0.12, maxgain=3.0):
+def _level(x, win=0.4, target=0.12, maxgain=3.0, fast=False):
     """Slow level rider (compressor-like) → consistent voice."""
     n = int(win * SR)
-    e = np.sqrt(np.convolve(x * x, np.ones(n) / n, "same") + 1e-8)
+    convolve = _mean_window if fast else lambda a, k: np.convolve(a, np.ones(k) / k, "same")
+    e = np.sqrt(np.maximum(0, convolve(x * x, n)) + 1e-8)
     g = np.clip(target / e, 0.4, maxgain)
-    g = np.convolve(g, np.ones(n) / n, "same")
+    g = convolve(g, n)
     return (x * g).astype(np.float32)
 
 
+def _mean_window(x, n):
+    from scipy.ndimage import uniform_filter1d
+    return uniform_filter1d(x, n, mode="constant")
+
+
 def voice_track(R, n):
-    dn = R.spec.get("audio", {}).get("denoise", "auto")
+    dn = R.spec.get("audio", {}).get("denoise", False if getattr(R, "technical", False) else "auto")
     src = None
     if dn not in (None, False, "off", 0):
         try:
@@ -91,7 +97,7 @@ def voice_track(R, n):
     out = _hp(out, 85)
     if R.spec.get("audio", {}).get("dehum", False):
         out = dehum_comb(out, SR)
-    out = _level(out)
+    out = _level(out, fast=getattr(R, "technical", False))
     if R.spec.get("audio", {}).get("multiband", True):
         out = multiband_compress_4band(out, SR)
     vb_wet = float(R.spec.get("audio", {}).get("vocal_booth_reverb", 0.045))
@@ -129,6 +135,8 @@ def sfx_events(R):
         if L["type"] == "progress" or kind in (None, "none"):
             continue
         x = float(L.get("x", R.W / 2))
+        if L["type"] == "scene_card":
+            x = float(L.get("x", .48)) * R.W
         pan = (x / R.W - 0.5) * 0.6
         ev.append((L["_t0"], kind, float(L.get("sfx_gain", 1.0)), pan))
         if L.get("_hero_hit") is not None:
@@ -213,7 +221,9 @@ def build_audio(R, out_wav, start=0.0, end=None):
     A = R.spec.get("audio", {})
     end = R.duration if end is None else end
     n = int(R.duration * SR) + SR
-    v = voice_track(R, n) * float(A.get("voice_gain", 1.0))
+    technical = getattr(R, "technical", False)
+    v = (np.zeros(n, np.float32) if technical and R.src is None else voice_track(R, n))
+    v *= float(A.get("voice_gain", 1.0))
     sl, sr = sfx_track(R, n, float(A.get("sfx_gain", 0.55)))
     mus = np.zeros(n, np.float32)
     mc = A.get("music")
@@ -221,9 +231,10 @@ def build_audio(R, out_wav, start=0.0, end=None):
         mus = music_track(R, n, mc) * float(mc.get("gain", 0.16))
         # duck under the voice
         w = int(0.25 * SR)
-        env = np.sqrt(np.convolve(v * v, np.ones(w) / w, "same"))
+        conv = _mean_window if technical else lambda a, k: np.convolve(a, np.ones(k) / k, "same")
+        env = np.sqrt(np.maximum(0, conv(v * v, w)))
         duck = 1 - 0.55 * np.clip(env / (env.max() * 0.35 + 1e-9), 0, 1)
-        mus *= np.convolve(duck, np.ones(w) / w, "same")
+        mus *= conv(duck, w)
     Lc = v + sl + mus
     Rc = v + sr + mus
     st = np.stack([Lc, Rc], 1)[int(start * SR):int(end * SR)]
@@ -235,7 +246,7 @@ def build_audio(R, out_wav, start=0.0, end=None):
         wf.writeframes((np.clip(st, -1, 1) * 32767).astype(np.int16).tobytes())
     lufs = float(A.get("lufs", -14))
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-af", f"loudnorm=I={lufs}:TP=-1.0:LRA=9",
-                    "-ar", str(SR), out_wav])
+                    "-ar", str(SR), out_wav], check=technical)
     os.remove(tmp)
     return out_wav
 

@@ -1,0 +1,1061 @@
+{
+  "meta": {
+    "profile": "technical_explainer",
+    "w": 540,
+    "h": 960,
+    "fps": 24,
+    "duration": 27.25
+  },
+  "voice": {
+    "provider": "local",
+    "voice": "amir",
+    "speed": 1.13
+  },
+  "audio": {
+    "music": {
+      "style": "cinematic",
+      "bpm": 88,
+      "gain": 0.115,
+      "seed": 17
+    },
+    "sfx_gain": 0.21,
+    "lufs": -15
+  },
+  "subtitles": [
+    {
+      "t": 0.35,
+      "end": 3.45,
+      "text": "در این مدل، طبقه‌ها از لبهٔ ستون جلو زده‌اند."
+    },
+    {
+      "t": 3.86,
+      "end": 7.43,
+      "text": "شیشه کنار می‌رود؛ خرپای انتقال را می‌بینیم."
+    },
+    {
+      "t": 7.9,
+      "end": 11.15,
+      "text": "در این حالت، وترِ بالا کششی و وترِ پایین فشاری است."
+    },
+    {
+      "t": 11.57,
+      "end": 14.88,
+      "text": "خرپا و تیر ورق، دو راه متفاوت برای انتقال نیرو هستند."
+    },
+    {
+      "t": 15.25,
+      "end": 17.45,
+      "text": "وتر مهار نشده، جانبی کمانه می‌کند."
+    },
+    {
+      "t": 17.7,
+      "end": 19.48,
+      "text": "بادبند، وتر را مهار می‌کند."
+    },
+    {
+      "t": 19.75,
+      "end": 22.15,
+      "text": "صفحه از پی جدا می‌شود."
+    },
+    {
+      "t": 22.31,
+      "end": 23.98,
+      "text": "مهره، صفحه را مهار می‌کند."
+    },
+    {
+      "t": 24.24,
+      "end": 26.9,
+      "text": "مهم این است: مسیر نیرو تا پی قطع نشود."
+    }
+  ],
+  "three_scene": {
+    "version": 1,
+    "shadowSize": 512,
+    "shots": [
+      {
+        "id": "exterior",
+        "t": 0,
+        "camera": {
+          "position": [
+            [
+              0,
+              [13, 9.6, 21]
+            ],
+            [
+              3.6,
+              [10.7, 8.8, 22],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0.7, 6.47, 0]
+            ],
+            [
+              3.6,
+              [0.85, 6.5, 0],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 43]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0.8, 3.4, 0],
+          "radius": 9,
+          "grid": true,
+          "color": "#e4eaed"
+        },
+        "nodes": [
+          {
+            "id": "tower",
+            "type": "building",
+            "stories": 5,
+            "story": 2.15,
+            "span": 5,
+            "depth": 4.4,
+            "cantilever": 2.15,
+            "transfer": 2
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۱  /  سازه در یک نگاه",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "کنسول چگونه می‌ایستد؟",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "note",
+            "text": "نمای شیشه‌ای",
+            "anchor": "glass",
+            "offset": [-0.23, 0.055],
+            "t": 0.62,
+            "sfx": "whoosh"
+          }
+        ],
+        "anchors": {
+          "glass": {
+            "node": "tower",
+            "point": [0.2, 8.5, 2.27]
+          }
+        }
+      },
+      {
+        "id": "xray",
+        "t": 3.6,
+        "camera": {
+          "position": [
+            [
+              0,
+              [10.7, 8.8, 22]
+            ],
+            [
+              4,
+              [7.1, 7.1, 16.8],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0.85, 6.5, 0]
+            ],
+            [
+              4,
+              [1.3, 5.72, 0],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 43]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0.8, 3.4, 0],
+          "radius": 9,
+          "grid": true,
+          "color": "#e4eaed"
+        },
+        "nodes": [
+          {
+            "id": "tower",
+            "type": "building",
+            "stories": 5,
+            "story": 2.15,
+            "span": 5,
+            "depth": 4.4,
+            "cantilever": 2.15,
+            "transfer": 2
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۲  /  برش دید",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "پشت پوسته، یک خرپا",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "tag",
+            "text": "خرپای انتقال",
+            "t": 1.55,
+            "anchor": "tower.transfer",
+            "offset": [-0.23, 0.11],
+            "sfx": "tick"
+          }
+        ],
+        "tracks": {
+          "tower.facade-2": {
+            "opacity": [
+              [0, 1],
+              [
+                "w:شیشه",
+                0.98
+              ],
+              [2.32, 0]
+            ]
+          },
+          "tower.facade-3": {
+            "opacity": [
+              [0, 1],
+              [0.8, 1],
+              [2.3, 0.44]
+            ]
+          },
+          "tower.slab-3": {
+            "opacity": [
+              [0, 1],
+              [1.55, 1],
+              [2.9, 0.36]
+            ]
+          }
+        }
+      },
+      {
+        "id": "forces",
+        "t": 7.6,
+        "camera": {
+          "position": [
+            [
+              0,
+              [1.5, 4.6, 14.3]
+            ],
+            [
+              4,
+              [0.6, 4.3, 14],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0, 2.1, 0]
+            ],
+            [
+              4,
+              [0, 2.14, 0],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 50]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0, 2, 0],
+          "radius": 8,
+          "grid": true
+        },
+        "nodes": [
+          {
+            "id": "beam",
+            "type": "truss",
+            "position": [0, 2, 0],
+            "span": 6.3,
+            "height": 1.15,
+            "panels": 5,
+            "chord": {
+              "width": 0.21
+            },
+            "web": {
+              "width": 0.13
+            }
+          },
+          {
+            "id": "f0pad",
+            "type": "box",
+            "position": [-2.95, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "f0post",
+            "type": "member",
+            "a": [-2.95, -0.02, 0],
+            "b": [-2.95, 2.0, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "f1pad",
+            "type": "box",
+            "position": [0.3, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "f1post",
+            "type": "member",
+            "a": [0.3, -0.02, 0],
+            "b": [0.3, 2.0, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "pullL",
+            "type": "arrow",
+            "position": [-0.48, 3.56, 0.15],
+            "direction": [-1, 0, 0],
+            "length": 1.25,
+            "radius": 0.07,
+            "role": "tension",
+            "pulse": 0.095
+          },
+          {
+            "id": "pullR",
+            "type": "arrow",
+            "position": [0.48, 3.56, 0.15],
+            "direction": [1, 0, 0],
+            "length": 1.25,
+            "radius": 0.07,
+            "role": "tension",
+            "pulse": 0.095
+          },
+          {
+            "id": "pushL",
+            "type": "arrow",
+            "position": [-2.32, 1.66, 0.2],
+            "direction": [1, 0, 0],
+            "length": 1.35,
+            "radius": 0.07,
+            "role": "compression",
+            "pulse": 0.095
+          },
+          {
+            "id": "pushR",
+            "type": "arrow",
+            "position": [2.32, 1.66, 0.2],
+            "direction": [-1, 0, 0],
+            "length": 1.35,
+            "radius": 0.07,
+            "role": "compression",
+            "pulse": 0.095
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۳  /  کشش و فشار",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "مسیر نیرو در خرپا",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "note",
+            "text": "کشش در وتر بالا",
+            "anchor": "beam.top",
+            "offset": [0.26, -0.145],
+            "t": 0.83
+          },
+          {
+            "kind": "note",
+            "text": "فشار در وتر پایین",
+            "anchor": "beam.bottom",
+            "offset": [-0.245, 0.178],
+            "t": 1.4,
+            "sfx": "pop"
+          }
+        ],
+        "tracks": {
+          "pullL": {
+            "progress": [
+              [0, 0],
+              [0.35, 0],
+              [1.22, 1]
+            ]
+          },
+          "pullR": {
+            "progress": [
+              [0, 0],
+              [0.35, 0],
+              [1.22, 1]
+            ]
+          },
+          "pushL": {
+            "progress": [
+              [0, 0],
+              [0.35, 0],
+              [1.22, 1]
+            ]
+          },
+          "pushR": {
+            "progress": [
+              [0, 0],
+              [0.35, 0],
+              [1.22, 1]
+            ]
+          }
+        }
+      },
+      {
+        "id": "compare",
+        "t": 11.3,
+        "camera": {
+          "position": [
+            [
+              0,
+              [0.3, 5.2, 15.5]
+            ],
+            [
+              4,
+              [-0.45, 4.8, 15],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0, 1.64, 0]
+            ],
+            [
+              4,
+              [0, 1.68, 0],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 48]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0, 2, 0],
+          "radius": 8,
+          "grid": true
+        },
+        "nodes": [
+          {
+            "id": "farms",
+            "type": "truss",
+            "position": [-1.88, 1.24, 0],
+            "span": 3.15,
+            "height": 1.1,
+            "pattern": "pratt",
+            "panels": 4,
+            "chord": {
+              "width": 0.15
+            },
+            "web": {
+              "width": 0.095
+            }
+          },
+          {
+            "id": "girder",
+            "type": "member",
+            "a": [0.32, 2.29, 0],
+            "b": [3.47, 2.29, 0],
+            "profile": "i",
+            "width": 0.5,
+            "depth": 0.52,
+            "wall": 0.065,
+            "color": "#cb5740",
+            "deform": {
+              "kind": "flexure"
+            },
+            "value": 0
+          },
+          {
+            "id": "apad",
+            "type": "box",
+            "position": [-3.3, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "apost",
+            "type": "member",
+            "a": [-3.3, -0.02, 0],
+            "b": [-3.3, 1.24, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "bpad",
+            "type": "box",
+            "position": [-0.47, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "bpost",
+            "type": "member",
+            "a": [-0.47, -0.02, 0],
+            "b": [-0.47, 1.24, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "cpad",
+            "type": "box",
+            "position": [0.47, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "cpost",
+            "type": "member",
+            "a": [0.47, -0.02, 0],
+            "b": [0.47, 2.04, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "dpad",
+            "type": "box",
+            "position": [3.32, -0.21, 0],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "dpost",
+            "type": "member",
+            "a": [3.32, -0.02, 0],
+            "b": [3.32, 2.04, 0],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۴  /  مقایسهٔ شماتیک",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "دو مسیر برای یک دهانه",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "tag",
+            "text": "خرپای فولادی",
+            "x": 0.28,
+            "y": 0.64,
+            "t": 0.35
+          },
+          {
+            "kind": "warning",
+            "text": "تیر ورق",
+            "x": 0.7,
+            "y": 0.64,
+            "t": 0.55
+          },
+          {
+            "kind": "note",
+            "text": "بدون ادعای ظرفیت برابر",
+            "x": 0.48,
+            "y": 0.718,
+            "t": 0.83,
+            "size": 0.032
+          }
+        ],
+        "tracks": {
+          "girder": {
+            "value": [
+              [0, 0],
+              [1.52, 0],
+              [2.2, 0.16],
+              [3.2, 0.035]
+            ]
+          }
+        }
+      },
+      {
+        "id": "buckling",
+        "t": 15,
+        "camera": {
+          "position": [
+            [
+              0,
+              [5.7, 6.8, 14.3]
+            ],
+            [
+              4,
+              [4.7, 6.7, 13.6],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0, 1.85, 0.22]
+            ],
+            [
+              4,
+              [0, 1.93, 0.27],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 45]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0, 2, 0],
+          "radius": 8,
+          "grid": true
+        },
+        "nodes": [
+          {
+            "id": "rear",
+            "type": "truss",
+            "position": [0, 1.53, -1.12],
+            "span": 5.7,
+            "height": 1.14,
+            "panels": 5,
+            "color": "#7f98a6"
+          },
+          {
+            "id": "front",
+            "type": "truss",
+            "position": [0, 1.53, 1.12],
+            "span": 5.7,
+            "height": 1.14,
+            "panels": 5,
+            "deform": {
+              "kind": "buckling",
+              "axis": [0, 0, 1]
+            }
+          },
+          {
+            "id": "ties",
+            "type": "bracing",
+            "position": [0, 2.68, 0],
+            "span": 5.43,
+            "depth": 2.24,
+            "panels": 4
+          },
+          {
+            "id": "lateral",
+            "type": "arrow",
+            "position": [0, 2.76, 1.57],
+            "direction": [0, 0.04, 1],
+            "length": 1.36,
+            "radius": 0.07,
+            "role": "compression",
+            "pulse": 0.095
+          },
+          {
+            "id": "s0pad",
+            "type": "box",
+            "position": [-2.72, -0.21, -1.12],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "s0post",
+            "type": "member",
+            "a": [-2.72, -0.02, -1.12],
+            "b": [-2.72, 1.53, -1.12],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "s1pad",
+            "type": "box",
+            "position": [2.72, -0.21, -1.12],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "s1post",
+            "type": "member",
+            "a": [2.72, -0.02, -1.12],
+            "b": [2.72, 1.53, -1.12],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "s2pad",
+            "type": "box",
+            "position": [-2.72, -0.21, 1.12],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "s2post",
+            "type": "member",
+            "a": [-2.72, -0.02, 1.12],
+            "b": [-2.72, 1.53, 1.12],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          },
+          {
+            "id": "s3pad",
+            "type": "box",
+            "position": [2.72, -0.21, 1.12],
+            "size": [0.92, 0.38, 0.92],
+            "color": "#b7bfc6"
+          },
+          {
+            "id": "s3post",
+            "type": "member",
+            "a": [2.72, -0.02, 1.12],
+            "b": [2.72, 1.53, 1.12],
+            "profile": "hss",
+            "width": 0.28,
+            "color": "#263d50"
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۵  /  ناپایداری",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "کمانش جانبی وتر",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "warning",
+            "text": "وتر بدون مهار",
+            "anchor": "front.top",
+            "offset": [-0.24, 0.148],
+            "t": 0.45,
+            "end": 2.6,
+            "sfx": "hit"
+          },
+          {
+            "kind": "success",
+            "text": "تیرک و بادبند افقی",
+            "anchor": "ties",
+            "offset": [-0.22, 0.157],
+            "t": 2.88,
+            "sfx": "whoosh"
+          }
+        ],
+        "tracks": {
+          "front": {
+            "value": [
+              [0, 0],
+              [
+                "w:جانبی",
+                0.08
+              ],
+              [1.62, 0.69],
+              [2.16, 0.69],
+              [3.03, 0]
+            ]
+          },
+          "ties": {
+            "progress": [
+              [0, 0],
+              [2.62, 0],
+              [
+                4.15,
+                1,
+                "linear"
+              ]
+            ]
+          },
+          "lateral": {
+            "progress": [
+              [0, 0],
+              [0.38, 0],
+              [1.1, 1],
+              [2.16, 1],
+              [2.75, 0]
+            ]
+          }
+        }
+      },
+      {
+        "id": "hold-down",
+        "t": 19.5,
+        "camera": {
+          "position": [
+            [
+              0,
+              [2.6, 2.05, 3.4]
+            ],
+            [
+              4,
+              [1.55, 1.85, 3.05],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0, 0.6, 0]
+            ],
+            [
+              4,
+              [0.03, 0.67, 0],
+              "smoother"
+            ]
+          ],
+          "fov": [
+            [0, 54]
+          ]
+        },
+        "studio": {
+          "ground": 0,
+          "center": [0, 0.65, 0],
+          "radius": 2.9,
+          "grid": false,
+          "color": "#e1e6e8"
+        },
+        "nodes": [
+          {
+            "id": "base",
+            "type": "connection",
+            "height": 1.33
+          },
+          {
+            "id": "up1",
+            "type": "arrow",
+            "position": [-0.8, 0.57, 0.4],
+            "direction": [0, 1, 0],
+            "length": 0.78,
+            "radius": 0.05,
+            "role": "uplift",
+            "pulse": 0.095
+          },
+          {
+            "id": "up2",
+            "type": "arrow",
+            "position": [0.77, 0.57, 0.32],
+            "direction": [0, 1, 0],
+            "length": 0.78,
+            "radius": 0.05,
+            "role": "uplift",
+            "pulse": 0.095
+          },
+          {
+            "id": "hold",
+            "type": "arrow",
+            "position": [0.51, 1.42, 0.42],
+            "direction": [0, -1, 0],
+            "length": 0.52,
+            "radius": 0.045,
+            "role": "restraint",
+            "pulse": 0.095
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۶  /  جزئیات اتصال",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "مهارِ بلندشدگی",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "warning",
+            "text": "گپ زیر بیس‌پلیت",
+            "anchor": "base.gap",
+            "to": "base.foundation",
+            "offset": [0.04, 0.132],
+            "t": 0.92,
+            "end": 2.55,
+            "sfx": "hit"
+          },
+          {
+            "kind": "success",
+            "text": "مهره و واشر",
+            "anchor": "base.bolt",
+            "offset": [-0.305, 0.145],
+            "t": 3.18,
+            "sfx": "tick"
+          }
+        ],
+        "tracks": {
+          "base": {
+            "value": [
+              [0, 0],
+              [0.44, 0],
+              [1.28, 0.205],
+              [2.25, 0.205],
+              [3.33, 0]
+            ],
+            "progress": [
+              [0, 0],
+              [3.1, 0],
+              [4.18, 1]
+            ]
+          },
+          "up1": {
+            "progress": [
+              [0, 0],
+              [1.1, 1],
+              [2.15, 1],
+              [2.57, 0]
+            ]
+          },
+          "up2": {
+            "progress": [
+              [0, 0],
+              [1.1, 1],
+              [2.15, 1],
+              [2.57, 0]
+            ]
+          },
+          "hold": {
+            "progress": [
+              [0, 0],
+              [2.72, 0],
+              [3.72, 1]
+            ]
+          }
+        }
+      },
+      {
+        "id": "resolve",
+        "t": 24,
+        "camera": {
+          "position": [
+            [
+              0,
+              [7.8, 8.3, 22]
+            ],
+            [
+              3.25,
+              [6.0, 8.6, 22.6],
+              "smoother"
+            ]
+          ],
+          "target": [
+            [
+              0,
+              [0.72, 6.25, 0]
+            ],
+            [
+              3.25,
+              [0.74, 6.45, 0]
+            ]
+          ],
+          "fov": [
+            [0, 43]
+          ]
+        },
+        "studio": {
+          "ground": -0.4,
+          "center": [0.8, 3.4, 0],
+          "radius": 9,
+          "grid": true,
+          "color": "#e4eaed"
+        },
+        "nodes": [
+          {
+            "id": "tower",
+            "type": "building",
+            "stories": 5,
+            "story": 2.15,
+            "span": 5,
+            "depth": 4.4,
+            "cantilever": 2.15,
+            "transfer": 2
+          }
+        ],
+        "cards": [
+          {
+            "kind": "tag",
+            "text": "۰۷  /  جمع‌بندی",
+            "x": 0.48,
+            "y": 0.112,
+            "size": 0.03
+          },
+          {
+            "kind": "title",
+            "text": "مسیر نیرو را کامل کنید",
+            "y": 0.169,
+            "size": 0.062
+          },
+          {
+            "kind": "success",
+            "text": "نمایش آموزشی؛ نه محاسبهٔ سازه",
+            "y": 0.728,
+            "t": 0.35,
+            "size": 0.038
+          }
+        ],
+        "tracks": {
+          "tower.facade-2": {
+            "opacity": [
+              [0, 0.02],
+              [1.4, 0.16],
+              [2.9, 1]
+            ]
+          },
+          "tower.facade-3": {
+            "opacity": [
+              [0, 0.45],
+              [3, 1]
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

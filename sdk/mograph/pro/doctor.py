@@ -109,7 +109,7 @@ def cache_complete(video):
 
 
 # ============================================================================================== doctor
-def doctor(fix=False, tests=True, log=print):
+def doctor(fix=False, tests=True, log=print, *, scene=False):
     t0 = time.time()
     bad = 0
     miss = []
@@ -185,6 +185,14 @@ def doctor(fix=False, tests=True, log=print):
             last = [l for l in (r.stdout + r.stderr).splitlines() if "selftest" in l and "pass" in l]
             good = r.returncode == 0 and bool(last)
             log(f"{_ok(good)} {m:<7} {last[-1].strip() if last else (r.stdout + r.stderr)[-300:]}")
+            bad += not good
+        if scene:
+            from ..three_scene import INSTALL
+            r = subprocess.run([sys.executable, "-m", "mograph.three_scene", "selftest"],
+                               cwd=SDK, capture_output=True, text=True)
+            good = r.returncode == 0
+            summary = next((l for l in r.stdout.splitlines() if l.startswith("# pass")), "")
+            log(f"{_ok(good)} three_scene {summary}" + ("" if good else f"\n{(r.stderr or r.stdout)[-1300:]}\nSetup: {INSTALL}"))
             bad += not good
     log(f"doctor: {'ALL GOOD ✓' if not bad else f'{bad} problem(s)'}  ({time.time() - t0:.0f}s)")
     return bad
