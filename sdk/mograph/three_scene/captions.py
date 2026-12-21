@@ -54,4 +54,6 @@ def card_y(y,bh,h,alpha,sub_top=.789):
     """Clamp the painted card, including entry motion and a reserved subtitle gutter."""
     limit=min(h*.739,h*(sub_top-.033))
     wanted=y+(1-alpha)*h*.009
-    return min(max(wanted,h*.092+bh/2),limit-bh/2), wanted+bh/2>limit+1
+    # Entry motion is deliberately shortened at the gutter. Warn only when the
+    # authored resting card overlaps it, not when an easing offset gets clamped.
+    return min(max(wanted,h*.092+bh/2),limit-bh/2), y+bh/2>limit+1
