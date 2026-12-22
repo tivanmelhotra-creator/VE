@@ -14,7 +14,7 @@ HX, HY = 4.2, 3.8
 CORE = (-2.7, 2.3)
 MACRO_X = 60.0
 # close-up beats stand on their own small plinth so the camera can move in without cropping it
-DETAIL_BASES = {"rebar_base": (-4.45, 4.55, -4.15, 3.85), "jacket_base": (-0.75, 4.65, -4.25, 0.75)}
+DETAIL_BASES = {"rebar_base": (-2.6, 4.55, -4.15, 2.45), "jacket_base": (-0.75, 4.65, -4.25, 0.75)}
 CS = 0.34                                   # column side
 BEATS = {"intro": (0, 12.3), "cantilever": (12.3, 16.25), "load": (16.25, 28), "torsion": (28, 45.25),
          "rebar": (45.25, 56.9), "jacket": (56.9, 62.1), "brace": (62.1, 66.6), "macro": (66.6, 84.6),
@@ -241,12 +241,12 @@ def cage(axis, fixed, a0, a1, z, tag="rebar_rig"):
     bars = []
     for o in (-0.12, 0.12):
         for h in (zc - 0.19, zc, zc + 0.19):
-            bars.append(lib.cylinder("bar", P(a0, o, h), P(a1, o, h), 0.028, M["rebar"]))
+            bars.append(lib.cylinder("bar", P(a0, o, h), P(a1, o, h), 0.037, M["rebar"]))
     n = int(abs(a1 - a0) / 0.22)
     for i in range(n + 1):
         a = a0 + (a1 - a0) * i / n
         outline = lib.rounded_rect(0.0, zc, 0.29, 0.43, 0.05, "y", 0.0)
-        bars.append(lib.tube("tie", [P(a, p[0], p[2]) for p in outline], 0.014, M["stirrup"], cyclic=True))
+        bars.append(lib.tube("tie", [P(a, p[0], p[2]) for p in outline], 0.019, M["stirrup"], cyclic=True))
     add(bars, tag)
     return bars
 
@@ -255,14 +255,14 @@ def rebar_rig():
     z = 2 * H
     ties = []
     # cantilevers towards the free corner and the back spans that counterbalance them
-    ties += cage("x", -3.5, -3.7, 3.85, z)
-    ties += cage("y", 3.9, -3.45, 3.3, z)
+    ties += cage("x", -3.5, -2.2, 3.85, z)
+    ties += cage("y", 3.9, -3.45, 2.0, z)
     diag = []
     for pts in ([(-1.8, -3.5, z - 0.43), (-0.3, -3.5, z - 0.43), (0.5, -3.5, z - 0.05), (3.6, -3.5, z - 0.05)],
                 [(3.9, 1.8, z - 0.43), (3.9, 0.3, z - 0.43), (3.9, -0.5, z - 0.05), (3.9, -3.2, z - 0.05)]):
         diag.append(lib.tube("anchor", pts, 0.05, M["anchor"]))
     add(diag, "rebar_rig")
-    for size, at in (((7.9, 0.36, 0.5), (0.1, -3.5, z - 0.24)), ((0.36, 7.0, 0.5), (3.9, -0.05, z - 0.24))):
+    for size, at in (((6.2, 0.36, 0.5), (0.95, -3.5, z - 0.24)), ((0.36, 5.6, 0.5), (3.9, -0.75, z - 0.24))):
         add(lib.box("shell", size, at, M["ghost_concrete"], 0), "rebar_shell")
     return diag
 
@@ -480,7 +480,7 @@ def cameras():
     shot("load", low, (38, 46), (36, 33))
     shot("torsion", building + corners(-3.0, 4.5, -4.2, 2.0, N * H, N * H + 3.6), (32, 42), (27, 24), 1.02)
     plinth = lambda tag: corners(*DETAIL_BASES[tag], -0.46, 0.0)
-    shot("rebar", corners(-3.8, 4.2, -3.8, 3.4, H - 0.3, 2 * H + 0.05) + plinth("rebar_base"),
+    shot("rebar", corners(-2.3, 4.2, -3.8, 2.1, H - 0.3, 2 * H + 0.05) + plinth("rebar_base"),
          (50, 38), (34, 30))
     shot("jacket", corners(-0.5, 4.4, -4.0, 0.5, -0.1, 2 * H + 0.2) + plinth("jacket_base"), (42, 34), (20, 18))
     shot("brace", building, (30, 36), (19, 21))
