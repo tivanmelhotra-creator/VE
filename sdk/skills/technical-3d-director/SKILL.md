@@ -112,3 +112,15 @@ Every v8 architectural/structural explainer MUST obey these 7 hard production la
    - Use `glass_panel.headMode: "fixed"` and `"sliding"` for an explicit A/B: animate the slab-side assembly with `value`, the fixed pane with `crack`, and verify that the captive glazing pin does not follow the slab. Use `kit.deflectingPlate` for time-addressable plate geometry; make displacement vanish at intact support edges.
    - In `three_scene.script`, put transforms in `update` and mutable material overrides (e.g. `kit.pulseEmissive`) in `afterPaint(t, state)`. Isolate those source materials from context geometry. Scripts must produce the same state when sampled in any order.
    - Review the first usable, midpoint and last usable frame of each beat in `pro scene-sheet` before a final render. Measure retained façade bays in model space (the corner proof retains 60/80), not by counting pixels in a close-up. Exaggerated deflection and fracture cues are illustration, not analysis.
+
+
+## VE Technical v9 — Studio-Grade Architectural Standards (Mandatory)
+- **Studio Preset**: Use `studio: { preset: "arch_studio" }` (3-point warm/cool studio lighting + subtle drafting grid + 1024 shadow map + 128 PMREM reflections).
+- **Never Build Toy Primitives**: NEVER use flat `BoxGeometry` for rebar or steel column jackets. Always use:
+  - `kit.rebarCage(parent, opts)` for cylindrical deformed steel bars + rounded `TubeGeometry` closed stirrups (`خاموت`) in realistic metallic steel (`kit.rebarSteelMaterial`).
+  - `kit.steelJacket(parent, opts)` for bolted L-angle corner profiles + horizontal batten plates + hex bolts (`kit.brushedSteelMaterial`).
+  - `kit.archConcreteMaterial()`, `kit.archWoodMaterial()`, `kit.archGlassMaterial()` for architectural surfaces.
+- **Collision-Free Annotations**: Always use `kit.elevatedFlow(parent, { points, surfaceY, clearance: 0.28 })` so load arrows NEVER clip or sink inside concrete slabs.
+- **Unmistakable Semantic Focus**: Use `kit.cornerHighlightRig(parent, opts)` + unobstructed glazing peel/recess so narrated columns blink clearly from frame 1.
+- **Zero-Crop Auto-Framing**: Use `kit.frameBox(camera, targetOrArray, { azimuth, elevation, fov, padding: [0.08, 0.18, 0.08, 0.22] })` to guarantee every narrated structural element fits 100% inside the 9:16 safe zone.
+- **Macro Glazing Detail**: Use `kit.glazingHeadDetail(parent, { mode: "rigid" | "sliding" })` for slab-creep vs deflection-head slip-joint (`درز لغزشی`) comparisons.

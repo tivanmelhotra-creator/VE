@@ -1718,3 +1718,718 @@ export function build(root,n) {
     default:throw Error(`unknown node type ${n.type}`);
   }
 }
+// ============================================================================
+// VE Technical v9 — Studio-Grade PBR Materials, True Architectural Geometry
+// Builders, Collision-Free Elevated Flows, and Deterministic Auto-Framing
+// ============================================================================
+
+function makeV9Tex(kind, size = 256) {
+  if (typeof document === 'undefined') return null;
+  const key = `v9_${kind}_${size}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext('2d');
+  let seed = 41333 + kind.length * 9973;
+  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 8) / 16777216; };
+
+  if (kind === 'concrete_arch_map' || kind === 'concrete_arch_bump') {
+    const isBump = kind === 'concrete_arch_bump';
+    const im = c.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const band = Math.sin((y / size) * Math.PI * 6) * 4;
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const fine = (rand() - 0.5) * 18;
+        const micro = Math.sin(x * 0.08 + y * 0.05) * 3.5;
+        if (isBump) {
+          const v = Math.max(0, Math.min(255, Math.round(145 + fine * 1.4 + micro)));
+          im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
+        } else {
+          const base = 220 + band + micro + fine * 0.65;
+          im.data[i] = Math.max(0, Math.min(255, Math.round(base + 3)));
+          im.data[i + 1] = Math.max(0, Math.min(255, Math.round(base)));
+          im.data[i + 2] = Math.max(0, Math.min(255, Math.round(base - 6)));
+        }
+        im.data[i + 3] = 255;
+      }
+    }
+    c.putImageData(im, 0, 0);
+    // Board-form architectural seams + subtle tie-cone dots
+    c.strokeStyle = isBump ? 'rgba(65,65,65,0.55)' : 'rgba(135,130,122,0.28)';
+    c.lineWidth = 1.5;
+    for (let k = 1; k <= 3; k++) {
+      const yy = (k * size) / 4;
+      c.beginPath(); c.moveTo(0, yy); c.lineTo(size, yy); c.stroke();
+    }
+    c.beginPath(); c.moveTo(size * 0.5, 0); c.lineTo(size * 0.5, size); c.stroke();
+    c.fillStyle = isBump ? 'rgba(45,45,45,0.65)' : 'rgba(128,123,115,0.34)';
+    for (const py of [size * 0.125, size * 0.375, size * 0.625, size * 0.875]) {
+      for (const px of [size * 0.25, size * 0.75]) {
+        c.beginPath(); c.arc(px, py, 2.2, 0, Math.PI * 2); c.fill();
+      }
+    }
+  } else if (kind === 'rebar_rib') {
+    c.fillStyle = '#787878';
+    c.fillRect(0, 0, size, size);
+    c.strokeStyle = '#ececec';
+    c.lineWidth = Math.max(3, size * 0.045);
+    const step = size / 10;
+    for (let y = -size; y < size * 2; y += step) {
+      c.beginPath(); c.moveTo(0, y); c.lineTo(size, y + size * 0.22); c.stroke();
+    }
+    // Longitudinal mill rib
+    c.fillStyle = '#dcdcdc';
+    c.fillRect(0, 0, size * 0.06, size);
+    c.fillRect(size * 0.5, 0, size * 0.06, size);
+  } else if (kind === 'brushed_steel') {
+    const im = c.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const streak = (rand() - 0.5) * 26;
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const v = Math.max(0, Math.min(255, Math.round(188 + streak + (rand() - 0.5) * 8)));
+        im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
+        im.data[i + 3] = 255;
+      }
+    }
+    c.putImageData(im, 0, 0);
+  } else if (kind === 'arch_wood') {
+    c.fillStyle = '#b98856';
+    c.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y++) {
+      const wave = Math.sin(y * 0.14) * 8 + (rand() - 0.5) * 14;
+      c.fillStyle = `rgb(${Math.round(182 + wave)},${Math.round(132 + wave * 0.78)},${Math.round(84 + wave * 0.55)})`;
+      c.fillRect(0, y, size, 1);
+    }
+    c.strokeStyle = 'rgba(72,44,20,0.28)';
+    c.lineWidth = 1.5;
+    for (let k = 1; k < 4; k++) {
+      const yy = (k * size) / 4;
+      c.beginPath(); c.moveTo(0, yy); c.lineTo(size, yy); c.stroke();
+    }
+  }
+
+  const t = new T.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  if (kind === 'concrete_arch_map' || kind === 'arch_wood') t.colorSpace = T.SRGBColorSpace;
+  texCache.set(key, t);
+  return t;
+}
+
+export function archConcreteMaterial(color = '#ded9cf', rx = 2, ry = 2) {
+  const map = repeatTex(makeV9Tex('concrete_arch_map', 256), rx, ry);
+  const bump = repeatTex(makeV9Tex('concrete_arch_bump', 256), rx, ry);
+  return new T.MeshStandardMaterial({
+    color,
+    map,
+    bumpMap: bump,
+    bumpScale: 0.02,
+    roughnessMap: bump,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.65,
+  });
+}
+
+export function rebarSteelMaterial(color = '#55606c') {
+  const rib = repeatTex(makeV9Tex('rebar_rib', 128), 1, 6);
+  return new T.MeshStandardMaterial({
+    color,
+    bumpMap: rib,
+    bumpScale: 0.028,
+    roughness: 0.34,
+    metalness: 0.84,
+    envMapIntensity: 1.25,
+  });
+}
+
+export function brushedSteelMaterial(color = '#3b4856', opts = {}) {
+  const grain = repeatTex(makeV9Tex('brushed_steel', 128), 2, 2);
+  return new T.MeshStandardMaterial({
+    color,
+    bumpMap: grain,
+    bumpScale: 0.012,
+    roughnessMap: grain,
+    roughness: 0.32,
+    metalness: 0.82,
+    envMapIntensity: 1.35,
+    ...opts,
+  });
+}
+
+export function archWoodMaterial(color = '#d2a16e', rx = 2, ry = 2) {
+  const map = repeatTex(makeV9Tex('arch_wood', 256), rx, ry);
+  return new T.MeshStandardMaterial({
+    color,
+    map,
+    bumpMap: map,
+    bumpScale: 0.014,
+    roughness: 0.62,
+    metalness: 0.04,
+    envMapIntensity: 0.72,
+  });
+}
+
+export function archGlassMaterial(opts = {}) {
+  const { color = '#c4e0ee', opacity = 0.32 } = opts;
+  const mat = glazing(opacity);
+  mat.color.set(color);
+  mat.roughness = 0.09;
+  mat.metalness = 0.18;
+  mat.envMapIntensity = 1.65;
+  return mat;
+}
+
+/**
+ * True cylindrical deformed steel rebar cage with rounded closed TubeGeometry stirrups.
+ * Never uses BoxGeometry for rebar!
+ */
+export function rebarCage(parent, opts = {}) {
+  const {
+    length = 4.0,
+    width = 0.36,
+    height = 0.48,
+    topBars = 3,
+    bottomBars = 3,
+    barRadius = 0.024,
+    stirrupCount = 12,
+    stirrupRadius = 0.014,
+    diagonals = false,
+    color = '#586472',
+    stirrupColor = '#475361',
+  } = opts;
+  const grp = new T.Group();
+  grp.name = 'rebarCage';
+  parent.add(grp);
+
+  const barMat = rebarSteelMaterial(color);
+  const stirMat = brushedSteelMaterial(stirrupColor, { roughness: 0.36, metalness: 0.80 });
+  const barGeo = new T.CylinderGeometry(barRadius, barRadius, length, 10);
+  barGeo.rotateZ(Math.PI / 2);
+
+  const hw = Math.max(0.06, width / 2 - barRadius * 1.4);
+  const hh = Math.max(0.06, height / 2 - barRadius * 1.4);
+  const bars = [];
+
+  const addRow = (count, y) => {
+    for (let i = 0; i < count; i++) {
+      const z = count === 1 ? 0 : T.MathUtils.lerp(-hw, hw, i / (count - 1));
+      const m = new T.Mesh(barGeo, barMat);
+      m.position.set(0, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      grp.add(m);
+      bars.push(m);
+    }
+  };
+  addRow(topBars, hh);
+  addRow(bottomBars, -hh);
+
+  // Rounded closed stirrup loop via CatmullRomCurve3 + TubeGeometry
+  const r = Math.min(0.04, hw * 0.35, hh * 0.35);
+  const loopPts = [
+    new T.Vector3(0, -hh - barRadius, -hw - barRadius + r),
+    new T.Vector3(0, -hh - barRadius, hw + barRadius - r),
+    new T.Vector3(0, -hh - barRadius + r, hw + barRadius),
+    new T.Vector3(0, hh + barRadius - r, hw + barRadius),
+    new T.Vector3(0, hh + barRadius, hw + barRadius - r),
+    new T.Vector3(0, hh + barRadius, -hw - barRadius + r),
+    new T.Vector3(0, hh + barRadius - r, -hw - barRadius),
+    new T.Vector3(0, -hh - barRadius + r, -hw - barRadius),
+  ];
+  const stirCurve = new T.CatmullRomCurve3(loopPts, true, 'catmullrom', 0.25);
+  const stirGeo = new T.TubeGeometry(stirCurve, 28, stirrupRadius, 8, true);
+
+  const stirrups = [];
+  for (let i = 0; i < stirrupCount; i++) {
+    const x = stirrupCount === 1 ? 0 : T.MathUtils.lerp(-length / 2 + 0.14, length / 2 - 0.14, i / (stirrupCount - 1));
+    const m = new T.Mesh(stirGeo, stirMat);
+    m.position.x = x;
+    m.castShadow = true;
+    grp.add(m);
+    stirrups.push(m);
+  }
+
+  const diagMeshes = [];
+  if (diagonals) {
+    const diagMat = rebarSteelMaterial('#735f4d');
+    const a1 = new T.Vector3(-length * 0.44, -hh, -hw * 0.65);
+    const b1 = new T.Vector3(length * 0.44, hh, hw * 0.65);
+    const a2 = new T.Vector3(-length * 0.44, -hh, hw * 0.65);
+    const b2 = new T.Vector3(length * 0.44, hh, -hw * 0.65);
+    for (const [p0, p1] of [[a1, b1], [a2, b2]]) {
+      const d = p1.clone().sub(p0);
+      const g = new T.CylinderGeometry(barRadius * 0.92, barRadius * 0.92, d.length(), 10);
+      const m = new T.Mesh(g, diagMat);
+      m.position.copy(p0).lerp(p1, 0.5);
+      m.quaternion.setFromUnitVectors(Y, d.normalize());
+      m.castShadow = true;
+      grp.add(m);
+      diagMeshes.push(m);
+    }
+  }
+
+  const update = (progress = 1, t = 0, focusHex = null, focusStrength = 0) => {
+    const p = T.MathUtils.clamp(progress, 0, 1);
+    const barP = T.MathUtils.clamp(p * 1.4, 0.001, 1);
+    for (const m of bars) {
+      m.scale.x = barP;
+      m.visible = p > 0.01;
+    }
+    stirrups.forEach((m, idx) => {
+      const thresh = 0.15 + (idx / Math.max(1, stirrups.length)) * 0.72;
+      m.visible = p >= thresh;
+    });
+    for (const m of diagMeshes) m.visible = p > 0.55;
+    if (focusHex && focusStrength > 0) {
+      const col = new T.Color(focusHex);
+      const wave = 0.5 + 0.5 * Math.sin(t * 2.4 * Math.PI * 2);
+      const em = focusStrength * (0.28 + 0.52 * wave);
+      barMat.emissive.copy(col); barMat.emissiveIntensity = em;
+      stirMat.emissive.copy(col); stirMat.emissiveIntensity = em * 0.65;
+    } else {
+      barMat.emissiveIntensity = 0;
+      stirMat.emissiveIntensity = 0;
+    }
+  };
+  return { group: grp, bars, stirrups, update };
+}
+
+/**
+ * Bolted steel column strengthening jacket: 4 corner L-angles + horizontal batten plates + hex bolts.
+ */
+export function steelJacket(parent, opts = {}) {
+  const {
+    width = 0.56,
+    depth = 0.56,
+    height = 3.0,
+    angleSize = 0.10,
+    angleThick = 0.022,
+    strapCount = 6,
+    strapHeight = 0.09,
+    strapThick = 0.018,
+    boltRadius = 0.014,
+    color = '#3b4a59',
+    boltColor = '#c2ccd6',
+  } = opts;
+  const grp = new T.Group();
+  grp.name = 'steelJacket';
+  parent.add(grp);
+
+  const steelMat = brushedSteelMaterial(color);
+  const boltMat = brushedSteelMaterial(boltColor, { roughness: 0.24, metalness: 0.90 });
+  const hw = width / 2 + 0.012, hd = depth / 2 + 0.012;
+
+  // 4 corner L-angles (two perpendicular flange plates per corner for crisp silhouette)
+  const cornerPieces = [];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const cg = new T.Group();
+      const fx = new T.Mesh(new T.BoxGeometry(angleSize, height, angleThick), steelMat);
+      fx.position.set(sx * (hw - angleSize / 2 + angleThick * 0.5), 0, sz * (hd + angleThick * 0.5));
+      const fz = new T.Mesh(new T.BoxGeometry(angleThick, height, angleSize), steelMat);
+      fz.position.set(sx * (hw + angleThick * 0.5), 0, sz * (hd - angleSize / 2 + angleThick * 0.5));
+      fx.castShadow = fz.castShadow = true;
+      cg.add(fx, fz);
+      grp.add(cg);
+      cornerPieces.push(cg);
+    }
+  }
+
+  // Horizontal batten straps + hex bolt arrays on all 4 faces
+  const boltGeoX = new T.CylinderGeometry(boltRadius, boltRadius, 0.032, 6);
+  boltGeoX.rotateZ(Math.PI / 2);
+  const boltGeoZ = new T.CylinderGeometry(boltRadius, boltRadius, 0.032, 6);
+  boltGeoZ.rotateX(Math.PI / 2);
+
+  const straps = [];
+  for (let i = 0; i < strapCount; i++) {
+    const y = strapCount === 1 ? 0 : T.MathUtils.lerp(-height * 0.44, height * 0.44, i / (strapCount - 1));
+    const sg = new T.Group();
+    sg.position.y = y;
+    const front = new T.Mesh(new T.BoxGeometry(width + angleThick * 2.4, strapHeight, strapThick), steelMat);
+    front.position.z = hd + angleThick + strapThick * 0.45;
+    const back = front.clone(); back.position.z = -front.position.z;
+    const right = new T.Mesh(new T.BoxGeometry(strapThick, strapHeight, depth + angleThick * 2.4), steelMat);
+    right.position.x = hw + angleThick + strapThick * 0.45;
+    const left = right.clone(); left.position.x = -right.position.x;
+    [front, back, right, left].forEach(m => { m.castShadow = true; sg.add(m); });
+
+    // 2 hex bolts per corner on front/back & left/right straps
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const bz = new T.Mesh(boltGeoZ, boltMat);
+        bz.position.set(sx * (hw - angleSize * 0.45), 0, sz * (hd + angleThick + strapThick + 0.008));
+        const bx = new T.Mesh(boltGeoX, boltMat);
+        bx.position.set(sx * (hw + angleThick + strapThick + 0.008), 0, sz * (hd - angleSize * 0.45));
+        sg.add(bz, bx);
+      }
+    }
+    grp.add(sg);
+    straps.push(sg);
+  }
+
+  const update = (progress = 1, t = 0, focusHex = null, focusStrength = 0) => {
+    const p = T.MathUtils.clamp(progress, 0, 1);
+    const angleP = T.MathUtils.clamp(p * 1.45, 0.001, 1);
+    for (const cg of cornerPieces) {
+      cg.scale.y = angleP;
+      cg.position.y = -height * 0.5 * (1 - angleP);
+      cg.visible = p > 0.01;
+    }
+    straps.forEach((sg, idx) => {
+      const thresh = 0.22 + (idx / Math.max(1, straps.length)) * 0.65;
+      sg.visible = p >= thresh;
+    });
+    if (focusHex && focusStrength > 0) {
+      const col = new T.Color(focusHex);
+      const wave = 0.5 + 0.5 * Math.sin(t * 2.2 * Math.PI * 2);
+      steelMat.emissive.copy(col);
+      steelMat.emissiveIntensity = focusStrength * (0.20 + 0.45 * wave);
+    } else {
+      steelMat.emissiveIntensity = 0;
+    }
+  };
+  return { group: grp, update };
+}
+
+/**
+ * Collision-free elevated 3D load-flow spline with sculpted arrowheads guaranteed above surfaceY + clearance.
+ */
+export function elevatedFlow(parent, opts = {}) {
+  const {
+    points = [[0, 0, 0], [2, 0, 0]],
+    surfaceY = null,
+    clearance = 0.28,
+    color = focusRoles.load,
+    tubeRadius = 0.042,
+    headCount = 4,
+    headScale = 0.22,
+    speed = 0.45,
+    showStandoffs = true,
+  } = opts;
+  const grp = new T.Group();
+  grp.userData.ignoreFit = true;
+  grp.userData.helper = true;
+  parent.add(grp);
+
+  const lifted = points.map(([x, y, z]) => {
+    const safeY = surfaceY !== null ? Math.max(y, surfaceY + clearance) : y;
+    return new T.Vector3(x, safeY, z);
+  });
+  const curve = new T.CatmullRomCurve3(lifted);
+  const railMat = new T.MeshStandardMaterial({
+    color,
+    roughness: 0.28,
+    metalness: 0.14,
+    emissive: color,
+    emissiveIntensity: 0.28,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const tube = new T.Mesh(new T.TubeGeometry(curve, 36, tubeRadius, 10, false), railMat);
+  tube.castShadow = false;
+  tube.receiveShadow = false;
+  grp.add(tube);
+
+  // Optional crisp standoff pins projecting down to surfaceY so 3D height is crystal clear
+  if (showStandoffs && surfaceY !== null) {
+    const pinMat = new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.45 });
+    for (const u of [0.05, 0.5, 0.95]) {
+      const pt = curve.getPoint(u);
+      const h = pt.y - surfaceY;
+      if (h > 0.04) {
+        const stem = new T.Mesh(new T.CylinderGeometry(0.01, 0.01, h, 8), pinMat);
+        stem.position.set(pt.x, surfaceY + h * 0.5, pt.z);
+        grp.add(stem);
+      }
+    }
+  }
+
+  const headMat = new T.MeshStandardMaterial({
+    color,
+    roughness: 0.20,
+    metalness: 0.18,
+    emissive: color,
+    emissiveIntensity: 0.45,
+  });
+  const headGeo = new T.ConeGeometry(headScale * 0.52, headScale * 1.45, 14);
+  const heads = [];
+  for (let i = 0; i < headCount; i++) {
+    const h = new T.Mesh(headGeo, headMat);
+    h.castShadow = false;
+    grp.add(h);
+    heads.push(h);
+  }
+
+  const update = (progress = 1, t = 0) => {
+    const p = T.MathUtils.clamp(progress, 0, 1);
+    grp.visible = p > 0.02;
+    const totalIdx = tube.geometry.index ? tube.geometry.index.count : 0;
+    if (totalIdx) tube.geometry.setDrawRange(0, Math.floor((totalIdx / 6) * p) * 6);
+    heads.forEach((h, idx) => {
+      const u = ((idx / headCount) + t * speed) % 1;
+      h.visible = u <= p && p > 0.05;
+      if (!h.visible) return;
+      const pos = curve.getPoint(u);
+      const tan = curve.getTangent(u).normalize();
+      h.position.copy(pos);
+      h.quaternion.setFromUnitVectors(Y, tan);
+    });
+    headMat.emissiveIntensity = 0.36 + 0.24 * (0.5 + 0.5 * Math.sin(t * 4.5));
+  };
+  update(1, 0);
+  return { group: grp, update };
+}
+
+/**
+ * Architectural macro cutaway of slab-edge + aluminum U-channel head track + double glazing.
+ * Supports animated 'rigid' (slab creep crushes glass with branching cracks) vs 'sliding' (deflection-head slip joint).
+ */
+export function glazingHeadDetail(parent, opts = {}) {
+  const {
+    width = 2.6,
+    slabHeight = 0.44,
+    slabDepth = 0.72,
+    glassHeight = 1.65,
+    mode = 'rigid',
+  } = opts;
+  const grp = new T.Group();
+  grp.name = `glazingHead_${mode}`;
+  parent.add(grp);
+
+  const concMat = archConcreteMaterial('#dbd5cb', 2, 1);
+  const alumMat = brushedSteelMaterial('#2f3842', { roughness: 0.28, metalness: 0.85 });
+  const boltMat = brushedSteelMaterial('#c7d0d9', { roughness: 0.22, metalness: 0.92 });
+  const rubberMat = new T.MeshStandardMaterial({ color: '#1b2026', roughness: 0.82, metalness: 0.05 });
+  const foamMat = new T.MeshStandardMaterial({ color: '#e6b85c', roughness: 0.88, metalness: 0.02 });
+  const glassFaceMat = archGlassMaterial({ color: '#bce0f0', opacity: 0.40 });
+  const glassEdgeMat = new T.MeshStandardMaterial({ color: '#5fa4b8', roughness: 0.14, metalness: 0.25, transparent: true, opacity: 0.82 });
+
+  // Moving upper assembly (concrete slab + bolted U-channel head track)
+  const upper = new T.Group();
+  grp.add(upper);
+
+  const slab = chamferBox(upper, [0, slabHeight / 2 + 0.14, 0], [width, slabHeight, slabDepth], concMat, 0.022);
+  slab.castShadow = slab.receiveShadow = true;
+
+  // Aluminum head U-channel (deeper pocket in sliding mode)
+  const pocketDepth = mode === 'sliding' ? 0.24 : 0.12;
+  const chTop = new T.Mesh(new T.BoxGeometry(width * 0.94, 0.032, 0.24), alumMat);
+  chTop.position.set(0, 0.14 - 0.016, 0);
+  const chFront = new T.Mesh(new T.BoxGeometry(width * 0.94, pocketDepth, 0.026), alumMat);
+  chFront.position.set(0, 0.14 - pocketDepth / 2, 0.107);
+  const chBack = chFront.clone();
+  chBack.position.z = -0.107;
+  upper.add(chTop, chFront, chBack);
+
+  // Anchor bolts into slab soffit
+  for (const bx of [-width * 0.34, 0, width * 0.34]) {
+    const bolt = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 0.14, 6), boltMat);
+    bolt.position.set(bx, 0.17, 0);
+    upper.add(bolt);
+  }
+
+  // Acoustic elastomeric gaskets inside U-channel
+  const gFront = new T.Mesh(new T.BoxGeometry(width * 0.92, pocketDepth * 0.72, 0.016), rubberMat);
+  gFront.position.set(0, 0.14 - pocketDepth * 0.56, 0.072);
+  const gBack = gFront.clone(); gBack.position.z = -0.072;
+  upper.add(gFront, gBack);
+
+  // Compressible acoustic slip cushion in sliding mode
+  const cushion = new T.Mesh(new T.BoxGeometry(width * 0.90, 0.095, 0.088), foamMat);
+  cushion.position.set(0, 0.072, 0);
+  cushion.visible = mode === 'sliding';
+  upper.add(cushion);
+
+  // Stationary lower glazing assembly (double-glazed laminated unit + aluminum mullions)
+  const lower = new T.Group();
+  grp.add(lower);
+  const glassTopY = mode === 'sliding' ? 0.01 : 0.105;
+  const gCenterY = glassTopY - glassHeight / 2;
+  const paneFront = new T.Mesh(new T.BoxGeometry(width * 0.88, glassHeight, 0.022), glassFaceMat);
+  paneFront.position.set(0, gCenterY, 0.028);
+  const paneBack = new T.Mesh(new T.BoxGeometry(width * 0.88, glassHeight, 0.022), glassFaceMat);
+  paneBack.position.set(0, gCenterY, -0.028);
+  const spacerTop = new T.Mesh(new T.BoxGeometry(width * 0.88, 0.024, 0.076), glassEdgeMat);
+  spacerTop.position.set(0, glassTopY - 0.012, 0);
+  const leftMullion = new T.Mesh(new T.BoxGeometry(0.09, glassHeight + 0.05, 0.16), alumMat);
+  leftMullion.position.set(-width * 0.45, gCenterY, 0);
+  const rightMullion = leftMullion.clone(); rightMullion.position.x = width * 0.45;
+  lower.add(paneFront, paneBack, spacerTop, leftMullion, rightMullion);
+
+  // Organic multi-branch crack network (rigid mode only)
+  const crackGroup = new T.Group();
+  crackGroup.position.set(0, glassTopY - 0.02, 0.044);
+  lower.add(crackGroup);
+  const crackMat = new T.MeshBasicMaterial({ color: '#dc2626', transparent: true, opacity: 0.96 });
+  const stressMat = new T.MeshBasicMaterial({ color: '#e11d48', transparent: true, opacity: 0.0, side: T.DoubleSide, depthWrite: false });
+  const stressHalo = new T.Mesh(new T.CircleGeometry(0.46, 28), stressMat);
+  stressHalo.position.set(0, -0.08, -0.002);
+  crackGroup.add(stressHalo);
+
+  const crackSegs = [];
+  const branches = [
+    [[0, 0], [-0.14, -0.18], [-0.36, -0.44], [-0.58, -0.78]],
+    [[0, 0], [0.16, -0.22], [0.38, -0.52], [0.64, -0.84]],
+    [[0, 0], [-0.04, -0.28], [0.08, -0.62], [-0.06, -0.96]],
+    [[-0.14, -0.18], [-0.42, -0.26], [-0.72, -0.42]],
+    [[0.16, -0.22], [0.46, -0.28], [0.76, -0.48]],
+    [[-0.36, -0.44], [-0.22, -0.72], [-0.34, -1.04]],
+    [[0.38, -0.52], [0.24, -0.82], [0.36, -1.08]],
+  ];
+  branches.forEach((pts, bi) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = new T.Vector3(pts[i][0], pts[i][1], 0);
+      const b = new T.Vector3(pts[i + 1][0], pts[i + 1][1], 0);
+      const d = b.clone().sub(a);
+      const seg = new T.Mesh(new T.BoxGeometry(0.020, d.length(), 0.008), crackMat);
+      seg.position.copy(a).lerp(b, 0.5);
+      seg.quaternion.setFromUnitVectors(Y, d.normalize());
+      seg.visible = false;
+      crackGroup.add(seg);
+      crackSegs.push({ seg, thresh: 0.25 + (i / pts.length) * 0.52 + (bi % 3) * 0.05 });
+    }
+  });
+
+  // Status indicator bar (crimson pinch in rigid mode vs calm emerald in sliding mode)
+  const statusMat = new T.MeshStandardMaterial({
+    color: mode === 'sliding' ? focusRoles.solution : focusRoles.danger,
+    emissive: mode === 'sliding' ? focusRoles.solution : focusRoles.danger,
+    emissiveIntensity: 0.4,
+    roughness: 0.3,
+  });
+  const indicator = new T.Mesh(new T.BoxGeometry(width * 0.88, 0.022, 0.024), statusMat);
+  indicator.position.set(0, 0.14 - pocketDepth - 0.018, 0.112);
+  upper.add(indicator);
+
+  const update = (creep = 0, t = 0) => {
+    const c = T.MathUtils.clamp(creep, 0, 1);
+    const drop = c * 0.085;
+    upper.position.y = -drop;
+    if (mode === 'sliding') {
+      cushion.scale.y = Math.max(0.28, 1 - c * 0.65);
+      cushion.position.y = 0.072 - (1 - cushion.scale.y) * 0.04;
+      crackGroup.visible = false;
+      statusMat.emissiveIntensity = 0.32 + 0.18 * (0.5 + 0.5 * Math.sin(t * 3.0));
+    } else {
+      crackGroup.visible = c > 0.20;
+      crackSegs.forEach(({ seg, thresh }) => { seg.visible = c >= thresh; });
+      stressMat.opacity = c > 0.20 ? Math.min(0.42, (c - 0.20) * 0.55) * (0.75 + 0.25 * Math.sin(t * 7.0)) : 0;
+      statusMat.emissiveIntensity = c > 0.18 ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 8.0)) : 0.25;
+    }
+  };
+  update(0, 0);
+  return {
+    group: grp,
+    anchors: {
+      joint: () => new T.Vector3(0, 0.06, 0.14),
+      impact: () => new T.Vector3(0, glassTopY - 0.12, 0.08),
+    },
+    update,
+  };
+}
+
+/**
+ * Unmistakable semantic highlight + ghost-dissolve rig for narrated structural elements (e.g. corner column).
+ */
+export function cornerHighlightRig(parent, opts = {}) {
+  const {
+    size = [0.52, 3.0, 0.52],
+    pos = [0, 1.5, 0],
+    color = focusRoles.danger,
+  } = opts;
+  const grp = new T.Group();
+  grp.position.fromArray(pos);
+  grp.userData.ignoreFit = true;
+  parent.add(grp);
+
+  const edgeGeo = new T.EdgesGeometry(new T.BoxGeometry(size[0] + 0.06, size[1] + 0.04, size[2] + 0.06));
+  const lineMat = new T.LineBasicMaterial({ color, transparent: true, opacity: 0.95 });
+  const cage = new T.LineSegments(edgeGeo, lineMat);
+  grp.add(cage);
+
+  const haloMat = new T.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: T.DoubleSide,
+  });
+  const halo = new T.Mesh(new T.BoxGeometry(size[0] + 0.05, size[1] + 0.03, size[2] + 0.05), haloMat);
+  halo.castShadow = false;
+  grp.add(halo);
+
+  const update = (strength = 1, t = 0, speed = 3.2) => {
+    const s = T.MathUtils.clamp(strength, 0, 1);
+    grp.visible = s > 0.02;
+    if (!grp.visible) return;
+    const wave = 0.5 + 0.5 * Math.sin(t * speed * Math.PI * 2);
+    lineMat.opacity = s * (0.45 + 0.55 * wave);
+    haloMat.opacity = s * (0.10 + 0.24 * wave);
+  };
+  return { group: grp, update };
+}
+
+/**
+ * Deterministic 9:16 auto-framing camera helper from any Object3D, array of Object3Ds, or Box3.
+ * Guarantees narrated hero elements sit 100% inside the safe zone with zero edge cropping.
+ */
+export function frameBox(camera, targetOrBox, opts = {}) {
+  const {
+    azimuth = 32,
+    elevation = 16,
+    fov = 30,
+    padding = [0.08, 0.18, 0.08, 0.22],
+    zoom = 1.0,
+    offset = [0, 0, 0],
+  } = opts;
+  const box = new T.Box3();
+  if (targetOrBox?.isBox3) {
+    box.copy(targetOrBox);
+  } else {
+    const list = Array.isArray(targetOrBox) ? targetOrBox : [targetOrBox];
+    for (const obj of list) {
+      if (!obj) continue;
+      obj.updateMatrixWorld(true);
+      box.expandByObject(obj);
+    }
+  }
+  if (box.isEmpty()) return;
+  const a = T.MathUtils.degToRad(azimuth);
+  const e = T.MathUtils.degToRad(elevation);
+  const n = new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+  const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), n).normalize();
+  const up = new T.Vector3().crossVectors(n, right);
+  const c = box.getCenter(new T.Vector3()).add(new T.Vector3(...offset));
+  const ty = Math.tan(T.MathUtils.degToRad(fov / 2));
+  const tx = ty * camera.aspect;
+  const [l, tPad, r, b] = padding;
+  const halfX = (1 - l - r) * tx;
+  const halfY = (1 - tPad - b) * ty;
+  const cx = (l - r) * tx;
+  const cy = (b - tPad) * ty;
+  let d = 0.2;
+  for (const x of [box.min.x, box.max.x]) {
+    for (const y of [box.min.y, box.max.y]) {
+      for (const z of [box.min.z, box.max.z]) {
+        const v = new T.Vector3(x, y, z).sub(c);
+        const vz = v.dot(n);
+        d = Math.max(
+          d,
+          vz + Math.abs(v.dot(right) + cx * vz) / halfX,
+          vz + Math.abs(v.dot(up) + cy * vz) / halfY,
+          vz + camera.near * 2
+        );
+      }
+    }
+  }
+  d = (d * 1.03) / Math.max(0.35, zoom);
+  camera.position.copy(c).addScaledVector(n, d).addScaledVector(right, -cx * d).addScaledVector(up, -cy * d);
+  camera.lookAt(camera.position.clone().sub(n));
+  camera.fov = fov;
+  camera.far = Math.max(260, d + box.getSize(new T.Vector3()).length() * 3);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}

@@ -50,3 +50,14 @@
 - **پیرنت‌کردن دقیق قطعات متحرک:** در `glass_panel`، `headMode` را برای مقایسهٔ `fixed` و `sliding` مشخص کن. `value` دال، کانال و مهارهای طرف دال را با هم جابه‌جا می‌کند؛ پینِ سمت شیشه در نمونهٔ لغزشی مستقل است. `crack` فقط روی نمونهٔ صلب کلید بخورد.
 - **خیز هندسی و هایلایت کنترل‌شده:** از `kit.deflectingPlate` استفاده کن تا دال واقعاً در مش تغییر شکل دهد؛ تغییرمکان در لبهٔ مهارشده صفر بماند. در اسکریپت سفارشی پالس متریال را در `afterPaint` روی متریال جدا از بدنه اعمال کن. مسیر بار، دامنهٔ خیز/پیچش و ترک در صحنهٔ اثبات شماتیک و برای آموزش‌اند، نه نتیجهٔ تحلیل سازه.
 - **تحویل صحنهٔ اثبات گوشه:** در `projects/structural/edit_corner_cinematic.json` دوربینِ مستقل از سازه از واید به گوشه، ماکروی اتصال و وجه مقابل می‌رود. برش ۲۰ دهانه از ۸۰ دهانهٔ نما را باز می‌کند. سه نمونه (آغاز، میانه، پایان) از هر یک از هشت بیت را پیش از رندر نهایی بازبینی کن. مسیر آماده‌سازی نریشن و دستورهای بازتولید در README پروژه آمده‌اند.
+
+## VE Technical v9 — Studio-Grade Architectural Standards (Mandatory)
+- **Studio Preset**: Use `studio: { preset: "arch_studio" }` (3-point warm/cool studio lighting + subtle drafting grid + 1024 shadow map + 128 PMREM reflections).
+- **Never Build Toy Primitives**: NEVER use flat `BoxGeometry` for rebar or steel column jackets. Always use:
+  - `kit.rebarCage(parent, opts)` for cylindrical deformed steel bars + rounded `TubeGeometry` closed stirrups (`خاموت`) in realistic metallic steel (`kit.rebarSteelMaterial`).
+  - `kit.steelJacket(parent, opts)` for bolted L-angle corner profiles + horizontal batten plates + hex bolts (`kit.brushedSteelMaterial`).
+  - `kit.archConcreteMaterial()`, `kit.archWoodMaterial()`, `kit.archGlassMaterial()` for architectural surfaces.
+- **Collision-Free Annotations**: Always use `kit.elevatedFlow(parent, { points, surfaceY, clearance: 0.28 })` so load arrows NEVER clip or sink inside concrete slabs.
+- **Unmistakable Semantic Focus**: Use `kit.cornerHighlightRig(parent, opts)` + unobstructed glazing peel/recess so narrated columns blink clearly from frame 1.
+- **Zero-Crop Auto-Framing**: Use `kit.frameBox(camera, targetOrArray, { azimuth, elevation, fov, padding: [0.08, 0.18, 0.08, 0.22] })` to guarantee every narrated structural element fits 100% inside the 9:16 safe zone.
+- **Macro Glazing Detail**: Use `kit.glazingHeadDetail(parent, { mode: "rigid" | "sliding" })` for slab-creep vs deflection-head slip-joint (`درز لغزشی`) comparisons.

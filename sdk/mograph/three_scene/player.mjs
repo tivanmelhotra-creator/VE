@@ -22,7 +22,7 @@ export function initialize(cfg,w,h,plugin) {
   r.transmissionResolutionScale=.5;
   r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.04;
   const pmrem=new T.PMREMGenerator(r), room=new RoomEnvironment();
-  const environment=pmrem.fromScene(room,.045,.1,100,{size:64});
+  const environment=pmrem.fromScene(room,.035,.1,100,{size:128});
   room.dispose();pmrem.dispose();
   let i=-1, shot;
   const gl=r.getContext();
@@ -32,7 +32,7 @@ export function initialize(cfg,w,h,plugin) {
     let j=cfg.shots.findLastIndex(s=>s.t<=t);
     j=Math.max(0,j);
     const def=cfg.shots[j];
-    if(i!==j) {if(shot) dispose(shot); shot=buildShot(def,w/h,cfg.shadowSize??512,plugin);shot.s.environment=environment.texture;i=j;}
+    if(i!==j) {if(shot) dispose(shot); shot=buildShot(def,w/h,cfg.shadowSize??(cfg.version>=9?1024:512),plugin);shot.s.environment=environment.texture;i=j;}
     if(gl.isContextLost()) throw Error('SwiftShader context lost');
     r.toneMappingExposure=def.studio?.exposure??1.04;
     shot.set(t-def.t);r.render(shot.s,shot.camera);
