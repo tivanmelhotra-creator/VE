@@ -548,6 +548,7 @@ MODES = {
     'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'samples': 24},
     'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'samples': 64},
     'preview': {'engine': 'CYCLES', 'w': 432, 'h': 768, 'samples': 16},
+    'smoke': {'engine': 'CYCLES', 'w': 216, 'h': 384, 'samples': 2},      # tests only
 }
 
 

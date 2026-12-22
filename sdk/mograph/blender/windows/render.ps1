@@ -148,7 +148,7 @@ function Invoke-Render([string]$Exe, [string]$RenderMode) {
         & $Exe @a 2>&1 | ForEach-Object {
             $line = "$_"
             Add-Content -LiteralPath $Log -Value $line -Encoding UTF8
-            if ($line -match '^VE |Error|Traceback') { Write-Host $line }
+            if ($line -match '^\[VE\]|Error|Traceback') { Write-Host $line }
         }
         return $LASTEXITCODE
     } finally { $ErrorActionPreference = $old }

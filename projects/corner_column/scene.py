@@ -32,7 +32,7 @@ T = {name: (a, b) for name, a, b in BEATS}
 # Contact-sheet / QA samples: (label, seconds)
 QA_FRAMES = [('1a corner column blinking', 1.4), ('1b column removal', 3.9), ('1c panoramic corner', 7.2), ('1d two cantilevers', 15.0),
              ('2 deflection + load path', 27.2), ('3 seismic torsion CR/CM', 39.0), ('4 rebar cage', 53.0),
-             ('5a steel jackets x2', 61.6), ('5b balancing braces', 65.5), ('6a creep: rigid vs slip', 72.0),
+             ('5a steel jackets x2', 60.8), ('5b balancing braces', 65.5), ('6a creep: rigid vs slip', 72.0),
              ('6b cracked vs intact', 83.0), ('6c strengthened summary', 93.0)]
 
 
@@ -329,7 +329,7 @@ def pin(M, add, name, at, mat, top, foot):
 def torsion_rig(M, add):
     top = N * H + 3.0
     pins = pin(M, add, 'CR', CORE, 'pin_cr', top, N * H + 1.56) + \
-        pin(M, add, 'CM', (0.05, -0.3), 'pin_cm', top - 0.25, N * H + 0.04)
+        pin(M, add, 'CM', (-0.15, -0.75), 'pin_cm', top - 0.25, N * H + 0.04)
     radius, z = 5.3, N * H + 1.75
     arc = L.ribbon_arc('torsion_arc', (CORE[0], CORE[1], z), radius, -96, 4, 0.55, 0.14, M['red'])
     link = L.tube('eccentricity', [(CORE[0], CORE[1], top + 0.38), (0.05, -0.3, top + 0.13)], 0.035, M['sealant'])

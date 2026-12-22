@@ -91,12 +91,13 @@ def assemble(folder, total, overlays_dir, audio, output, size):
         strip.frame_final_duration = b - a
         strip.blend_type = 'ALPHA_OVER'
         strip.transform.scale_x = strip.transform.scale_y = w / meta['width']
-    seq.new_sound('narration', str(audio), 1, 1)
+    if audio.exists():
+        seq.new_sound('narration', str(audio), 1, 1)
     r.use_sequencer = True
     r.image_settings.file_format = 'FFMPEG'
     ff = r.ffmpeg
     ff.format, ff.codec, ff.constant_rate_factor = 'MPEG4', 'H264', 'HIGH'
-    ff.audio_codec, ff.audio_bitrate = 'AAC', 192
+    ff.audio_codec, ff.audio_bitrate = ('AAC' if audio.exists() else 'NONE'), 192
     r.filepath = str(output)
     r.use_file_extension = False
     bpy.ops.render.render(animation=True, scene=scene.name)
@@ -126,8 +127,10 @@ def main(argv=None):
     L.configure(scene, args.mode)              # the saved .blend keeps these render settings
 
     if not args.skip_export and not args.stills:
-        add_narration(scene, audio)
+        if audio.exists():
+            add_narration(scene, audio)
         blend = out / f'{args.name}_studio.blend'
+        bpy.context.preferences.filepaths.save_version = 0      # no .blend1 copy in the output folder
         bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)
         bpy.ops.file.make_paths_relative()
         bpy.ops.file.pack_all()
@@ -160,7 +163,8 @@ def main(argv=None):
     folder = out / f'_frames_{args.mode}_{fingerprint(project, args.mode)}'
     render_frames(scene, numbers, folder)
     final = out / f'{args.name}_final.mp4'
-    print('[VE] encoding video with narration ...', flush=True)
+    print('[VE] encoding video with narration ...' if audio.exists() else
+          '[VE] WARNING: no narration.mp3, encoding a SILENT video ...', flush=True)
     cfg = L.MODES[args.mode]
     assemble(folder, total, project / 'assets' / 'overlays', audio, final, (cfg['w'], cfg['h']))
     if not final.exists() or final.stat().st_size < 1000:
