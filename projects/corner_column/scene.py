@@ -106,9 +106,9 @@ def columns(ctx, M, add, levels):
                     fill = L.box('joint_fill', (x, y, k * H + H - 0.102), (CW, CW, 0.2), M['conc'], levels[k])
                     ctx.add(fill, f'joint_fill.{tag}', column=True)
         # stiff rear-left shear core
-        for name, at, size in (('core_back', (-2.75, 3.42, z), (2.1, 0.2, H - 0.2)),
-                               ('core_side', (-3.8, 2.3, z), (0.2, 2.05, H - 0.2)),
-                               ('core_lift', (-2.1, 2.25, z), (0.2, 1.5, H - 0.2))):
+        for name, at, size in (('core_back', (-2.75, 3.42, z), (2.1, 0.2, H - 0.188)),
+                               ('core_side', (-3.8, 2.3, z), (0.2, 2.05, H - 0.188)),
+                               ('core_lift', (-2.1, 2.25, z), (0.2, 1.5, H - 0.188))):
             add(L.box(name, at, size, M['core'], levels[k]), 'core', k, 'pulse_core')
 
 def outline(ctx, M):
@@ -162,13 +162,19 @@ def facade(M, add, levels):
         def part(name, at, size, mat, bevel=0.006):
             return add(L.box(name, at, size, M[mat], g, bevel=bevel), 'facade', k)
 
+        def sag_part(name, at, size, mat, k=k, z0=z0, h=h):
+            def field(x, y, z):
+                share = 1.0 if k else max(0.0, min(1.0, (z - z0) / h))
+                return corner_drop(x, y) * share
+            return add(L.sag_box(name, at, size, M[mat], field, g, cuts=10), 'facade', k, 'sag')
+
         # panes stop short of the slabs: no glass contact
         gh, gz = h - 0.012, zc - 0.001
         for front, lo, hi, plane in ((True, -4.05, 1.55, -3.36), (False, -1.55, 3.65, 3.76)):
             def face(u, depth_at, name, w, mat, height, z, depth):
                 at = (u, depth_at, z) if front else (depth_at, u, z)
                 size = (w, depth, height) if front else (depth, w, height)
-                part(name, at, size, mat)
+                sag_part(name, at, size, mat)
 
             span = hi - lo
             face((lo + hi) / 2, plane, 'pane', span, 'glass', gh, gz, 0.03)
@@ -198,9 +204,9 @@ def facade(M, add, levels):
         z0, h = k * H, H - 0.2
         g = levels[k]
         for x in (-1.0, 1.0, 3.0):
-            add(L.box('rear_pane', (x, 3.56, z0 + h / 2 - 0.001), (1.7, 0.04, h - 0.012), M['glass'], g), 'facade', k)
+            add(L.box('rear_pane', (x, 3.56, z0 + h / 2 - 0.001), (1.69, 0.04, h - 0.012), M['glass'], g), 'facade', k)
             add(L.box('rear_fin', (x + 0.95, 3.6, z0 + h / 2), (0.2, 0.1, h), M['pier'], g), 'facade', k)
-        add(L.box('left_wall', (-3.98, -1.0, z0 + h / 2), (0.14, 3.6, h), M['wall'], g), 'facade', k)
+        add(L.box('left_wall', (-3.97, -1.0, z0 + h / 2), (0.14, 3.6, h), M['wall'], g), 'facade', k)
         # interior: partitions, furniture silhouettes and a warm cove
         for name, at, size, mat, bevel in (
                 ('partition', (-0.2, 1.4, z0 + h / 2), (2.6, 0.1, h), 'wall', 0.012),
@@ -227,14 +233,14 @@ def corner_glass(M, add, levels):
         gz, gh = z0 + h / 2, h - 0.04
         part('pano_f', (2.80, -3.638, gz), (2.48, 0.012, gh), 'glass')
         part('pano_r', (4.03, -2.61, gz), (0.012, 2.06, gh), 'glass')
-        part('pano_joint', (4.03, -3.638, z0 + h / 2), (0.05, 0.05, h), 'frame', 'pano_frame', 'pulse_corner')
+        part('pano_joint', (4.03, -3.638, z0 + h / 2), (0.04, 0.04, h), 'frame', 'pano_frame', 'pulse_corner')
         for u in (1.56, 2.82):
-            part('pano_mull_f', (u, -3.64, z0 + h / 2), (0.045, 0.07, h), 'frame', 'pano_frame')
+            part('pano_mull_f', (u, -3.64, z0 + h / 2), (0.045, 0.08, h), 'frame', 'pano_frame')
         for v in (-1.58, -2.6):
-            part('pano_mull_r', (4.04, v, z0 + h / 2), (0.07, 0.045, h), 'frame', 'pano_frame')
+            part('pano_mull_r', (4.04, v, z0 + h / 2), (0.08, 0.045, h), 'frame', 'pano_frame')
         for z in (z0 + 0.035, z0 + h - 0.035):
-            part('pano_sill_f', (2.82, -3.64, z), (2.6, 0.07, 0.05), 'frame', 'pulse_corner')
-            part('pano_sill_r', (4.04, -2.6, z), (0.07, 2.1, 0.05), 'frame', 'pulse_corner')
+            part('pano_sill_f', (2.82, -3.64, z), (2.6, 0.08, 0.05), 'frame', 'pulse_corner')
+            part('pano_sill_r', (4.04, -2.6, z), (0.08, 2.1, 0.05), 'frame', 'pulse_corner')
 
 def roof(M, add, g):
     z = N * H

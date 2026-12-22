@@ -275,10 +275,14 @@ def check_cropped(where, items, pose):
 def check_floating(where, items, tree, owner):
     for item in (i for i in items if i.column):
         centre = (item.lo + item.hi) / 2
-        start = Vector((centre.x, centre.y, item.lo.z + 0.002))
-        hit, dist = first_hit(tree, owner, start, Vector((centre.x, centre.y, item.lo.z - 0.5)),
-                              lambda o, own=item: o is own or o.note)
-        gap = dist - 0.002
+        hit, gap = None, 0.5
+        for fx, fy in ((0, 0), (-.3, -.3), (.3, -.3), (.3, .3), (-.3, .3)):
+            x = centre.x + fx * (item.hi.x - item.lo.x)
+            y = centre.y + fy * (item.hi.y - item.lo.y)
+            found, dist = first_hit(tree, owner, Vector((x, y, item.lo.z + 0.002)), Vector((x, y, item.lo.z - 0.5)),
+                                    lambda o, own=item: o is own or o.note)
+            if found is not None and (hit is None or dist - 0.002 < gap):
+                hit, gap = found, dist - 0.002
         if hit is None and item.lo.z - (-0.01) <= 0.011:     # sits on the plinth level
             continue
         if hit is None or gap > 0.011:
