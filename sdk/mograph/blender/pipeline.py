@@ -20,7 +20,8 @@ import bpy
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))          # .../sdk  (or the package root in the ZIP)
-from mograph.blender import lib as L  # noqa: E402
+from mograph.blender import compat, lib as L  # noqa: E402
+from mograph.blender.compat import strips  # noqa: E402
 
 
 def load_project(project):
@@ -38,13 +39,14 @@ def fingerprint(project, mode):
     return digest.hexdigest()[:10]
 
 
-def strips(editor):
-    return editor.strips if hasattr(editor, 'strips') else editor.sequences
-
-
 def add_narration(scene, audio, channel=1):
     editor = scene.sequence_editor_create()
     return strips(editor).new_sound('narration', str(audio), channel, 1)
+
+
+def complete_png(path):
+    """A frame is reusable only if the file reaches the PNG end chunk (not truncated)."""
+    return path.exists() and path.read_bytes()[-8:] == b'IEND\xaeB`\x82'
 
 
 def render_frames(scene, numbers, folder):
@@ -52,7 +54,7 @@ def render_frames(scene, numbers, folder):
     start, done = time.time(), 0
     for index, number in enumerate(numbers):
         path = folder / f'f{number:05d}.png'
-        if path.exists() and path.stat().st_size > 0:
+        if complete_png(path):
             continue
         scene.frame_set(number)
         temp = folder / f'tmp_{number:05d}.png'    # atomic: an interrupted write is never "done"
@@ -88,20 +90,35 @@ def assemble(folder, total, overlays_dir, audio, output, size):
         if b <= a:
             continue
         strip = seq.new_image(f'ov{i}', str(overlays_dir / item['file']), 3 + item['layer'], a)
-        strip.frame_final_duration = b - a
+        compat.set_strip_length(strip, b - a)
         strip.blend_type = 'ALPHA_OVER'
         strip.transform.scale_x = strip.transform.scale_y = w / meta['width']
     if audio.exists():
         seq.new_sound('narration', str(audio), 1, 1)
     r.use_sequencer = True
-    r.image_settings.file_format = 'FFMPEG'
+    compat.set_video_output(r)
     ff = r.ffmpeg
     ff.format, ff.codec, ff.constant_rate_factor = 'MPEG4', 'H264', 'HIGH'
     ff.audio_codec, ff.audio_bitrate = ('AAC' if audio.exists() else 'NONE'), 192
-    r.filepath = str(output)
+    partial = output.with_name(output.stem + '.partial.mp4')   # an old MP4 survives a failed encode
+    partial.unlink(missing_ok=True)
+    r.filepath = str(partial)
     r.use_file_extension = False
     bpy.ops.render.render(animation=True, scene=scene.name)
     bpy.data.scenes.remove(scene)
+    verify_movie(partial, total)
+    partial.replace(output)
+
+
+def verify_movie(path, total):
+    """The encoded file must open as a movie with exactly the expected number of frames."""
+    if not path.exists() or path.stat().st_size < 1000:
+        raise SystemExit('[VE] video encoding failed')
+    clip = bpy.data.movieclips.load(str(path))
+    found = clip.frame_duration
+    bpy.data.movieclips.remove(clip)
+    if found != total:
+        raise SystemExit(f'[VE] video encoding failed: {found} frames, expected {total}')
 
 
 def main(argv=None):
@@ -167,8 +184,6 @@ def main(argv=None):
           '[VE] WARNING: no narration.mp3, encoding a SILENT video ...', flush=True)
     cfg = L.MODES[args.mode]
     assemble(folder, total, project / 'assets' / 'overlays', audio, final, (cfg['w'], cfg['h']))
-    if not final.exists() or final.stat().st_size < 1000:
-        raise SystemExit('[VE] video encoding failed')
     print(f'[VE] DONE {final}', flush=True)
 
 

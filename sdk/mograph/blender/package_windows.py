@@ -23,7 +23,7 @@ def build(project, out):
         for name in ("run_render.bat", "render.ps1", "README.txt"):
             z.writestr(top + name, crlf(WINDOWS / name))
         z.writestr(top + "mograph/__init__.py", "")
-        for name in ("__init__.py", "lib.py", "pipeline.py"):
+        for name in ("__init__.py", "compat.py", "lib.py", "pipeline.py"):
             z.write(HERE / name, top + "mograph/blender/" + name)
         z.write(project / "scene.py", top + "project/scene.py")
         for f in sorted((project / "assets").rglob("*")):

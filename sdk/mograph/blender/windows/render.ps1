@@ -24,8 +24,9 @@ function Test-Blender([string]$Exe) {
     if (-not $Exe -or -not (Test-Path -LiteralPath $Exe -PathType Leaf)) { return $false }
     try { $text = (& $Exe --version 2>$null | Out-String) } catch { return $false }
     if ($text -notmatch 'Blender (\d+)\.(\d+)') { return $false }
-    # the pipeline uses the 4.2 - 4.5 API
-    return ([int]$Matches[1] -eq 4 -and [int]$Matches[2] -ge 2)
+    # 4.2 - 4.5 LTS and 5.x
+    $major = [int]$Matches[1]
+    return ($major -eq 5 -or ($major -eq 4 -and [int]$Matches[2] -ge 2))
 }
 
 function Get-Candidates {
@@ -105,9 +106,7 @@ function Install-Blender {
         Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
     } catch {
         Say "Portable download failed: $($_.Exception.Message)"
-        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw }
-        Say 'Trying winget...'
-        & winget install --id BlenderFoundation.Blender.LTS.4.5 -e --silent --accept-package-agreements --accept-source-agreements
+        throw
     }
 }
 
@@ -171,16 +170,14 @@ try {
     if (-not $Mode) { $Mode = Select-Mode }
     $blender = Find-Blender
     if (-not $blender) { Install-Blender; $blender = Find-Blender }
-    if (-not $blender) { throw 'Blender 4.2 - 4.5 could not be found or installed' }
+    if (-not $blender) { throw 'Blender 4.2 - 5.x could not be found or installed' }
     Say "Blender: $blender"
     Say "Mode: $Mode. Rendering can take a long time; closing the window is safe, the next run resumes."
 
     $code = Invoke-Render $blender $Mode
     if ($code -ne 0) {
-        Say "Render failed (exit $code). Retrying with safe settings (Cycles on CPU, slow)..."
-        $env:VE_FORCE_CPU = '1'
-        if ($Mode -eq 'turbo') { $Mode = 'fast' }
-        $code = Invoke-Render $blender $Mode
+        Say 'Render or encode failed. Rendered frames are kept; no CPU fallback was started.'
+        Say 'To opt in to slow CPU rendering: set VE_FORCE_CPU=1, run run_render.bat again and pick Fast or Final.'
     }
     if ($code -ne 0) { throw "Blender exited with code $code" }
     if (-not (Test-Path -LiteralPath (Join-Path $Out 'corner_column_final.mp4'))) { throw 'the MP4 was not produced' }

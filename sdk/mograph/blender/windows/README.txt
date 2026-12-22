@@ -5,5 +5,5 @@ Corner column removal - 9:16 film
 3. Double click run_render.bat and wait. Results appear in "output":
    corner_column_final.mp4, corner_column_studio.blend, corner_column_studio.fbx
 
-Blender 4.2-4.5 is used if installed, otherwise a portable copy is downloaded once (internet needed).
+Blender 4.2-4.5 or 5.x is used if installed, otherwise a portable copy is downloaded once (internet needed).
 Problems: send render.log.
