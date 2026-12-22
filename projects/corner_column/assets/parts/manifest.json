@@ -1,0 +1,53 @@
+{
+ "sculta": "0.4.7",
+ "parts": [
+  {
+   "part": "base_plate",
+   "glb": "base_plate.glb",
+   "bytes": 11396,
+   "watertight": true
+  },
+  {
+   "part": "batten_strap",
+   "glb": "batten_strap.glb",
+   "bytes": 6664,
+   "watertight": true
+  },
+  {
+   "part": "gusset",
+   "glb": "gusset.glb",
+   "bytes": 9124,
+   "watertight": true
+  },
+  {
+   "part": "head_bracket",
+   "glb": "head_bracket.glb",
+   "bytes": 7032,
+   "watertight": true
+  },
+  {
+   "part": "hex_bolt",
+   "glb": "hex_bolt.glb",
+   "bytes": 8276,
+   "watertight": true
+  },
+  {
+   "part": "l_angle",
+   "glb": "l_angle.glb",
+   "bytes": 1960,
+   "watertight": true
+  },
+  {
+   "part": "slip_track",
+   "glb": "slip_track.glb",
+   "bytes": 2388,
+   "watertight": true
+  }
+ ],
+ "clearances_m": {
+  "slip_joint_clearance": {
+   "track/strip": 0.01,
+   "track/pane": 0.0775
+  }
+ }
+}
