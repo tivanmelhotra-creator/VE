@@ -70,7 +70,7 @@ def block(kind, text, tone='ink', centre=None):
     draw = ImageDraw.Draw(image)
     cx, cy = centre or CENTRE[kind]
     top = cy - box_h / 2
-    fill = {'sub': (27, 32, 38, 232), 'chip': (255, 255, 255, 235)}.get(kind)
+    fill = {'title': (255, 255, 255, 224), 'sub': (27, 32, 38, 232), 'chip': (255, 255, 255, 235)}.get(kind)
     colour = {'sub': (255, 255, 255), 'note': (105, 108, 112)}.get(kind, COLOURS[tone])
     if fill:
         draw.rounded_rectangle((cx - box_w / 2, top, cx + box_w / 2, top + box_h), radius, fill=fill)
