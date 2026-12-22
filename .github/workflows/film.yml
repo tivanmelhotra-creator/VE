@@ -1,0 +1,77 @@
+name: film
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-bpy:
+    name: Linux / bpy ${{ matrix.bpy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { bpy: '5.2.3', python: '3.13' }
+          - { bpy: '4.5.9', python: '3.11' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Mesa EGL, X libraries and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 libxi6 libxxf86vm1 \
+            libxfixes3 libxrender1 libsm6 libxkbcommon0 ffmpeg
+      - run: pip install "bpy==${{ matrix.bpy }}" pillow
+      - name: film compiler and ve_doctor
+        working-directory: sdk/tests/film
+        run: python -m unittest -v test_timing test_camera test_layout test_plates test_doctor_fixtures
+      - name: compat
+        run: python sdk/tests/film/test_compat.py
+      - name: resume, failures, package, text sync
+        working-directory: sdk/tests/film
+        run: python -m unittest -v test_resume test_failures test_package test_encode_sync
+
+  windows:
+    name: Windows / Pester + draft smoke
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      BLENDER_VERSION: '4.5.9'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pester (PowerShell 7)
+        shell: pwsh
+        run: |
+          Install-Module Pester -RequiredVersion 5.6.1 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -RequiredVersion 5.6.1
+          Invoke-Pester sdk/tests/film/launcher.Tests.ps1 -CI
+      - name: Pester (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          Install-Module Pester -RequiredVersion 5.6.1 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -RequiredVersion 5.6.1
+          Invoke-Pester sdk/tests/film/launcher.Tests.ps1 -CI
+      - name: Download Blender
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $series = $env:BLENDER_VERSION -replace '\.\d+$', ''
+          $name = "blender-$($env:BLENDER_VERSION)-windows-x64"
+          Invoke-WebRequest "https://download.blender.org/release/Blender$series/$name.zip" -OutFile "$env:RUNNER_TEMP\blender.zip"
+          Expand-Archive "$env:RUNNER_TEMP\blender.zip" $env:RUNNER_TEMP
+          "BLENDER_BIN=$($env:RUNNER_TEMP -replace '\\','/')/$name/blender.exe" >> $env:GITHUB_ENV
+      # Hosted Windows runners have no GPU. Workbench may be unable to create an OpenGL context there;
+      # that makes this step red, which is intended: it must never pass without rendering.
+      - name: Draft smoke with a real Blender
+        shell: pwsh
+        run: |
+          & $env:BLENDER_BIN -b --factory-startup --python-exit-code 1 -P sdk/mograph/blender/pipeline.py -- `
+            --project projects/corner_column --out "$env:RUNNER_TEMP\out" --mode draft --stage render --frames 1-24 --audio none
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $r = Get-Content "$env:RUNNER_TEMP\out\corner_column\draft\job_result.json" -Raw | ConvertFrom-Json
+          if ($r.status -ne 'ok') { exit 1 }
