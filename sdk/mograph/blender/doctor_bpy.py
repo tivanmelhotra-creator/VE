@@ -197,7 +197,9 @@ def check_coplanar(where, items, tree, owner, eye):
             continue
         # visible = nothing opaque clearly in front; glass and x-ray surfaces (the pair's too) do not hide it
         hit, dist = first_hit(tree, owner, eye, point, lambda o: o.alpha < 1 or o.ghost > 0.3)
-        if hit is not None and dist < (point - eye).length - 0.002:
+        ray = (point - eye).normalized()
+        slack = 0.002 + pair['gap'] / max(0.1, max(abs(n.dot(ray)) for n in pair['normals']))
+        if hit is not None and dist < (point - eye).length - slack:
             continue
         family = re.sub(r'[._]\d+', '', f'{a}|{b}')
         label = f'{a} / {b}'
@@ -267,7 +269,12 @@ def check_occlusion(where, shot, tree, owner, eye, pose):
 
 def check_cropped(where, items, pose):
     for item in (i for i in items if i.note):
-        pts = [C.project(pose, v) for v in item.verts]
+        samples = list(item.verts)
+        for a, b in {tuple(sorted(e)) for f in item.faces for e in zip(f, f[1:] + f[:1])}:
+            p, q = item.verts[a], item.verts[b]
+            steps = int((q - p).length / 0.25)
+            samples += [p.lerp(q, i / steps) for i in range(1, steps)]
+        pts = [C.project(pose, v) for v in samples]
         inside = sum(1 for x, y, d in pts if d > 0 and 0 <= x <= 1080 and 0 <= y <= 1920)
         if 0 < inside < len(pts):
             report('G07', 'error', where, f'annotation {item.name} is cut off by the frame',
