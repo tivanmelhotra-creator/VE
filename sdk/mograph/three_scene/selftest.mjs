@@ -555,3 +555,46 @@ test('v8 SwiftShader renders arch_checker floor and pulsing semantic focus with 
     assert.equal(exited,0);
   }
 });
+
+test('corner plate deforms from rest without translating the support edges', async()=>{
+  const {deflectingPlate}=await import('./kit.mjs');
+  const {plate,update}=deflectingPlate(new T.Group(),[2,-.12,2],[4,.24,4],material('#dddddd'),4);
+  const xyz=plate.geometry.attributes.position;
+  const rest=xyz.array.slice();
+  update((x,z)=>-x*z/40);
+  const moved=xyz.array.slice();
+  assert.notDeepEqual(moved,rest);
+  for(let i=0;i<xyz.count;i++) if(xyz.getX(i)===-2||xyz.getZ(i)===-2) near(xyz.getY(i),rest[i*3+1]);
+  update(()=>0); assert.deepEqual(xyz.array,rest);
+  update((x,z)=>-x*z/40); assert.deepEqual(xyz.array,moved);
+});
+
+test('glass slab-side fittings follow downward creep; glazing pins remain independent', async()=>{
+  const {build}=await import('./kit.mjs');
+  for(const headMode of ['fixed','sliding']) {
+    const root=new T.Group();
+    const g=build(root,{type:'glass_panel',headMode,size:[1.23,1.69,.053]});
+    const hardware=['head-concrete','slab-bracket','slab-anchor',headMode==='fixed'?'rigid-fastener':'glazing-pin'];
+    const parts=hardware.map(name=>root.getObjectByName(name));
+    const y=parts.map(part=>part.getWorldPosition(new T.Vector3()).y);
+    g.update(-.077,0,0,{crack:headMode==='fixed'?1:0});
+    parts.forEach((part,i)=>near(part.getWorldPosition(new T.Vector3()).y-y[i],headMode==='sliding'&&i===3?0:-.077));
+    assert.equal(g.parts.cracks.children[0].visible,headMode==='fixed');
+  }
+});
+
+test('cinematic corner cutaway retains 75% of facade bays and assembles by progress',async()=>{
+  const kit=await import('./kit.mjs');
+  const plugin=await import('../../../projects/structural/corner_cinematic.mjs');
+  const root=new T.Group();
+  const built=plugin.build(root,{params:{beat:'rebar'}},{THREE:T,kit});
+  built.update(0,0,0);
+  const bays=[];root.traverse(o=>{if(/^bay-/.test(o.name)) bays.push(o);});
+  assert.equal(bays.length,80);
+  assert.equal(bays.filter(o=>o.visible).length,60);
+  const cage=root.getObjectByName('paired-corner-rebar');
+  const rod=cage.getObjectByName('longitudinal-bar');
+  const initial=rod.scale.x;
+  built.update(0,1,1);assert.ok(rod.scale.x>initial);
+  built.update(0,0,0);near(rod.scale.x,initial);
+});

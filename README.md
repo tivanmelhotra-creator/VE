@@ -18,7 +18,25 @@ The [v7 Persian proof](projects/structural/edit_arch_v7.json) shows a twin-tower
 under sway/torsion, layered glass fracture, a supported stair pour with physical formwork stripping, and an articulated
 construction yard with lattice crane and crawler excavator. The 23-second proof has 690 frames at 720×1280/30 fps.
 See the [Director Playbook](sdk/TECHNICAL_DIRECTOR_PLAYBOOK.md) for the visual QA workflow and the scene guide for
-reference commands. Run `python3 -m mograph.pro doctor --scene` to include the technical Node/SwiftShader tests (29).
+reference commands. Run `python3 -m mograph.three_scene selftest` for the caption and Node/SwiftShader regressions.
+
+The [v8 corner proof](projects/structural/edit_corner_cinematic.json) is an eight-beat, 28-second edit. It cuts away only
+20 of the 80 façade bays, deforms the corner plate, assembles rebar/jackets/bracing, and compares rigid and sliding glazing
+heads. Its portrait camera moves independently from the building wide to the corner, the glazing macro, and the rear elevation.
+To reproduce it on Linux with the [technical-scene prerequisites](sdk/THREE_SCENE_GUIDE.md), start in the repository root:
+
+```bash
+python3 projects/structural/prepare_corner_narration.py /path/to/reference_narration_hard_test.mp3
+cd sdk
+S=../projects/structural/edit_corner_cinematic.json
+python3 -m mograph.pro lint "$S"
+python3 -m mograph.pro scene-sheet "$S" --t 0.20,2.30,4.53,4.77,6.31,7.97,8.20,9.59,11.10,11.34,12.95,14.70,14.94,16.80,18.80,19.04,20.75,22.60,22.84,24.03,25.35,25.58,26.70,27.95 -o ../projects/structural/out/corner_storyboard.jpg
+python3 -m mograph.pro render "$S" -j 2 --chunk 4.65 --profile social
+```
+
+The narration conform uses excerpts of the provided recording (not synthetic speech); audio inputs and derived media
+remain outside version control. The original recording is needed for an exact rebuild. Deliverables live in
+`projects/structural/out/` and are not deployed as a website.
 
 From `sdk/`, run `python3 -m mograph.pro lint`, `scene-sheet`, and `render` with the edit JSON as the argument.
 The output is a local MP4 plus captions in the spec's ignored `out/`. Node, locally cached Chromium, Python and FFmpeg

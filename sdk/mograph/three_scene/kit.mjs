@@ -21,6 +21,26 @@ export function mesh(parent, geometry, mat, pos=[0,0,0], scale=[1,1,1]) {
 }
 export const box = (p, pos, size, mat) => mesh(p,cube,mat,pos,size);
 
+// A plate in model units. The displacement is evaluated against rest geometry,
+// so random frame access and parallel chunks never accumulate deformation.
+export function deflectingPlate(parent, position, size, mat, segments=10) {
+  const geometry=new T.BoxGeometry(...size,segments,1,segments);
+  const attribute=geometry.getAttribute('position');
+  const restPositions=attribute.array.slice();
+  attribute.setUsage(T.DynamicDrawUsage);
+  const plate=mesh(parent,geometry,mat,position);
+  return {plate, update(displacement) {
+    for(let i=0;i<attribute.count;i++) {
+      const j=i*3;
+      attribute.setY(i,restPositions[j+1]+displacement(restPositions[j]+position[0],restPositions[j+2]+position[2]));
+    }
+    attribute.needsUpdate=true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }};
+}
+
 // Keep builder rig transforms inside independently trackable parts.
 function rest(object) {
   Object.assign(object.userData,{restPos:object.position.clone(),restRot:object.rotation.clone()});
@@ -1333,19 +1353,41 @@ function glassPanel(root,n) {
   for(const x of [-1,1]) box(root,[x*(w-bead)/2,h/2,0],[bead,h,d*2.2],frame);
   box(root,[0,bead/2,0],[w,bead,d*2.3],frame);
   const headPart=group(root,'head'), head=group(headPart,'deflection-head-rig');
-  const gap=n.headGap??.11;
+  const gap=n.headGap??.11, mode=n.headMode??'legacy';
+  if(mode!=='legacy') {
+    // The slab, channel, brackets and slab-side anchors share one rigid moving assembly.
+    // The lite and the glazing shoe intentionally do not inherit that motion.
+    const concrete=surfaceMaterial('concrete','#d3cbbd',1.6,1);
+    chamferBox(head,[0,h+gap+bead+.14,-.06],[w+.18,.28,d*8.6],concrete,.012).name='head-concrete';
+    for(const x of [-w*.35,0,w*.35]) {
+      box(head,[x,h+gap+bead+.007,0],[.16,.018,d*2.9],frame).name='slab-bracket';
+      for(const z of [-d*1.06,d*1.06]) mesh(head,cylinder(6),frame,[x,h+gap+bead-.012,z],[.016,.026,.016]).name='slab-anchor';
+    }
+  }
   box(head,[0,h+gap+bead/2,0],[w+.14,bead,d*3.8],frame);
   for(const z of [-1,1]) box(head,[0,h+gap-bead, z*d*1.69],[w+.14,bead*2.6,bead*.55],frame);
   for(const x of [-w*.32,w*.32]) {
     // Two rails and end blocks leave an actual open slot around the moving fastener.
     const z=d*2.05;
-    for(const dx of [-bead*.42,bead*.42]) box(head,[x+dx,h+gap-bead,z],[bead*.26,bead*2.6,.02],pad);
-    for(const dy of [-bead*1.23,bead*1.23]) box(head,[x,h+gap-bead+dy,z],[bead*1.10,bead*.25,.02],pad);
-    const bolt=mesh(root,cylinder(6),frame,[x,h-.028,z+.025],[bead*.28,.031,bead*.28]);bolt.rotation.x=Math.PI/2;
+    if(mode!=='fixed') {
+      const railHeight=mode==='sliding'?bead*3.3:bead*2.6;
+      for(const dx of [-bead*.42,bead*.42]) box(head,[x+dx,h+gap-bead,z],[bead*.26,railHeight,.02],pad);
+      for(const dy of [-railHeight*.47,railHeight*.47]) box(head,[x,h+gap-bead+dy,z],[bead*1.10,bead*.25,.02],pad);
+    } else box(head,[x,h+gap-bead,z],[bead*1.12,bead*1.6,.02],frame).name='rigid-bracket';
+    // Sliding mode uses a glazing-side captive pin, not a slab-side anchor.
+    const bolt=mesh(mode==='fixed'?head:root,cylinder(6),frame,[x,mode==='fixed'?h+gap-bead:h-.028,z+.025],[bead*.28,.031,bead*.28]);
+    bolt.name=mode==='fixed'?'rigid-fastener':'glazing-pin'; bolt.rotation.x=Math.PI/2;
   }
   const cracks=group(root,'cracks');
-  const center=[w*.14,h*.64,d*.5], unitSize=Math.min(w,h), segments=[];
-  const add=(a,b,t0,t1)=>segments.push([a,b,t0,t1]);
+  const center=[w*.14,h*(mode==='fixed'?.88:.64),d*.5], unitSize=Math.min(w,h), segments=[];
+  const glassMargin=.012;
+  const add=(a,b,t0,t1)=>{
+    // Stop the fracture at the actual glass edge, not across the head channel.
+    const clip=([x,y])=>[T.MathUtils.clamp(x,-w/2+bead+glassMargin,w/2-bead-glassMargin),
+      T.MathUtils.clamp(y,bead+glassMargin,h-bead-glassMargin)];
+    if(mode!=='legacy') [a,b]=[clip(a),clip(b)];
+    if(Math.hypot(a[0]-b[0],a[1]-b[1])>1e-6) segments.push([a,b,t0,t1]);
+  };
   const spokes=[];
   for(let i=0;i<11;i++) {
     const angle=i*2*Math.PI/11+.11+.10*Math.sin(i*3.7), radius=unitSize*(.28+.064*Math.sin(i*7.93));

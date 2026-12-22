@@ -57,7 +57,7 @@ const fields={
   column:['height','width','depth','shape','finish','rebar','baseplate'],
   slab:['size','finish','bevel'], pool:['size','thickness','waterLevel'],
   stair:['size','steps','landing'], formwork:['size','mode','shoreHeight','finish'],
-  bearing:['size','axis'], glass_panel:['size','headGap'],
+  bearing:['size','axis'], glass_panel:['size','headGap','headMode'],
   arc_arrow:['axis','radius','angle','startAngle','thickness','role'], diagram:['a','b','axis','height','thickness'],
   site_prop:['kind','pose','height','span','size'],
   script:['params']
@@ -122,7 +122,7 @@ export function validate(cfg) {
           axis:v=>vector(v)&&kit.vec(v).lengthSq()>1e-10, cr:v=>vector(v,2), cm:v=>vector(v,2),
           cladding:v=>['timber','travertine','terracotta','bronze'].includes(v),
           steps:v=>Number.isInteger(v)&&num(v,3,24), landing:positive, mode:v=>['column','beam','slab'].includes(v),
-          shoreHeight:v=>num(v,.25,50), waterLevel:v=>num(v,0,1), headGap:v=>num(v,0,2),
+          shoreHeight:v=>num(v,.25,50), waterLevel:v=>num(v,0,1), headGap:v=>num(v,0,2), headMode:v=>['fixed','sliding'].includes(v),
           angle:v=>Number.isFinite(v)&&Math.abs(v)>=.03&&Math.abs(v)<=2*Math.PI, startAngle:Number.isFinite,
           color, focusColor:color, focusRole:v=>has(kit.focusRoles,v), focusPulse:v=>num(v,0,12), rebarColor:color, stirrupColor:color, bevel:positive,
           finish:v=>['steel','concrete','brick','stone','wood','soil','asphalt'].includes(v), thickness:positive, shape:v=>['rect','round'].includes(v), baseplate:v=>typeof v==='boolean', trees:v=>typeof v==='boolean', kind:v=>['worker','tree','crane','excavator','excavation'].includes(v), pose:v=>['standing','inspecting','shovel'].includes(v), glassOpacity:v=>num(v,.05,.85),
@@ -335,7 +335,7 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
     const parent=nodes.get(n.parent); (parent?.root??s).add(root);
     const b=n.type==='script' ? plugin.build(root,n,{THREE:T,kit})??{} : kit.build(root,n);
     if(['arrow','flow','dimension','arc_arrow','diagram'].includes(n.type)) root.traverse(m=>{m.userData.ignoreFit=true;});
-    const entry={root,n,update:b.update,parent,length:b.length,state:{},baseRotation:root.quaternion.clone(),clipPlane:null};
+    const entry={root,n,update:b.update,afterPaint:b.afterPaint,parent,length:b.length,state:{},baseRotation:root.quaternion.clone(),clipPlane:null};
     nodes.set(n.id,entry);targets.push(entry);
     anchors.set(n.id,()=>root.localToWorld(new T.Vector3()));
     for(const [name,fn] of Object.entries(b.anchors??{})) anchors.set(`${n.id}.${name}`,()=>root.localToWorld(fn(entry.state.value,entry.state.progress)));
@@ -417,6 +417,8 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
       const cure=m.userData.concretePour?T.MathUtils.clamp(nodes.get(e.n.id.split('.')[0]).state.cure,0,1):1;
       paint(m,e.state.alpha,e.state.light,e.state.stressVal,e.state.clip,cure,e.state.focusVal,e.state.focusHex,e.state.dimVal);
     }
+    // Script look-dev runs after the deterministic material reset.
+    for(const {afterPaint,state} of nodes.values()) afterPaint?.(t,state);
     s.updateMatrixWorld(true);
     for(const e of nodes.values()) if(e.n.attach) {
       const p=anchors.get(e.n.attach)();
