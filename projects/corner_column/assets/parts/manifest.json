@@ -4,50 +4,37 @@
   {
    "part": "base_plate",
    "glb": "base_plate.glb",
-   "bytes": 11396,
-   "watertight": true
+   "bytes": 17388
   },
   {
    "part": "batten_strap",
    "glb": "batten_strap.glb",
-   "bytes": 6664,
-   "watertight": true
+   "bytes": 9752
   },
   {
    "part": "gusset",
    "glb": "gusset.glb",
-   "bytes": 9124,
-   "watertight": true
+   "bytes": 13912
   },
   {
    "part": "head_bracket",
    "glb": "head_bracket.glb",
-   "bytes": 7032,
-   "watertight": true
+   "bytes": 18864
   },
   {
    "part": "hex_bolt",
    "glb": "hex_bolt.glb",
-   "bytes": 8276,
-   "watertight": true
+   "bytes": 8508
   },
   {
    "part": "l_angle",
    "glb": "l_angle.glb",
-   "bytes": 1960,
-   "watertight": true
+   "bytes": 2196
   },
   {
    "part": "slip_track",
    "glb": "slip_track.glb",
-   "bytes": 2388,
-   "watertight": true
+   "bytes": 2636
   }
- ],
- "clearances_m": {
-  "slip_joint_clearance": {
-   "track/strip": 0.01,
-   "track/pane": 0.0775
-  }
- }
+ ]
 }

@@ -1,12 +1,18 @@
-"""Small bpy helpers shared by headless VE scenes (Blender 4.2-4.5). World is Z-up, metres."""
-import math, os, random
+"""bpy helpers shared by headless VE scenes (Blender 4.2 - 4.5 LTS).
+
+Everything animated is stored as real keyframes (no Python handlers), so the saved
+.blend stays fully editable.  Two object properties drive every PBR material:
+  ghost  0..1  fade to x-ray
+  blink  0..1  red semantic emission
+"""
+import math
+import os
+import random
+
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 FPS = 24
-LENS, SENSOR = 80.0, 36.0
-SAFE_X, SAFE_BOTTOM, SAFE_TOP = 0.93, 0.215, 0.835   # fraction of frame kept clear of titles/subtitles
-_materials = {}
 
 
 def frame(t):
@@ -15,431 +21,567 @@ def frame(t):
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    _materials.clear()
-    bpy.context.scene.render.fps = FPS
+    scene = bpy.context.scene
+    scene.render.fps = FPS
+    return scene
 
 
-def srgb(hex_color):
-    def lin(v):
-        v /= 255.0
-        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-    h = hex_color.lstrip("#")
-    return tuple(lin(int(h[i:i + 2], 16)) for i in (0, 2, 4)) + (1.0,)
+# ------------------------------------------------------------------ materials
+def srgb(hexcolor, alpha=1.0):
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    h = hexcolor.lstrip('#')
+    return tuple(lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (alpha,)
 
 
-def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, alpha=1.0, emit=0.0):
-    """PBR material. Per-object custom properties drive it: ghost (x-ray) and blink (red highlight)."""
-    if name in _materials:
-        return _materials[name]
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    nt = m.node_tree
-    bsdf = nt.nodes["Principled BSDF"]
-    base = srgb(color)
-    m.diffuse_color = base[:3] + (alpha,)          # FBX / viewport fallback
-    m.roughness, m.metallic = rough, metal
-
-    def node(kind, **props):
-        n = nt.nodes.new(kind)
-        for k, v in props.items():
-            setattr(n, k, v)
-        return n
-
-    def math_node(op, a, b):
-        n = node("ShaderNodeMath", operation=op)
-        for i, v in enumerate((a, b)):
-            if isinstance(v, (int, float)):
-                n.inputs[i].default_value = v
-            else:
-                nt.links.new(v, n.inputs[i])
-        return n.outputs[0]
-
-    ghost = node("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name="ghost").outputs["Fac"]
-    blink = node("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name="blink").outputs["Fac"]
-    mix = node("ShaderNodeMix", data_type="RGBA")
-    nt.links.new(blink, mix.inputs[0])
-    mix.inputs[6].default_value = base
-    mix.inputs[7].default_value = srgb("#e3150a")
-    if noise:
-        tex = node("ShaderNodeTexNoise")
-        tex.inputs["Scale"].default_value = noise_scale
-        tex.inputs["Detail"].default_value = 6.0
-        nt.links.new(node("ShaderNodeNewGeometry").outputs["Position"], tex.inputs["Vector"])
-        ramp = node("ShaderNodeMapRange")
-        ramp.inputs[1].default_value, ramp.inputs[2].default_value = 0.3, 0.7
-        ramp.inputs[3].default_value, ramp.inputs[4].default_value = 1 - noise, 1 + noise
-        nt.links.new(tex.outputs["Fac"], ramp.inputs[0])
-        mul = node("ShaderNodeVectorMath", operation="SCALE")
-        mul.inputs[0].default_value = base[:3]
-        nt.links.new(ramp.outputs[0], mul.inputs["Scale"])
-        nt.links.new(mul.outputs[0], mix.inputs[6])
-    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = rough
-    bsdf.inputs["Metallic"].default_value = metal
-    nt.links.new(math_node("MULTIPLY", math_node("SUBTRACT", 1.0, math_node("MULTIPLY", ghost, 0.9)), alpha),
-                 bsdf.inputs["Alpha"])
-    bsdf.inputs["Emission Color"].default_value = srgb(color if emit else "#d81005")
-    nt.links.new(math_node("ADD", emit, math_node("MULTIPLY", blink, 0.4)), bsdf.inputs["Emission Strength"])
-    _materials[name] = m
-    return m
+def _attr(nodes, name):
+    node = nodes.new('ShaderNodeAttribute')
+    node.attribute_type = 'OBJECT'
+    node.attribute_name = name
+    return node
 
 
-def link_object(name, data, mat=None):
-    ob = bpy.data.objects.new(name, data)
-    bpy.context.scene.collection.objects.link(ob)
-    if mat is not None and data is not None:
-        data.materials.append(mat)
-    ob["ghost"] = 0.0
-    ob["blink"] = 0.0
-    return ob
+def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grain=None,
+             alpha=1.0, glow='#ff2a1f', emit=0.0):
+    """Principled PBR with procedural variation + ghost/blink object controls."""
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
+    mat.roughness, mat.metallic = rough, metal
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nodes, link = nt.nodes, nt.links.new
+    bsdf = nodes['Principled BSDF']
+    out = nodes['Material Output']
+    bsdf.inputs['Base Color'].default_value = srgb(color)
+    bsdf.inputs['Roughness'].default_value = rough
+    bsdf.inputs['Metallic'].default_value = metal
+    if noise or grain:
+        coord = nodes.new('ShaderNodeNewGeometry')
+        scale = nodes.new('ShaderNodeVectorMath')
+        scale.operation = 'MULTIPLY'
+        scale.inputs[1].default_value = grain or (1, 1, 1)
+        link(coord.outputs['Position'], scale.inputs[0])
+        tex = nodes.new('ShaderNodeTexNoise')
+        tex.inputs['Scale'].default_value = noise_scale
+        tex.inputs['Detail'].default_value = 6
+        link(scale.outputs[0], tex.inputs['Vector'])
+        ramp = nodes.new('ShaderNodeMapRange')
+        ramp.inputs['From Min'].default_value = 0.3
+        ramp.inputs['From Max'].default_value = 0.7
+        ramp.inputs['To Min'].default_value = 1 - noise
+        ramp.inputs['To Max'].default_value = 1 + noise * 0.5
+        link(tex.outputs['Fac'], ramp.inputs['Value'])
+        mul = nodes.new('ShaderNodeVectorMath')
+        mul.operation = 'SCALE'
+        mul.inputs[0].default_value = srgb(color)[:3]
+        link(ramp.outputs['Result'], mul.inputs['Scale'])
+        link(mul.outputs[0], bsdf.inputs['Base Color'])
+        bump = nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value = 0.25
+        bump.inputs['Distance'].default_value = 0.02
+        link(tex.outputs['Fac'], bump.inputs['Height'])
+        link(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    # blink: tint the surface red and add a modest glow, both controlled per object
+    blink = _attr(nodes, 'blink')
+    tint = nodes.new('ShaderNodeMix')
+    tint.data_type = 'RGBA'
+    base = bsdf.inputs['Base Color']
+    if base.links:
+        link(base.links[0].from_socket, tint.inputs[6])
+    else:
+        tint.inputs[6].default_value = base.default_value
+    tint.inputs[7].default_value = srgb(glow)
+    link(blink.outputs['Fac'], tint.inputs[0])
+    link(tint.outputs[2], base)
+    bsdf.inputs['Emission Color'].default_value = srgb(glow if emit == 0 else color)
+    strength = nodes.new('ShaderNodeMath')
+    strength.operation = 'MULTIPLY_ADD'
+    strength.inputs[1].default_value = 0.55
+    strength.inputs[2].default_value = emit
+    link(blink.outputs['Fac'], strength.inputs[0])
+    link(strength.outputs[0], bsdf.inputs['Emission Strength'])
+    # ghost / constant alpha: mix with a transparent shader
+    ghost = _attr(nodes, 'ghost')
+    fac = nodes.new('ShaderNodeMath')
+    fac.operation = 'MULTIPLY_ADD'
+    fac.use_clamp = True
+    fac.inputs[1].default_value = 0.93 * alpha
+    fac.inputs[2].default_value = 1 - alpha
+    link(ghost.outputs['Fac'], fac.inputs[0])
+    clear = nodes.new('ShaderNodeBsdfTransparent')
+    mix = nodes.new('ShaderNodeMixShader')
+    link(fac.outputs[0], mix.inputs['Fac'])
+    link(bsdf.outputs[0], mix.inputs[1])
+    link(clear.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], out.inputs['Surface'])
+    return mat
 
 
-def empty(name, at=(0, 0, 0)):
-    ob = link_object(name, None)
-    ob.location = at
-    return ob
+# ------------------------------------------------------------------ geometry
+def link_object(obj, parent=None, collection=None):
+    (collection or bpy.context.scene.collection).objects.link(obj)
+    if parent is not None:
+        obj.parent = parent
+        obj.matrix_parent_inverse = parent.matrix_basis.inverted()
+    return obj
 
 
-def mesh(name, verts, faces, mat, at=(0, 0, 0)):
-    me = bpy.data.meshes.new(name)
-    me.from_pydata([tuple(v) for v in verts], [], faces)
-    me.update()
-    ob = link_object(name, me, mat)
-    ob.location = at
-    return ob
+def empty(name, at=(0, 0, 0), parent=None):
+    obj = bpy.data.objects.new(name, None)
+    obj.location = at
+    return link_object(obj, parent)
 
 
-def box(name, size, at, mat, bevel=0.012):
+_CUBES = {}
+
+
+def _box_mesh(size, bevel, mat):
+    key = (tuple(round(v, 4) for v in size), bevel, mat.name)
+    if key in _CUBES:
+        return _CUBES[key]
     sx, sy, sz = (v / 2 for v in size)
-    v = [(x, y, z) for x in (-sx, sx) for y in (-sy, sy) for z in (-sz, sz)]
-    f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-    ob = mesh(name, v, f, mat, at)
-    if bevel and min(size) > bevel * 4:
-        mod = ob.modifiers.new("bevel", "BEVEL")
-        mod.width, mod.segments, mod.limit_method = bevel, 2, "ANGLE"
-    return ob
+    verts = [(x, y, z) for x in (-sx, sx) for y in (-sy, sy) for z in (-sz, sz)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    mesh = bpy.data.meshes.new('box')
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(mat)
+    _CUBES[key] = mesh
+    return mesh
 
 
-def grid_slab(name, x0, x1, y0, y1, z0, z1, mat, sag=None, nx=16, ny=16):
-    """Solid plate with a tessellated top/bottom so it can bend; sag(x, y) -> dz builds a shape key."""
-    verts = [(x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny, z)
-             for z in (z0, z1) for j in range(ny + 1) for i in range(nx + 1)]
-    n = (nx + 1) * (ny + 1)
-    at = lambda i, j, top: top * n + j * (nx + 1) + i
-    faces = []
-    for j in range(ny):
-        for i in range(nx):
-            faces.append((at(i, j, 1), at(i + 1, j, 1), at(i + 1, j + 1, 1), at(i, j + 1, 1)))
-            faces.append((at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0)))
-    for i in range(nx):
-        faces.append((at(i, 0, 0), at(i + 1, 0, 0), at(i + 1, 0, 1), at(i, 0, 1)))
-        faces.append((at(i + 1, ny, 0), at(i, ny, 0), at(i, ny, 1), at(i + 1, ny, 1)))
-    for j in range(ny):
-        faces.append((at(0, j + 1, 0), at(0, j, 0), at(0, j, 1), at(0, j + 1, 1)))
-        faces.append((at(nx, j, 0), at(nx, j + 1, 0), at(nx, j + 1, 1), at(nx, j, 1)))
-    ob = mesh(name, verts, faces, mat)
-    if sag:
-        ob.shape_key_add(name="Basis")
-        key = ob.shape_key_add(name="sag")
-        for i, v in enumerate(verts):
-            key.data[i].co.z = v[2] + sag(v[0], v[1])
-    return ob
+def box(name, at, size, mat, parent=None, bevel=0.012):
+    obj = bpy.data.objects.new(name, _box_mesh(size, bevel, mat))
+    obj.location = at
+    link_object(obj, parent)
+    if bevel and min(size) > bevel * 3:
+        mod = obj.modifiers.new('chamfer', 'BEVEL')
+        mod.width = bevel
+        mod.segments = 1
+    return obj
 
 
-def tube(name, points, radius, mat, cyclic=False, caps=True):
-    cu = bpy.data.curves.new(name, "CURVE")
-    cu.dimensions = "3D"
-    cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = radius, 3, caps
-    sp = cu.splines.new("POLY")
-    sp.points.add(len(points) - 1)
-    for p, co in zip(sp.points, points):
-        p.co = (co[0], co[1], co[2], 1)
-    sp.use_cyclic_u = cyclic
-    return link_object(name, cu, mat)
+def sag_box(name, at, size, mat, field, parent=None, cuts=14):
+    """Subdivided slab/beam with a 'sag' shape key; field(x, y) -> vertical drop in world units."""
+    import bmesh
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = at
+    link_object(obj, parent)
+    obj.shape_key_add(name='Basis')
+    key = obj.shape_key_add(name='sag')
+    for point in key.data:
+        point.co.z -= field(at[0] + point.co.x, at[1] + point.co.y)
+    return obj
 
 
-def cylinder(name, a, b, radius, mat):
-    return tube(name, [a, b], radius, mat)
+def cylinder(name, a, b, radius, mat, parent=None, sides=20, radius_end=None):
+    """Cylinder / cone between two points."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    length = d.length
+    r2 = radius if radius_end is None else radius_end
+    ring = [(math.cos(i * math.tau / sides), math.sin(i * math.tau / sides)) for i in range(sides)]
+    verts = [(c * radius, s * radius, -length / 2) for c, s in ring]
+    verts += [(c * r2, s * r2, length / 2) for c, s in ring]
+    faces = [(i, (i + 1) % sides, sides + (i + 1) % sides, sides + i) for i in range(sides)]
+    faces += [tuple(range(sides - 1, -1, -1)), tuple(range(sides, sides * 2))]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = (a + b) / 2
+    obj.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
+    return link_object(obj, parent)
 
 
-def arrow(name, points, radius, mat):
-    """Floating tube arrow with a cone head; returns [shaft, head]."""
+def tube(name, points, radius, mat, parent=None, closed=False):
+    """Real round bar: a bevelled poly curve (editable in the .blend)."""
+    curve = bpy.data.curves.new(name, 'CURVE')
+    curve.dimensions = '3D'
+    curve.bevel_depth = radius
+    curve.bevel_resolution = 3
+    curve.use_fill_caps = True
+    spline = curve.splines.new('POLY')
+    spline.points.add(len(points) - 1)
+    for point, co in zip(spline.points, points):
+        point.co = (*co, 1)
+    spline.use_cyclic_u = closed
+    curve.materials.append(mat)
+    obj = bpy.data.objects.new(name, curve)
+    return link_object(obj, parent)
+
+
+def arrow(name, points, radius, mat, parent=None, head=3.6):
+    """Tube + cone head that ends exactly at the last point."""
     pts = [Vector(p) for p in points]
-    d = (pts[-1] - pts[-2]).normalized()
-    length, r = radius * 6.0, radius * 2.7
-    tip = pts[-1]
-    shaft = tube(name, pts[:-1] + [tip - d * length * 0.8], radius, mat)
-    n = 20
-    ring = [(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n), 0) for i in range(n)]
-    faces = [(i, (i + 1) % n, n) for i in range(n)] + [tuple(range(n - 1, -1, -1))]
-    head = mesh(name + "_head", ring + [(0, 0, length)], faces, mat, tip - d * length)
-    head.rotation_mode = "QUATERNION"
-    head.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d)
-    return [shaft, head]
+    direction = (pts[-1] - pts[-2]).normalized()
+    head_len = radius * head * 1.5
+    body = pts[:-1] + [pts[-1] - direction * head_len * 0.9]
+    stem = tube(name, [tuple(p) for p in body], radius, mat, parent)
+    tip = cylinder(name + '_head', pts[-1] - direction * head_len, pts[-1], radius * head, mat,
+                   parent, radius_end=0.001)
+    return stem, tip
 
 
-def rounded_rect(cx, cz, w, h, r, plane, offset, steps=4):
-    """Closed stirrup outline in the plane normal to 'x' or 'y' at coordinate offset."""
-    out = []
-    for qx, qz, start in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
-        for i in range(steps + 1):
-            a = math.radians(start + 90 * i / steps)
-            u = cx + qx * (w / 2 - r) + r * math.cos(a)
-            v = cz + qz * (h / 2 - r) + r * math.sin(a)
-            out.append((offset, u, v) if plane == "x" else (u, offset, v))
-    return out
+def rounded_rect(cx, cz, w, h, r, plane):
+    """Closed stirrup path. plane(u, v) maps section coordinates to 3D."""
+    pts = []
+    for (sx, sz, a0) in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for i in range(6):
+            a = math.radians(a0 + i * 18)
+            pts.append(plane(cx + sx * (w / 2 - r) + r * math.cos(a), cz + sz * (h / 2 - r) + r * math.sin(a)))
+    return pts
 
 
 def import_part(path, mat):
-    """Import a Sculta GLB and return a hidden template object (transform baked into the mesh)."""
+    """Import a Sculta GLB once; return its mesh datablock (transforms applied) for instancing."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before]
-    meshes = [o for o in new if o.type == "MESH"]
-    bpy.context.view_layer.update()
-    data = meshes[0].data.copy()
-    data.transform(meshes[0].matrix_world)
+    meshes = [o for o in new if o.type == 'MESH']
+    if not meshes:
+        raise RuntimeError(f'No mesh in {path}')
+    obj = meshes[0]
+    mesh = obj.data.copy()
+    mesh.transform(obj.matrix_world)
+    mesh.materials.clear()
+    mesh.materials.append(mat)
     for o in new:
-        bpy.data.objects.remove(o, do_unlink=True)
-    data.materials.clear()
-    data.materials.append(mat)
-    return data
+        bpy.data.objects.remove(o)
+    return mesh
 
 
-def instance(name, data, at, rot_z=0.0, scale=(1, 1, 1)):
-    ob = link_object(name, data)
-    ob.location, ob.rotation_euler.z, ob.scale = at, rot_z, scale
-    return ob
+def instance(name, mesh, at, parent=None, rot=(0, 0, 0), scale=(1, 1, 1)):
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location, obj.rotation_euler, obj.scale = at, rot, scale
+    return link_object(obj, parent)
 
 
-def cracks(name, origin, width, height, mat, seed=7):
-    """Branching cracks on an XZ pane face, clipped to the pane."""
+def cracks(name, origin, plane, mat, seed=7, rays=13, reach=1.25, bounds=None):
+    """Branching spider-web fracture drawn on a pane. plane(u, v) -> 3D point."""
     rng = random.Random(seed)
-    ox, oy, oz = origin
-    out = []
+    u0, v0 = origin
+    umin, umax, vmin, vmax = bounds
 
-    def clip(x, z):
-        return (max(-width / 2, min(width / 2, x)), max(-height / 2, min(height / 2, z)))
+    def clip(u, v):
+        return max(umin, min(umax, u)), max(vmin, min(vmax, v))
 
-    def walk(x, z, angle, length, depth):
-        pts = [(x, z)]
-        for _ in range(length):
-            angle += rng.uniform(-0.35, 0.35)
-            x, z = clip(x + math.cos(angle) * 0.13, z + math.sin(angle) * 0.13)
-            pts.append((x, z))
-            if depth and rng.random() < 0.35:
-                walk(x, z, angle + rng.choice((-1, 1)) * rng.uniform(0.6, 1.1), length // 2 + 1, depth - 1)
-        out.append(tube(f"{name}_{len(out)}", [(ox + px, oy, oz + pz) for px, pz in pts],
-                        0.004 + 0.003 * depth, mat))
-
-    for i in range(9):
-        walk(0.0, 0.0, 2 * math.pi * i / 9 + rng.uniform(-0.2, 0.2), rng.randint(5, 9), 2)
+    out, rings = [], {0.14: [], 0.30: [], 0.52: []}
+    for i in range(rays):
+        ang = math.pi + (i + 0.5) / rays * math.pi + rng.uniform(-0.1, 0.1)
+        length = reach * rng.uniform(0.55, 1.25) * (1 + 0.7 * max(0, -math.sin(ang)) ** 3)
+        u, v, travelled, path = u0, v0, 0.0, [(u0, v0)]
+        a = ang
+        while travelled < length:
+            step = rng.uniform(0.09, 0.17)
+            a = ang + rng.uniform(-0.28, 0.28)
+            u, v = clip(u + step * math.cos(a), v + step * math.sin(a))
+            travelled += step
+            path.append((u, v))
+            for r in rings:
+                if travelled - step < r <= travelled:
+                    rings[r].append((u, v))
+            if rng.random() < 0.17:
+                b = a + rng.choice((-1, 1)) * rng.uniform(0.5, 0.9)
+                branch = [(u, v), clip(u + 0.13 * math.cos(b), v + 0.13 * math.sin(b)),
+                          clip(u + 0.27 * math.cos(b + 0.2), v + 0.27 * math.sin(b + 0.2))]
+                out.append(tube(f'{name}_branch', [plane(*p) for p in branch], 0.0045, mat))
+        out.append(tube(f'{name}_ray', [plane(*p) for p in path], 0.007, mat))
+    for r, pts in rings.items():
+        if len(pts) > 2:
+            out.append(tube(f'{name}_web', [plane(*p) for p in pts], 0.0045, mat))
     return out
 
 
-# ---- animation -------------------------------------------------------------
+def ribbon_arc(name, centre, radius, a0, a1, width, thick, mat, parent=None, head_deg=13.0, steps=48):
+    """Flat horizontal curved arrow. Returns [body, head]; the body carries a 'grow' build modifier."""
+    cx, cy, z = centre
 
-def _linear(ob_or_data, constant_paths=("hide_render", "hide_viewport", '["ghost"]')):
-    ad = ob_or_data.animation_data
-    if not ad or not ad.action:
-        return
-    curves = list(getattr(ad.action, "fcurves", []))
-    for layer in getattr(ad.action, "layers", []):
-        for strip in layer.strips:
-            for bag in strip.channelbags:
-                curves += list(bag.fcurves)
-    for fc in curves:
-        if fc.data_path in constant_paths:
-            for k in fc.keyframe_points:
-                k.interpolation = "CONSTANT"
+    def solid(label, rows):
+        verts, faces = [], []
+        for ang, r_in, r_out in rows:
+            c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+            for r, dz in ((r_in, 0), (r_out, 0), (r_out, thick), (r_in, thick)):
+                verts.append((cx + r * c, cy + r * s, z + dz))
+        for i in range(len(rows) - 1):
+            a, b = i * 4, i * 4 + 4
+            faces += [(a + k, a + (k + 1) % 4, b + (k + 1) % 4, b + k) for k in range(4)]
+        n = len(verts)
+        faces += [(0, 3, 2, 1), (n - 4, n - 3, n - 2, n - 1)]
+        mesh = bpy.data.meshes.new(label)
+        mesh.from_pydata(verts, [], faces)
+        mesh.materials.append(mat)
+        return link_object(bpy.data.objects.new(label, mesh), parent)
 
-
-def key(ob, path, value, t, index=-1):
-    if path.startswith('["'):
-        ob[path[2:-2]] = value
-    elif index >= 0:
-        getattr(ob, path)[index] = value
-    else:
-        setattr(ob, path, value)
-    ob.keyframe_insert(data_path=path, frame=frame(t), index=index)
-    _linear(ob)
-
-
-def show(ob, visible, t):
-    key(ob, "hide_render", not visible, t)
-    key(ob, "hide_viewport", not visible, t)
+    end = a1 - head_deg
+    body = solid(name, [(a0 + (end - a0) * i / steps, radius - width / 2, radius + width / 2)
+                        for i in range(steps + 1)])
+    head = solid(name + '_head', [(end + head_deg * i / 6, radius - width * 1.15 * (1 - i / 6.02),
+                                   radius + width * 1.15 * (1 - i / 6.02)) for i in range(7)])
+    return [body, head]
 
 
-def grow(objects, t0, t1):
-    """Draw a curve progressively (arrow heads are scaled in at the end)."""
-    for ob in objects:
-        if ob.type == "CURVE":
-            ob.data.bevel_factor_end = 0.0
-            ob.data.keyframe_insert("bevel_factor_end", frame=frame(t0))
-            ob.data.bevel_factor_end = 1.0
-            ob.data.keyframe_insert("bevel_factor_end", frame=frame(t1))
+def flat_arrow(name, start, end, width, thick, mat, parent=None):
+    """Flat horizontal block arrow from start to end (reads as an arrow from any high camera)."""
+    a, b = Vector(start), Vector(end)
+    d = b - a
+    length = d.length
+    head = min(length * 0.45, width * 2.4)
+    w, hw, n = width / 2, width * 1.25, length - head
+    outline = [(0, -w), (n, -w), (n, -hw), (length, 0), (n, hw), (n, w), (0, w)]
+    k = len(outline)
+    verts = [(x, y, 0) for x, y in outline] + [(x, y, thick) for x, y in outline]
+    faces = [tuple(range(k - 1, -1, -1)), tuple(range(k, 2 * k))]
+    faces += [(i, (i + 1) % k, (i + 1) % k + k, i + k) for i in range(k)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = a
+    obj.rotation_euler = (0, 0, math.atan2(d.y, d.x))
+    return link_object(obj, parent)
+
+
+def grow_faces(obj, t0, t1):
+    mod = obj.modifiers.new('grow', 'BUILD')
+    mod.frame_start = frame(t0)
+    mod.frame_duration = max(1, frame(t1) - frame(t0))
+    mod.use_random_order = False
+
+
+# ------------------------------------------------------------------ animation
+def key(obj, path, t, value=None, index=-1):
+    if value is not None:
+        if path.startswith('["'):
+            obj[path[2:-2]] = float(value)
         else:
-            for t, s in ((t0, 0.001), (t1 - 0.2, 0.001), (t1, 1.0)):
-                ob.scale = (s, s, s)
-                ob.keyframe_insert("scale", frame=frame(t))
+            setattr(obj, path, value)
+    obj.keyframe_insert(path, frame=frame(t), index=index)
 
 
-# ---- camera, lights, render -------------------------------------------------
+def show(obj, t, visible):
+    """Hard visibility switch at time t."""
+    for path in ('hide_render', 'hide_viewport'):
+        setattr(obj, path, not visible)
+        obj.keyframe_insert(path, frame=frame(t))
 
-def direction(az, el):
-    a, e = math.radians(az), math.radians(el)
+
+def prop(obj, name, t, value):
+    obj[name] = float(value)
+    obj.keyframe_insert(f'["{name}"]', frame=frame(t))
+
+
+def hold(obj, name, t0, t1, value):
+    prop(obj, name, t0, value)
+    prop(obj, name, t1 - 1 / FPS, value)
+
+
+def grow(curve_obj, t0, t1):
+    data = curve_obj.data
+    data.bevel_factor_end = 0.0
+    data.keyframe_insert('bevel_factor_end', frame=frame(t0))
+    data.bevel_factor_end = 1.0
+    data.keyframe_insert('bevel_factor_end', frame=frame(t1))
+
+
+def smooth(a, b, t):
+    u = max(0.0, min(1.0, (t - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+
+
+# ------------------------------------------------------------------ camera
+SAFE = {'x': 0.93, 'low': 0.215, 'high': 0.835}   # normalised frame: subtitles below, title above
+LENS = 80.0
+
+
+def direction(azimuth, elevation):
+    a, e = math.radians(azimuth), math.radians(elevation)
     return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
 
 
-def fit(points, az, el):
-    """Camera (location, rotation) that keeps every point inside the safe area of a 9:16 frame."""
+def fit(points, azimuth, elevation, lens=LENS, aspect=9 / 16):
+    """Camera location/rotation that keeps every point inside the safe area of a 9:16 frame."""
+    back = direction(azimuth, elevation)
+    quat = (-back).to_track_quat('-Z', 'Y')
+    right, up, fwd = quat @ Vector((1, 0, 0)), quat @ Vector((0, 1, 0)), -back
+    tan_v = 18.0 / lens
+    tan_h = tan_v * aspect
+    band = SAFE['high'] - SAFE['low']          # half-height in NDC units is band / 2
+    kx, ky = tan_h * SAFE['x'], tan_v * band
     pts = [Vector(p) for p in points]
-    center = sum(pts, Vector()) / len(pts)
-    f = -direction(az, el)
-    right = f.cross(Vector((0, 0, 1))).normalized()
-    up = right.cross(f)
-    ty = SENSOR / 2 / LENS
-    tx = ty * 9 / 16
-    top, bottom = 2 * SAFE_TOP - 1, 1 - 2 * SAFE_BOTTOM
-    local = [((p - center).dot(right), (p - center).dot(up), (p - center).dot(f)) for p in pts]
-
-    def solve(d):
-        xl = max(x - SAFE_X * tx * (d + z) for x, _, z in local)
-        xh = min(x + SAFE_X * tx * (d + z) for x, _, z in local)
-        yl = max(y - top * ty * (d + z) for _, y, z in local)
-        yh = min(y + bottom * ty * (d + z) for _, y, z in local)
-        if xl <= xh and yl <= yh and all(d + z > 0.5 for *_, z in local):
-            return (xl + xh) / 2, (yl + yh) / 2
-        return None
-
-    lo, hi = 0.0, 600.0
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        lo, hi = (lo, mid) if solve(mid) else (mid, hi)
-    ox, oy = solve(hi)
-    loc = center + right * ox + up * oy - f * hi
-    rot = Matrix((right, up, -f)).transposed().to_euler()
-    return loc, rot
+    centre = sum(pts, Vector()) / len(pts)
+    for _ in range(40):
+        rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
+        dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
+        hi = max(y / (dist + z) for _, y, z in rel)
+        lo = min(y / (dist + z) for _, y, z in rel)
+        right_ = max(x / (dist + z) for x, _, z in rel)
+        left_ = min(x / (dist + z) for x, _, z in rel)
+        centre += up * ((hi + lo) / 2 * dist) + right * ((right_ + left_) / 2 * dist)
+    rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
+    dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
+    return centre + back * dist, quat.to_euler()
 
 
-def camera():
-    cam = bpy.data.cameras.new("cam")
-    cam.lens, cam.sensor_fit, cam.sensor_height = LENS, "VERTICAL", SENSOR
-    cam.clip_end = 1000
-    ob = link_object("Camera", cam)
-    bpy.context.scene.camera = ob
-    return ob
+def camera(name='VE_Camera', lens=LENS):
+    data = bpy.data.cameras.new(name)
+    data.lens = lens
+    data.sensor_fit = 'VERTICAL'
+    data.sensor_height = 36
+    data.clip_end = 2000
+    data.shift_y = -((SAFE['high'] + SAFE['low']) / 2 - 0.5)
+    obj = bpy.data.objects.new(name, data)
+    link_object(obj)
+    bpy.context.scene.camera = obj
+    return obj
 
 
-def shot(cam, points, t0, t1, az, el, push=1.03):
-    """Hard cut at t0, then a slow orbit/push that always stays inside the fitted framing."""
-    prev = None
-    for i in range(5):
-        u = i / 4
+def shot(cam, points, t0, t1, az, el, push=1.0):
+    """Slow cinematic orbit between two fitted poses; push>1 starts further away."""
+    steps = max(2, int((t1 - t0) * 2))
+    last = None
+    for i in range(steps + 1):
+        u = i / steps
+        e = u * u * (3 - 2 * u)
+        a = az[0] + (az[1] - az[0]) * e
+        h = el[0] + (el[1] - el[0]) * e
+        loc, rot = fit(points, a, h)
+        loc = loc - direction(a, h) * 0 + direction(a, h) * (push - 1) * (1 - e) * loc.length
+        if last:
+            rot.make_compatible(last)
+        last = rot
         t = t0 + (t1 - 1 / FPS - t0) * u
-        a = az[0] + (az[1] - az[0]) * u
-        e = el[0] + (el[1] - el[0]) * u
-        loc, rot = fit(points, a, e)
-        loc = loc + direction(a, e) * ((push - 1) * (1 - u) * 20)
-        if prev:
-            rot.make_compatible(prev)
-        prev = rot
-        cam.location, cam.rotation_euler = loc, rot
-        cam.keyframe_insert("location", frame=frame(t))
-        cam.keyframe_insert("rotation_euler", frame=frame(t))
+        key(cam, 'location', t, loc)
+        key(cam, 'rotation_euler', t, rot)
 
 
-def studio(backdrop="#dfddd8", floor_z=-0.46):
+def corners(lo, hi):
+    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+
+# ------------------------------------------------------------------ studio
+def studio(backdrop='#f3f0e9', floor_z=-0.46):
     scene = bpy.context.scene
-    world = bpy.data.worlds.new("studio")
+    world = bpy.data.worlds.new('studio')
     scene.world = world
     world.use_nodes = True
-    nt = world.node_tree
-    bg = nt.nodes["Background"]
-    bg.inputs[0].default_value = srgb("#e8e6e2")
-    bg.inputs[1].default_value = 0.46
-    seen = nt.nodes.new("ShaderNodeBackground")
-    seen.inputs[0].default_value = srgb(backdrop)
-    path = nt.nodes.new("ShaderNodeLightPath")
-    mix = nt.nodes.new("ShaderNodeMixShader")
-    nt.links.new(path.outputs["Is Camera Ray"], mix.inputs[0])
-    nt.links.new(bg.outputs[0], mix.inputs[1])
-    nt.links.new(seen.outputs[0], mix.inputs[2])
-    nt.links.new(mix.outputs[0], nt.nodes["World Output"].inputs[0])
-    floor = box("floor", (600, 600, 0.02), (0, 0, floor_z - 0.01), material("floor", "#d6d5d2", 0.9), bevel=0)
-    for name, rot, power, angle, color in (("key", (48, 0, 32), 2.4, 12, "#fff8ef"),
-                                           ("fill", (58, 0, -55), 0.8, 40, "#dce8ff"),
-                                           ("rim", (40, 0, 165), 1.1, 20, "#ffffff")):
-        light = bpy.data.lights.new(name, "SUN")
-        light.energy, light.angle, light.color = power, math.radians(angle), srgb(color)[:3]
-        ob = link_object(name, light)
-        ob.rotation_euler = [math.radians(v) for v in rot]
-    scene.view_settings.view_transform = "Standard"
-    return floor
+    nodes, link = world.node_tree.nodes, world.node_tree.links.new
+    out = nodes['World Output']
+    ambient = nodes['Background']
+    ambient.inputs['Color'].default_value = srgb('#dfe4ea')
+    ambient.inputs['Strength'].default_value = 0.46
+    seen = nodes.new('ShaderNodeBackground')
+    seen.inputs['Color'].default_value = srgb(backdrop)
+    path = nodes.new('ShaderNodeLightPath')
+    mix = nodes.new('ShaderNodeMixShader')
+    link(path.outputs['Is Camera Ray'], mix.inputs['Fac'])
+    link(ambient.outputs[0], mix.inputs[1])
+    link(seen.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], out.inputs['Surface'])
+
+    def sun(name, energy, color, rot, angle):
+        data = bpy.data.lights.new(name, 'SUN')
+        data.energy, data.color, data.angle = energy, color, math.radians(angle)
+        obj = bpy.data.objects.new(name, data)
+        obj.rotation_euler = [math.radians(v) for v in rot]
+        return link_object(obj)
+
+    sun('key_warm', 2.7, (1.0, 0.93, 0.84), (48, 0, -18), 9)
+    sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
+    sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
+    plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02),
+                material('studio_floor', '#dbd8d2', rough=1.0), bevel=0)
+    scene.view_settings.view_transform = 'Standard'
+    scene.view_settings.look = 'None'
+    scene.view_settings.exposure = -0.04
+    return plane
 
 
-def pick_device():
-    scene = bpy.context.scene
-    if not os.environ.get("VE_FORCE_CPU"):
-        try:
-            prefs = bpy.context.preferences.addons["cycles"].preferences
-        except KeyError:
-            prefs = None
-        for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL") if prefs else ():
+# ------------------------------------------------------------------ render / export
+def pick_device(scene):
+    """OPTIX -> CUDA -> HIP -> ONEAPI -> CPU."""
+    if os.environ.get('VE_FORCE_CPU'):
+        scene.cycles.device = 'CPU'
+        return 'CPU'
+    try:
+        prefs = bpy.context.preferences.addons['cycles'].preferences
+        for kind in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'):
             try:
                 prefs.compute_device_type = kind
-                prefs.get_devices()
-                found = [d for d in prefs.devices if d.type == kind]
-                if found:
-                    for d in prefs.devices:
-                        d.use = d.type == kind
-                    scene.cycles.device = "GPU"
-                    return kind
-            except (TypeError, RuntimeError):
+                devices = list(prefs.get_devices_for_type(kind))
+            except (TypeError, ValueError):
                 continue
-    scene.cycles.device = "CPU"
-    return "CPU"
+            if not devices:
+                continue
+            for dev in prefs.devices:
+                dev.use = dev.type == kind
+            scene.cycles.device = 'GPU'
+            return kind
+    except (KeyError, AttributeError, RuntimeError) as exc:
+        print(f'[VE] GPU probe failed: {exc}')
+    scene.cycles.device = 'CPU'
+    return 'CPU'
 
 
-def set_denoiser():
-    scene = bpy.context.scene
-    for name in ("OPENIMAGEDENOISE", "OPTIX"):
+def set_denoiser(scene, device):
+    order = (['OPTIX'] if device == 'OPTIX' else []) + ['OPENIMAGEDENOISE']
+    for name in order:
         try:
             scene.cycles.denoiser = name
             scene.cycles.use_denoising = True
             return name
-        except TypeError:
+        except (TypeError, ValueError):
             continue
     scene.cycles.use_denoising = False
-    return "none"
+    return 'none'
 
 
-MODES = {"turbo": ("EEVEE", 720, 1280, 24), "fast": ("CYCLES", 720, 1280, 24),
-         "final": ("CYCLES", 1080, 1920, 64), "preview": ("CYCLES", 432, 768, 16),
-         "smoke": ("CYCLES", 216, 384, 2)}
+MODES = {
+    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'samples': 24},
+    'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'samples': 24},
+    'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'samples': 64},
+    'preview': {'engine': 'CYCLES', 'w': 432, 'h': 768, 'samples': 16},
+}
 
 
 def configure(scene, mode):
-    engine, w, h, samples = MODES[mode]
-    r = scene.render
-    r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
-    r.image_settings.file_format = "PNG"
-    if engine == "EEVEE":
-        r.engine = "BLENDER_EEVEE_NEXT"
-        scene.eevee.taa_render_samples = samples
-        scene.eevee.use_shadows = True
-        return "EEVEE"
-    r.engine = "CYCLES"
-    device = pick_device()
-    scene.cycles.samples = samples
-    scene.cycles.use_adaptive_sampling = True
-    scene.cycles.transparent_max_bounces = 24
-    r.use_persistent_data = True
-    return f"CYCLES/{device}/denoise={set_denoiser()}"
+    cfg = MODES[mode]
+    scene.render.resolution_x, scene.render.resolution_y = cfg['w'], cfg['h']
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.image_settings.color_mode = 'RGB'
+    scene.render.use_sequencer = False
+    device = 'GPU-raster'
+    if cfg['engine'] == 'EEVEE':
+        names = [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
+        scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in names else 'BLENDER_EEVEE'
+        scene.eevee.taa_render_samples = cfg['samples']
+        for attr in ('use_gtao', 'use_raytracing'):
+            if hasattr(scene.eevee, attr):
+                setattr(scene.eevee, attr, True)
+    else:
+        scene.render.engine = 'CYCLES'
+        device = pick_device(scene)
+        scene.cycles.samples = cfg['samples']
+        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.adaptive_threshold = 0.03
+        scene.cycles.max_bounces = 6
+        scene.cycles.transparent_max_bounces = 24
+        scene.render.use_persistent_data = True
+        print(f'[VE] denoiser: {set_denoiser(scene, device)}')
+    print(f"[VE] mode={mode} engine={scene.render.engine} device={device} {cfg['w']}x{cfg['h']}")
+    return device
 
 
 def export_fbx(path):
-    """Static mesh export of what is visible on the current frame (no animation bake, so it cannot hang)."""
-    bpy.ops.export_scene.fbx(filepath=str(path), use_visible=True, bake_anim=False,
-                             object_types={"MESH", "OTHER", "EMPTY", "CAMERA", "LIGHT"},
-                             apply_unit_scale=True, path_mode="STRIP")
+    """Static, fast FBX (animation stays in the .blend; baking thousands of frames would stall)."""
+    bpy.ops.export_scene.fbx(filepath=str(path), object_types={'MESH', 'EMPTY', 'OTHER'}, use_mesh_modifiers=True,
+                             bake_anim=False, use_visible=True, apply_scale_options='FBX_SCALE_ALL',
+                             axis_forward='-Z', axis_up='Y')

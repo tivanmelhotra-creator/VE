@@ -1,97 +1,90 @@
-"""Geometry and framing QA for a VE Blender project (no rendering).
+"""Geometry / framing QA for a Blender project, run inside Blender:
 
-    blender -b --factory-startup --python-exit-code 1 -P test_scene.py -- projects/corner_column [--sweep]
+    blender -b --factory-startup --python-exit-code 1 -P test_scene.py -- projects/corner_column
 
-At each QA frame: nothing sinks below the studio floor, the narrated subjects are inside the frame and
-annotations do not cut through solid parts. --sweep also checks floor/collisions once per second.
+Checks at every QA time: (1) nothing sinks into the studio floor, (2) the narrated subjects are inside
+the 9:16 frame, (3) annotation geometry (flows, torsion arc, pins) never intersects solid building parts.
 """
 import sys
 from pathlib import Path
 
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
-from mograph.blender import lib, pipeline  # noqa: E402
+from mograph.blender import lib as L          # noqa: E402
+from mograph.blender.pipeline import load_project  # noqa: E402
 
-ANNOTATIONS = ("flow", "deflection", "twist", "torsion_arc", "CR_", "CM_", "load_rig", "torsion_rig")
-SUBJECTS = {"1a": ("corner_col",), "1c": ("pano_outline",), "1d": ("corner_beam",), "2": ("load_rig",),
-            "3": ("torsion_rig",), "4": ("rebar_rig",), "5a": ("jacket_rig",), "5b": ("brace_rig",),
-            "6a": ("macro_rig",), "6b": ("macro_rig",), "6c": ("brace_rig", "jacket_rig")}
-
-
-def visible():
-    deps = bpy.context.evaluated_depsgraph_get()
-    for ob in bpy.context.scene.objects:
-        if ob.type in ("MESH", "CURVE") and not ob.hide_render and ob.name != "floor" and min(ob.scale) > 0.01:
-            ev = ob.evaluated_get(deps)
-            me = ev.to_mesh()
-            if me and me.polygons:
-                pts = [ev.matrix_world @ v.co for v in me.vertices]
-                yield ob.name, pts, [tuple(p.vertices) for p in me.polygons]
-            ev.to_mesh_clear()
+ANNOTATION = ('flow_', 'deflection', 'twist_', 'torsion_arc', 'CR_', 'CM_')
+# object-name prefixes that must be fully framed in each beat
+SUBJECTS = {'load': ('flow_', 'deflection', 'twist_'), 'torsion': ('torsion_arc', 'CR_', 'CM_', 'penthouse'),
+            'rebar': ('front_', 'right_', 'diagonal_'), 'jacket': ('jacket_', 'batten', 'hex_bolt', 'anchor_bolt'),
+            'macro': ('macro_plinth', 'rigid_', 'slide_', 'slip_track', 'fracture'),
+            'intro': ('plinth', 'penthouse', 'col_', 'pergola'), 'cantilever': ('plinth', 'beam_'),
+            'brace': ('plinth', 'brace', 'gusset', 'penthouse'), 'final': ('plinth', 'brace', 'penthouse', 'pergola')}
 
 
-def box(pts):
-    return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]
+def world_mesh(obj, depsgraph):
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    verts = [evaluated.matrix_world @ v.co for v in mesh.vertices]
+    faces = [tuple(p.vertices) for p in mesh.polygons]
+    evaluated.to_mesh_clear()
+    return verts, faces
 
 
-def check(t, label=None):
-    scene = bpy.context.scene
-    scene.frame_set(lib.frame(t))
-    notes, solids, failures, subjects, pairs = [], [], [], [], 0
-    for name, pts, faces in visible():
-        lo, hi = box(pts)
-        if lo[2] < -0.47:
-            failures.append(f"{name} below floor ({lo[2]:.2f})")
-        if name.startswith(ANNOTATIONS):
-            notes.append((name, lo, hi, pts, faces))
-        elif not name.startswith(("rebar_shell",)):
-            solids.append((name, lo, hi, pts, faces))
-        if label and name.startswith(SUBJECTS.get(label.split()[0], ("\0",))):
-            subjects += pts
-    for n, lo, hi, pts, faces in notes:
-        tree = None
-        for s, slo, shi, spts, sfaces in solids:
-            pairs += 1
-            if all(lo[i] <= shi[i] and hi[i] >= slo[i] for i in range(3)):
-                tree = tree or BVHTree.FromPolygons(pts, faces)
-                if tree.overlap(BVHTree.FromPolygons(spts, sfaces)):
-                    failures.append(f"{n} cuts {s}")
-    if label and label.split()[0] in SUBJECTS:
-        uv = [world_to_camera_view(scene, scene.camera, Vector(p)) for p in subjects]
-        if not uv:
-            failures.append("subject not visible")
-        else:
-            x0, x1 = min(p.x for p in uv), max(p.x for p in uv)
-            y0, y1 = min(p.y for p in uv), max(p.y for p in uv)
-            if x0 < 0.005 or x1 > 0.995 or y0 < 0.14 or y1 > 0.90:
-                failures.append(f"subject out of frame x {x0:.2f}-{x1:.2f} y {y0:.2f}-{y1:.2f}")
-    return failures, pairs
-
-
-def main(argv):
-    project = Path(argv[0]).resolve()
-    module = pipeline.load_scene(project)
-    module.build(project)
-    lib.configure(bpy.context.scene, "preview")
-    samples = [(label, t) for label, t in module.QA_FRAMES]
-    if "--sweep" in argv:
-        samples += [(None, n + 0.5) for n in range(int(module.DURATION))]
-    total, bad = 0, 0
-    for label, t in samples:
-        failures, pairs = check(t, label)
-        total += pairs
-        bad += len(failures)
-        if label or failures:
-            print(f"VE QA {label or t} t={t}: {'ok' if not failures else failures[:4]}")
-    print(f"VE QA: {len(samples)} frames, {total} annotation/solid pairs, {bad} failures")
-    if bad:
+def main():
+    project = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
+    module = load_project(project)
+    scene = module.build(project)
+    L.configure(scene, 'preview')
+    failures, checked = [], 0
+    frames = list(module.QA_FRAMES)
+    if '--sweep' in sys.argv:                     # floor + annotation collisions through the whole film
+        frames += [(f'sweep {n}', n + 0.5) for n in range(int(module.DURATION))]
+    for label, t in frames:
+        scene.frame_set(L.frame(t))
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        beat = next(n for n, a, b in module.BEATS if a <= t < b)
+        visible = [o for o in scene.objects
+                   if o.type in {'MESH', 'CURVE'} and not o.hide_render and o.name != 'studio_floor'
+                   and o.scale.length > 0.1 and o.get('ghost', 0) < 0.99]
+        meshes = {o.name: world_mesh(o, depsgraph) for o in visible}
+        meshes = {k: v for k, v in meshes.items() if v[0]}
+        low = [k for k, (v, _) in meshes.items() if min(p.z for p in v) < -0.47]
+        if low:
+            failures.append(f'{label}: below studio floor: {low[:5]}')
+        subjects = [k for k in meshes if k.startswith(SUBJECTS[beat])]
+        sweep = label.startswith('sweep')          # elements still arriving: framing is judged on QA frames
+        if not subjects and not sweep:
+            failures.append(f'{label}: no subject visible')
+        outside = []
+        for name in subjects:
+            for p in meshes[name][0]:
+                ndc = world_to_camera_view(scene, scene.camera, p)
+                if not (0.005 <= ndc.x <= 0.995 and 0.14 <= ndc.y <= 0.90 and ndc.z > 0):
+                    outside.append(f'{name} ({ndc.x:.2f},{ndc.y:.2f})')
+                    break
+        if outside and not sweep:
+            failures.append(f'{label}: subject outside frame: {outside[:5]}')
+        notes = [k for k in meshes if k.startswith(ANNOTATION)]
+        solids = [o.name for o in visible if o.name in meshes and o.type == 'MESH' and o.get('ghost', 0) < 0.3
+                  and not o.name.startswith(ANNOTATION)]
+        trees = {k: BVHTree.FromPolygons(*meshes[k]) for k in set(notes + solids)}
+        for note in notes:
+            hits = [s for s in solids if trees[note].overlap(trees[s])]
+            checked += len(solids)
+            if hits:
+                failures.append(f'{label}: {note} intersects {hits[:4]}')
+        if not sweep:
+            print(f'[QA] {label:28s} beat={beat:10s} visible={len(meshes):4d} subjects={len(subjects):3d} notes={len(notes)}')
+    for f in failures:
+        print('[QA FAIL]', f)
+    print(f'[QA] {len(frames)} frames, {checked} annotation/solid pairs, {len(failures)} failures')
+    if failures:
         raise SystemExit(1)
 
 
-if __name__ == "__main__":
-    main(sys.argv[sys.argv.index("--") + 1:])
+main()

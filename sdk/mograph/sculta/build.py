@@ -1,80 +1,85 @@
-"""Build Sculta parts to GLB and gate them: lint, watertight check and clearance contracts.
+"""Sculta part library: build parts to GLB and gate every one with `sculta lint`.
 
-    cd sdk && python3 -m mograph.sculta.build --out ../projects/corner_column/assets/parts
+Sculta (GPL-3.0) is an *external* tool: it is called as a CLI, never vendored.
+    npm i -g sculta-3d@0.4.7     (or set SCULTA_BIN)
+    python3 -m mograph.sculta.build --out ../projects/corner_column/assets/parts
 """
-import argparse, json, os, re, shutil, subprocess
+import argparse
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-VERSION = "0.4.7"
+VERSION = '0.4.7'
+PARTS = Path(__file__).resolve().parent / 'parts'
 
 
 def command():
-    if os.environ.get("SCULTA_BIN"):
-        return [os.environ["SCULTA_BIN"]]
-    if shutil.which("sculta"):
-        return [shutil.which("sculta")]
-    return [shutil.which("npx") or "npx", "-y", f"sculta-3d@{VERSION}"]
+    exe = os.environ.get('SCULTA_BIN') or shutil.which('sculta')
+    return [exe] if exe else ['npx', '-y', f'sculta-3d@{VERSION}']
 
 
 def available():
     try:
-        return run("--version").returncode == 0
+        return subprocess.run(command() + ['--version'], capture_output=True, timeout=120).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-def run(*args):
-    return subprocess.run(command() + [str(a) for a in args], capture_output=True, text=True, timeout=180)
-
-
-def _check(result, what):
-    if result.returncode != 0:
-        raise RuntimeError(f"{what} failed: {(result.stdout + result.stderr).strip()[:600]}")
-    return result.stdout
-
-
 def lint(script):
-    return _check(run("lint", "--strict", "--json", script), f"lint {script}")
+    """Return the lint report; raise if the part is not clean."""
+    run = subprocess.run(command() + ['lint', '--strict', '--json', str(script)], capture_output=True, text=True)
+    try:
+        report = json.loads(run.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f'{script}: sculta lint produced no report: {run.stdout}{run.stderr}') from exc
+    if run.returncode or not report.get('clean') or report.get('boolean_approximate'):
+        raise RuntimeError(f'{script}: lint failed: {report.get("error") or report.get("text")}')
+    return report
 
 
 def lint_assembly(script):
-    """npm 0.4.7 has no `assert`, so the contract is read from comments and checked against clearance()."""
-    wanted = re.findall(r"^# expect (\w+) (\w+) ([0-9.]+)", Path(script).read_text(), re.M)
-    if not wanted:
-        raise RuntimeError(f"{script}: no '# expect' directives")
-    out = _check(run("eval", "--strict", script), f"eval {script}")
-    gaps = {}
-    for a, b, gap in wanted:
-        m = re.search(rf"clearance\({a}, {b}\): CLEAR min_dist=([0-9.]+)", out)
-        if not m or float(m.group(1)) < float(gap):
-            raise RuntimeError(f"{script}: clearance({a}, {b}) below {gap} m or interfering")
-        gaps[f"{a}/{b}"] = float(m.group(1))
-    return gaps
+    """Interference gate: every `# expect a b gap` directive must be met by the measured 3D clearance."""
+    expected = re.findall(r'^# expect (\w+) (\w+) ([0-9.]+)', Path(script).read_text(encoding='utf-8'), re.M)
+    run = subprocess.run(command() + ['eval', '--strict', str(script)], capture_output=True, text=True)
+    if run.returncode or not expected:
+        raise RuntimeError(f'{script}: assembly check failed: {run.stdout}{run.stderr}')
+    for a, b, gap in expected:
+        found = re.search(rf'clearance\({a}, {b}\): CLEAR min_dist=([0-9.]+)', run.stdout)
+        if not found or float(found.group(1)) < float(gap):
+            line = next((l for l in run.stdout.splitlines() if f'clearance({a}, {b})' in l), 'not measured')
+            raise RuntimeError(f'{script}: {a} and {b} need a {gap} m gap: {line}')
 
 
 def build(script, out_dir):
-    script, glb = Path(script), Path(out_dir) / (Path(script).stem + ".glb")
-    glb.parent.mkdir(parents=True, exist_ok=True)
+    script, out_dir = Path(script), Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     lint(script)
-    out = _check(run("eval", "--strict", "--scene", "--out", glb, script), f"eval {script}")
-    if "WT=ok" not in out or "NM=0" not in out or re.search(r"NM=[1-9]", out):
-        raise RuntimeError(f"{script.name}: mesh is not watertight: {out[:400]}")
-    if glb.read_bytes()[:4] != b"glTF":
-        raise RuntimeError(f"{glb.name}: not a binary glTF")
-    return {"part": script.stem, "glb": glb.name, "bytes": glb.stat().st_size, "watertight": True}
+    out = out_dir / f'{script.stem}.glb'
+    run = subprocess.run(command() + ['eval', '--strict', '--scene', '--out', str(out), str(script)],
+                         capture_output=True, text=True)
+    if run.returncode or not out.exists() or 'WT=ok' not in run.stdout or 'NM=0' not in run.stdout:
+        raise RuntimeError(f'{script}: build failed (rc={run.returncode}): {run.stdout}{run.stderr}')
+    if struct.unpack('<4sI', out.read_bytes()[:8]) != (b'glTF', 2):
+        raise RuntimeError(f'{out}: not a glTF 2 binary')
+    return {'part': script.stem, 'glb': out.name, 'bytes': out.stat().st_size}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", required=True)
+    ap.add_argument('--out', required=True)
     args = ap.parse_args(argv)
-    checks = {p.stem: lint_assembly(p) for p in sorted((HERE / "assemblies").glob("*.sculta"))}
-    parts = [build(p, args.out) for p in sorted((HERE / "parts").glob("*.sculta"))]
-    manifest = {"sculta": VERSION, "parts": parts, "clearances_m": checks}
-    Path(args.out, "manifest.json").write_text(json.dumps(manifest, indent=1))
-    print(json.dumps(manifest))
+    for assembly in sorted((PARTS.parent / 'assemblies').glob('*.sculta')):
+        lint_assembly(assembly)
+        print(f'clearance OK   {assembly.stem}')
+    rows = [build(p, args.out) for p in sorted(PARTS.glob('*.sculta'))]
+    (Path(args.out) / 'manifest.json').write_text(json.dumps({'sculta': VERSION, 'parts': rows}, indent=1))
+    for r in rows:
+        print(f"lint+build OK  {r['part']:14s} {r['bytes']:6d} B")
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

@@ -1,5 +1,6 @@
 units("m")
-# Sliding deflection head section (numbers from projects/corner_column/scene.py, Z = 0 at slab soffit).
+# Section of the sliding deflection head (numbers from projects/corner_column/scene.py, Z = 0 at slab soffit).
+# The slab has crept 0.11 m: the track came down while pane and slip strip stayed put.
 # Directives read by build.py:  "# expect <a> <b> <min gap in m>"
 # expect track strip 0.008
 # expect track pane 0.02

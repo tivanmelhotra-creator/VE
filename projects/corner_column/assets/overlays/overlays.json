@@ -1,182 +1,294 @@
-[
- {
-  "file": "note_00.png",
-  "start": 0.0,
-  "end": 101.09
- },
- {
-  "file": "title_01.png",
-  "start": 0.0,
-  "end": 12.3
- },
- {
-  "file": "title_02.png",
-  "start": 12.3,
-  "end": 16.25
- },
- {
-  "file": "title_03.png",
-  "start": 16.25,
-  "end": 28.0
- },
- {
-  "file": "title_04.png",
-  "start": 28.0,
-  "end": 45.25
- },
- {
-  "file": "title_05.png",
-  "start": 45.25,
-  "end": 56.9
- },
- {
-  "file": "title_06.png",
-  "start": 56.9,
-  "end": 62.1
- },
- {
-  "file": "title_07.png",
-  "start": 62.1,
-  "end": 66.6
- },
- {
-  "file": "title_08.png",
-  "start": 66.6,
-  "end": 84.6
- },
- {
-  "file": "title_09.png",
-  "start": 84.6,
-  "end": 101.09
- },
- {
-  "file": "sub_10.png",
-  "start": 0.2,
-  "end": 2.6
- },
- {
-  "file": "sub_11.png",
-  "start": 2.6,
-  "end": 5.6
- },
- {
-  "file": "sub_12.png",
-  "start": 5.6,
-  "end": 12.3
- },
- {
-  "file": "sub_13.png",
-  "start": 12.3,
-  "end": 16.25
- },
- {
-  "file": "sub_14.png",
-  "start": 24.46,
-  "end": 28.0
- },
- {
-  "file": "sub_15.png",
-  "start": 33.06,
-  "end": 36.15
- },
- {
-  "file": "sub_16.png",
-  "start": 36.3,
-  "end": 42.0
- },
- {
-  "file": "sub_17.png",
-  "start": 49.16,
-  "end": 52.76
- },
- {
-  "file": "sub_18.png",
-  "start": 52.76,
-  "end": 56.9
- },
- {
-  "file": "sub_19.png",
-  "start": 57.0,
-  "end": 61.02
- },
- {
-  "file": "sub_20.png",
-  "start": 63.44,
-  "end": 66.6
- },
- {
-  "file": "sub_21.png",
-  "start": 67.0,
-  "end": 76.2
- },
- {
-  "file": "sub_22.png",
-  "start": 76.34,
-  "end": 80.93
- },
- {
-  "file": "sub_23.png",
-  "start": 81.25,
-  "end": 84.6
- },
- {
-  "file": "sub_24.png",
-  "start": 90.0,
-  "end": 98.0
- },
- {
-  "file": "chip_25.png",
-  "start": 21.0,
-  "end": 28.0
- },
- {
-  "file": "chip_26.png",
-  "start": 17.5,
-  "end": 28.0
- },
- {
-  "file": "chip_27.png",
-  "start": 31.0,
-  "end": 45.25
- },
- {
-  "file": "chip_28.png",
-  "start": 31.0,
-  "end": 45.25
- },
- {
-  "file": "chip_29.png",
-  "start": 46.0,
-  "end": 56.9
- },
- {
-  "file": "chip_30.png",
-  "start": 49.0,
-  "end": 56.9
- },
- {
-  "file": "chip_31.png",
-  "start": 57.5,
-  "end": 62.1
- },
- {
-  "file": "chip_32.png",
-  "start": 67.0,
-  "end": 84.6
- },
- {
-  "file": "chip_33.png",
-  "start": 67.0,
-  "end": 84.6
- },
- {
-  "file": "chip_34.png",
-  "start": 76.0,
-  "end": 84.6
- },
- {
-  "file": "chip_35.png",
-  "start": 86.0,
-  "end": 101.09
- }
-]
+{
+ "width": 1080,
+ "height": 1920,
+ "items": [
+  {
+   "file": "title_00.png",
+   "t0": 0.0,
+   "t1": 12.3,
+   "layer": 0
+  },
+  {
+   "file": "title_01.png",
+   "t0": 12.3,
+   "t1": 16.25,
+   "layer": 0
+  },
+  {
+   "file": "title_02.png",
+   "t0": 16.25,
+   "t1": 28.0,
+   "layer": 0
+  },
+  {
+   "file": "title_03.png",
+   "t0": 28.0,
+   "t1": 45.25,
+   "layer": 0
+  },
+  {
+   "file": "title_04.png",
+   "t0": 45.25,
+   "t1": 56.9,
+   "layer": 0
+  },
+  {
+   "file": "title_05.png",
+   "t0": 56.9,
+   "t1": 62.1,
+   "layer": 0
+  },
+  {
+   "file": "title_06.png",
+   "t0": 62.1,
+   "t1": 66.6,
+   "layer": 0
+  },
+  {
+   "file": "title_07.png",
+   "t0": 66.6,
+   "t1": 84.6,
+   "layer": 0
+  },
+  {
+   "file": "title_08.png",
+   "t0": 84.6,
+   "t1": 101.09,
+   "layer": 0
+  },
+  {
+   "file": "sub_00.png",
+   "t0": 0.16,
+   "t1": 2.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_01.png",
+   "t0": 2.0,
+   "t1": 4.9,
+   "layer": 1
+  },
+  {
+   "file": "sub_02.png",
+   "t0": 4.98,
+   "t1": 7.7,
+   "layer": 1
+  },
+  {
+   "file": "sub_03.png",
+   "t0": 7.72,
+   "t1": 12.3,
+   "layer": 1
+  },
+  {
+   "file": "sub_04.png",
+   "t0": 12.46,
+   "t1": 16.2,
+   "layer": 1
+  },
+  {
+   "file": "sub_05.png",
+   "t0": 16.38,
+   "t1": 19.3,
+   "layer": 1
+  },
+  {
+   "file": "sub_06.png",
+   "t0": 19.4,
+   "t1": 22.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_07.png",
+   "t0": 22.04,
+   "t1": 24.8,
+   "layer": 1
+  },
+  {
+   "file": "sub_08.png",
+   "t0": 24.82,
+   "t1": 28.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_09.png",
+   "t0": 28.2,
+   "t1": 30.7,
+   "layer": 1
+  },
+  {
+   "file": "sub_10.png",
+   "t0": 30.86,
+   "t1": 36.2,
+   "layer": 1
+  },
+  {
+   "file": "sub_11.png",
+   "t0": 36.42,
+   "t1": 40.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_12.png",
+   "t0": 40.08,
+   "t1": 45.2,
+   "layer": 1
+  },
+  {
+   "file": "sub_13.png",
+   "t0": 45.52,
+   "t1": 49.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_14.png",
+   "t0": 49.16,
+   "t1": 52.9,
+   "layer": 1
+  },
+  {
+   "file": "sub_15.png",
+   "t0": 52.9,
+   "t1": 56.9,
+   "layer": 1
+  },
+  {
+   "file": "sub_16.png",
+   "t0": 57.04,
+   "t1": 61.1,
+   "layer": 1
+  },
+  {
+   "file": "sub_17.png",
+   "t0": 61.1,
+   "t1": 66.5,
+   "layer": 1
+  },
+  {
+   "file": "sub_18.png",
+   "t0": 66.76,
+   "t1": 69.4,
+   "layer": 1
+  },
+  {
+   "file": "sub_19.png",
+   "t0": 69.58,
+   "t1": 76.0,
+   "layer": 1
+  },
+  {
+   "file": "sub_20.png",
+   "t0": 76.3,
+   "t1": 81.1,
+   "layer": 1
+  },
+  {
+   "file": "sub_21.png",
+   "t0": 81.26,
+   "t1": 84.6,
+   "layer": 1
+  },
+  {
+   "file": "sub_22.png",
+   "t0": 84.88,
+   "t1": 88.6,
+   "layer": 1
+  },
+  {
+   "file": "sub_23.png",
+   "t0": 88.72,
+   "t1": 91.1,
+   "layer": 1
+  },
+  {
+   "file": "sub_24.png",
+   "t0": 91.26,
+   "t1": 95.5,
+   "layer": 1
+  },
+  {
+   "file": "sub_25.png",
+   "t0": 95.52,
+   "t1": 99.1,
+   "layer": 1
+  },
+  {
+   "file": "sub_26.png",
+   "t0": 99.14,
+   "t1": 101.09,
+   "layer": 1
+  },
+  {
+   "file": "chip_00.png",
+   "t0": 21.3,
+   "t1": 28.0,
+   "layer": 2
+  },
+  {
+   "file": "chip_01.png",
+   "t0": 24.85,
+   "t1": 28.0,
+   "layer": 2
+  },
+  {
+   "file": "chip_02.png",
+   "t0": 31.0,
+   "t1": 45.25,
+   "layer": 2
+  },
+  {
+   "file": "chip_03.png",
+   "t0": 31.0,
+   "t1": 45.25,
+   "layer": 2
+  },
+  {
+   "file": "chip_04.png",
+   "t0": 50.9,
+   "t1": 56.9,
+   "layer": 2
+  },
+  {
+   "file": "chip_05.png",
+   "t0": 50.9,
+   "t1": 56.9,
+   "layer": 2
+  },
+  {
+   "file": "chip_06.png",
+   "t0": 58.3,
+   "t1": 62.1,
+   "layer": 2
+  },
+  {
+   "file": "chip_07.png",
+   "t0": 69.8,
+   "t1": 84.6,
+   "layer": 2
+  },
+  {
+   "file": "chip_08.png",
+   "t0": 69.8,
+   "t1": 84.6,
+   "layer": 2
+  },
+  {
+   "file": "chip_09.png",
+   "t0": 81.3,
+   "t1": 84.6,
+   "layer": 2
+  },
+  {
+   "file": "chip_10.png",
+   "t0": 85.2,
+   "t1": 101.09,
+   "layer": 2
+  },
+  {
+   "file": "note.png",
+   "t0": 0,
+   "t1": 101.09,
+   "layer": 3
+  }
+ ]
+}
