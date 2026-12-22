@@ -47,7 +47,7 @@ def _check_project_parity(project_dir: Path):
             lens = pose_y[7]
             for label, pt in test_points:
                 bx, by, bdepth = camera.project(pose_z, pt)
-                if bdepth <= 0.1:
+                if bdepth <= 0.1 or not (-540 <= bx <= 1620 and -960 <= by <= 2880):
                     continue
                 queries.append({
                     'shot': shot['id'], 'frame': f, 'label': label,

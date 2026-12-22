@@ -33,7 +33,8 @@ export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   const dz = pz - lz;
 
   // 3. Rotate by inverse camera quaternion (conjugate: (-qx, -qy, -qz, qw))
-  const ix = -qx, iy = -qy, iz = -qz, iw = qw;
+  const qn = Math.hypot(qw, qx, qy, qz) || 1;
+  const ix = -qx / qn, iy = -qy / qn, iz = -qz / qn, iw = qw / qn;
   const tx = 2 * (iy * dz - iz * dy);
   const ty = 2 * (iz * dx - ix * dz);
   const tz = 2 * (ix * dy - iy * dx);
