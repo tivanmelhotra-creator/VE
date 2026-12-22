@@ -61,6 +61,9 @@ def test_blender_geometry_qa_and_exports(tmp_path):
     subprocess.run(base + [str(SDK / "mograph/blender/test_scene.py"), "--", str(PROJECT)], check=True)
     subprocess.run(base + [str(SDK / "mograph/blender/pipeline.py"), "--", "--project", str(PROJECT),
                            "--out", str(tmp_path), "--mode", "smoke", "--frames", "1-4"], check=True)
-    assert (tmp_path / "corner_column_studio.blend").stat().st_size > 100_000
-    assert (tmp_path / "corner_column_studio.fbx").read_bytes().startswith(b"Kaydara FBX Binary")
-    assert (tmp_path / "corner_column_final.mp4").stat().st_size > 1000
+    subprocess.run(base + [str(SDK / "mograph/blender/pipeline.py"), "--", "--project", str(PROJECT),
+                           "--out", str(tmp_path), "--mode", "smoke", "--stage", "export"], check=True)
+    studio = tmp_path / "corner_column/studio"
+    assert (studio / "corner_column.blend").stat().st_size > 100_000
+    assert (studio / "corner_column.fbx").read_bytes().startswith(b"Kaydara FBX Binary")
+    assert (tmp_path / "corner_column/corner_column_smoke.mp4").stat().st_size > 1000

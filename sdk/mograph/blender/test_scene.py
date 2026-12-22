@@ -15,7 +15,7 @@ from mathutils.bvhtree import BVHTree
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from mograph.blender import lib as L          # noqa: E402
-from mograph.blender.pipeline import load_project  # noqa: E402
+from mograph.blender.pipeline import load_scene_module  # noqa: E402
 
 ANNOTATION = ('flow_', 'deflection', 'twist_', 'torsion_arc', 'CR_', 'CM_')
 # object-name prefixes that must be fully framed in each beat
@@ -37,9 +37,9 @@ def world_mesh(obj, depsgraph):
 
 def main():
     project = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
-    module = load_project(project)
+    module = load_scene_module(project)
     scene = module.build(project)
-    L.configure(scene, 'preview')
+    L.configure(scene, 'smoke')
     failures, checked = [], 0
     frames = list(module.QA_FRAMES)
     if '--sweep' in sys.argv:                     # floor + annotation collisions through the whole film

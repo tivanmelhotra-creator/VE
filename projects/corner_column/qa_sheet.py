@@ -40,7 +40,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--blender', default=os.environ.get('BLENDER_BIN', 'blender'))
     ap.add_argument('--out', default=str(HERE / 'out' / 'qa'))
-    ap.add_argument('--mode', default='preview')
+    ap.add_argument('--mode', default='turbo')
     ap.add_argument('--only', help='comma separated seconds to re-render')
     args = ap.parse_args()
     out = Path(args.out).resolve()
@@ -56,7 +56,7 @@ def main():
     label = ImageFont.truetype(str(SDK / 'fonts/Vazirmatn-Bold.ttf'), 20)
     for i, (name, t) in enumerate(frames):
         x, y = 8 + (i % cols) * (tw + 8), 8 + (i // cols) * (th + bar + 8)
-        sheet.paste(composite(out / f'still_{t:07.2f}.png', t).resize((tw, th), Image.LANCZOS), (x, y + bar))
+        sheet.paste(composite(out / 'corner_column' / args.mode / 'stills' / f'still_{t:07.2f}.png', t).resize((tw, th), Image.LANCZOS), (x, y + bar))
         draw.text((x + 8, y + 8), f'{name}   t={t:.1f}s', font=label, fill=(255, 214, 120))
     sheet.save(out / 'contact_sheet.jpg', quality=90)
     print(out / 'contact_sheet.jpg')
