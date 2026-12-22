@@ -166,7 +166,9 @@ def facade(M, add, levels):
             def field(x, y, z):
                 share = 1.0 if k else max(0.0, min(1.0, (z - z0) / h))
                 return corner_drop(x, y) * share
-            return add(L.sag_box(name, at, size, M[mat], field, g, cuts=10), 'facade', k, 'sag')
+            if corner_drop(at[0] + size[0] / 2, at[1] - size[1] / 2) < 0.001:      # never enters the cantilever
+                return part(name, at, size, mat)
+            return add(L.sag_box(name, at, size, M[mat], field, g, cuts=6), 'facade', k, 'sag')
 
         # panes stop short of the slabs: no glass contact
         gh, gz = h - 0.012, zc - 0.001
