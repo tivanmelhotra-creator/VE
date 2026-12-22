@@ -1,18 +1,14 @@
-"""Corner-column removal explainer (9:16), synced to the Persian narration.
+"""Corner-column removal explainer (9:16): geometry only.
 
-Artistic architectural study, not a structural analysis: displacements are exaggerated cues.
+Camera, timing, visibility and motion live in film.json; this module builds objects and registers them
+under node names with ctx.add().  Artistic architectural study, not a structural analysis.
 World: +X right street, -Y front street, Z up.  The free corner is (+X, -Y).
 """
 import math
-from pathlib import Path
 
 import bpy
 from mathutils import Vector
 
-from mograph.blender import lib as L
-
-DURATION = 101.09
-FBX_TIME = 93.0                # state exported to FBX: the strengthened building
 H = 1.7                       # storey height
 N = 5                         # storeys
 XS = (-3.9, 0.0, 3.9)         # column grid
@@ -22,64 +18,38 @@ CW = 0.44                     # column width
 CORNER = (XS[2], YS[0])
 CORE = (-2.7, 2.3)            # stiff rear-left core = twist axis
 MACRO_X = 60.0
+SAG = 0.34                    # exaggerated corner drop at sag = 1
+L = None                      # mograph.blender.lib, taken from the context
 
-# beat name -> (start, end); cut points follow the narration pauses
-BEATS = [('intro', 0.0, 12.3), ('cantilever', 12.3, 16.25), ('load', 16.25, 28.0), ('torsion', 28.0, 45.25),
-         ('rebar', 45.25, 56.9), ('jacket', 56.9, 62.1), ('brace', 62.1, 66.6), ('macro', 66.6, 84.6),
-         ('final', 84.6, DURATION)]
-T = {name: (a, b) for name, a, b in BEATS}
+def level(k):
+    return ('s0', 's1')[k] if k < 2 else 'hi'
 
-# Contact-sheet / QA samples: (label, seconds)
-QA_FRAMES = [('1a corner column blinking', 1.4), ('1b column removal', 3.9), ('1c panoramic corner', 7.2), ('1d two cantilevers', 15.0),
-             ('2 deflection + load path', 27.2), ('3 seismic torsion CR/CM', 39.0), ('4 rebar cage', 53.0),
-             ('5a steel jackets x2', 60.8), ('5b balancing braces', 65.5), ('6a creep: rigid vs slip', 72.0),
-             ('6b cracked vs intact', 83.0), ('6c strengthened summary', 93.0)]
-
-
-def build(project_dir):
-    scene = L.reset()
-    parts_dir = Path(project_dir) / 'assets' / 'parts'
+def build_world(ctx):
+    global L
+    L = ctx.L
     M = materials()
-    parts = {k: L.import_part(parts_dir / f'{k}.glb', M[m]) for k, m in
+    parts = {k: L.import_part(ctx.parts_dir / f'{k}.glb', M[m]) for k, m in
              {'hex_bolt': 'zinc', 'batten_strap': 'jacket', 'l_angle': 'jacket', 'base_plate': 'jacket',
               'gusset': 'brace', 'head_bracket': 'frame', 'slip_track': 'track'}.items()}
-    L.studio()
-    reg = []                                       # (object, tag, storey)
 
-    def add(obj, tag, storey=0):
-        reg.append((obj, tag, storey))
-        return obj
+    def add(obj, tag, k=0, *extra, **flags):
+        return ctx.add(obj, f'{tag}.{level(k)}', *extra, **flags)
 
-    levels = [L.empty(f'storey_{k}', (CORE[0], CORE[1], 0)) for k in range(N)]
-    plinth = L.box('plinth', (0, 0, -0.23), (10.3, 9.5, 0.44), M['plinth'], bevel=0.05)
-    add(plinth, 'base')
+    levels = [ctx.add(L.empty(f'storey_{k}', (CORE[0], CORE[1], 0)), f'storey.{k}') for k in range(N)]
+    add(L.box('plinth', (0, 0, -0.23), (10.3, 9.5, 0.44), M['plinth'], bevel=0.05), 'base')
 
-    columns(M, add, levels)
-    sag_keys = slabs_and_beams(M, add, levels)
+    columns(ctx, M, add, levels)
+    outline(ctx, M)
+    slabs_and_beams(M, add, levels)
     facade(M, add, levels)
     corner_glass(M, add, levels)
     roof(M, add, levels[N - 1])
-    load = load_rig(M, add)
-    torsion = torsion_rig(M, add)
-    cage = rebar_rig(M, add)
-    jackets = jacket_rig(M, add, parts)
-    braces = brace_rig(M, add, levels, parts)
-    macro = macro_rig(M, add, parts)
-
-    visibility(reg)
-    animate_corner(reg)
-    animate_sag(sag_keys)
-    animate_cantilever(reg)
-    animate_load(load, reg)
-    animate_torsion(levels, torsion, reg)
-    animate_rebar(cage)
-    animate_jackets(jackets, reg)
-    animate_braces(braces, reg)
-    animate_macro(macro)
-    cameras()
-    scene.frame_start, scene.frame_end = 1, int(math.ceil(DURATION * L.FPS))
-    return scene
-
+    load_rig(ctx, M)
+    torsion_rig(ctx, M)
+    rebar_rig(ctx, M)
+    jacket_rig(ctx, M, parts)
+    brace_rig(ctx, M, levels, parts)
+    macro_rig(ctx, M, parts)
 
 # ------------------------------------------------------------------ materials
 def materials():
@@ -116,58 +86,71 @@ def materials():
         'sealant': m('dark_void', '#111417', 0.8),
     }
 
-
 # ------------------------------------------------------------------ building
-def columns(M, add, levels):
+def columns(ctx, M, add, levels):
     for k in range(N):
         z = k * H + (H - 0.2) / 2
         for x in XS:
             for y in YS:
                 corner = (x, y) == CORNER
                 edge = (x, y) in ((XS[1], YS[0]), (XS[2], YS[1]))
-                tag = 'corner_col' if corner else 'edge_col' if edge else 'inner_col' if (x, y) == (XS[1], YS[1]) else 'col'
-                mat = M['conc']
-                add(L.box(f'col_{k}', (x, y, z - 0.002), (CW, CW, H - 0.204), mat, levels[k]), tag, k)
+                inner = (x, y) == (XS[1], YS[1])
+                tag = 'corner_col' if corner else 'edge_col' if edge else 'inner_col' if inner else 'col'
+                extra = [f'corner_col_k{k}'] if corner else []
+                if k < 2 and (edge or inner):
+                    extra.append('pulse_edge' if edge else 'pulse_inner')
+                col = L.box(f'col_{k}', (x, y, z - 0.002), (CW, CW, H - 0.204), M['conc'], levels[k])
+                add(col, tag, k, *extra, column=True)
+                if k < 2 and (edge or inner):
+                    # B10: keeps the column continuous while the slabs are hidden in the rebar beat
+                    fill = L.box('joint_fill', (x, y, k * H + H - 0.102), (CW, CW, 0.2), M['conc'], levels[k])
+                    ctx.add(fill, f'joint_fill.{tag}', column=True)
         # stiff rear-left shear core
-        add(L.box('core_back', (-2.75, 3.42, z), (2.1, 0.2, H - 0.2), M['core'], levels[k]), 'core', k)
-        add(L.box('core_side', (-3.8, 2.3, z), (0.2, 2.05, H - 0.2), M['core'], levels[k]), 'core', k)
-        add(L.box('core_lift', (-2.1, 2.25, z), (0.2, 1.5, H - 0.2), M['core'], levels[k]), 'core', k)
+        for name, at, size in (('core_back', (-2.75, 3.42, z), (2.1, 0.2, H - 0.188)),
+                               ('core_side', (-3.8, 2.3, z), (0.2, 2.05, H - 0.188)),
+                               ('core_lift', (-2.1, 2.25, z), (0.2, 1.5, H - 0.188))):
+            add(L.box(name, at, size, M['core'], levels[k]), 'core', k, 'pulse_core')
 
+def outline(ctx, M):
+    """S06: the removed column as a ghost outline."""
+    x, y = CORNER
+    half = CW / 2
+    for k in range(2):
+        z0, z1 = k * H + 0.03, k * H + H - 0.23
+        pts = [(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)]
+        for px, py in pts:
+            ctx.add(L.tube(f'outline_{k}', [(px, py, z0), (px, py, z1)], 0.018, M['red']), 'outline')
+        for z in (z0, z1):
+            ctx.add(L.tube(f'outline_{k}', [(px, py, z) for px, py in pts], 0.018, M['red'], closed=True), 'outline')
 
-def sag_field(amount):
-    def field(x, y):
-        u = max(0.0, min(1.0, x / HX))
-        v = max(0.0, min(1.0, -y / HY))
-        return amount * (u * v) ** 1.6
-    return field
-
+def corner_drop(x, y):
+    u = max(0.0, min(1.0, x / HX))
+    v = max(0.0, min(1.0, -y / HY))
+    return SAG * (u * v) ** 1.6
 
 def slabs_and_beams(M, add, levels):
-    keys = []
-    field = sag_field(0.34)
+    def field(x, y, z):
+        return corner_drop(x, y)
+
     for k in range(N):
         z = (k + 1) * H
         # fixed three-quarters + the doubly cantilevered quadrant
         add(L.box('slab_back', (0, HY / 2, z - 0.1), (2 * HX, HY, 0.2), M['slab'], levels[k]), 'slab', k)
         add(L.box('slab_left', (-HX / 2, -HY / 2, z - 0.1), (HX, HY, 0.2), M['slab'], levels[k]), 'slab', k)
         plate = L.sag_box(f'slab_corner_{k}', (HX / 2, -HY / 2, z - 0.1), (HX, HY, 0.2), M['slab'], field, levels[k])
-        add(plate, 'corner_slab', k)
-        keys.append(plate)
+        add(plate, 'corner_slab', k, 'sag')
         bz = z - 0.47
-        # edge beams: cantilever half (towards the free corner) and back-span half
         # beams butt against each other: no coincident faces at the free corner
         for name, at, size in (('beam_front', (1.925, YS[0], bz), (4.29, 0.34, 0.54)),
                                ('beam_right', (XS[2], -1.58, bz), (0.34, 3.5, 0.54))):
             beam = L.sag_box(f'{name}_{k}', at, size, M['conc'], field, levels[k])
-            add(beam, 'corner_beam', k)
-            keys.append(beam)
-        add(L.box('beam_front_back', (-2.17, YS[0], bz), (3.9, 0.34, 0.54), M['conc'], levels[k]), 'beam', k)
-        add(L.box('beam_right_back', (XS[2], 1.8, bz), (0.34, 3.26, 0.54), M['conc'], levels[k]), 'beam', k)
-        add(L.box('beam_mid', (0, 0, bz), (7.8, 0.3, 0.42), M['conc'], levels[k]), 'beam', k)
-        add(L.box('beam_rear', (0, YS[2], bz), (7.8, 0.3, 0.42), M['conc'], levels[k]), 'beam', k)
-        add(L.box('beam_leftside', (XS[0], 0, bz), (0.3, 6.7, 0.42), M['conc'], levels[k]), 'beam', k)
-    return keys
-
+            add(beam, 'corner_beam', k, 'sag', 'pulse_corner')
+        for name, at, size in (('beam_front_back', (-2.17, YS[0], bz), (3.9, 0.34, 0.54)),
+                               ('beam_right_back', (XS[2], 1.8, bz), (0.34, 3.26, 0.54)),
+                               ('beam_mid', (0, 0, bz), (7.8, 0.3, 0.42)),
+                               ('beam_rear', (0, YS[2], bz), (7.8, 0.3, 0.42)),
+                               ('beam_leftside', (XS[0], 0, bz), (0.3, 6.7, 0.42))):
+            add(L.box(name, at, size, M['conc'], levels[k]), 'beam', k)
 
 def facade(M, add, levels):
     """Front (-Y) and right (+X) street elevations plus quiet rear faces."""
@@ -176,37 +159,42 @@ def facade(M, add, levels):
         h, zc = z1 - z0, (z0 + z1) / 2
         g = levels[k]
 
-        def part(name, at, size, mat, tag='facade', bevel=0.006):
-            return add(L.box(name, at, size, M[mat], g, bevel=bevel), tag, k)
+        def part(name, at, size, mat, bevel=0.006):
+            return add(L.box(name, at, size, M[mat], g, bevel=bevel), 'facade', k)
 
-        # front elevation, bays left of the corner zone: u in [-4.1, 1.55]
-        def front(u, y, name, w, mat, height=h, z=zc, depth=0.06):
-            part(name, (u, y, z), (w, depth, height), mat)
+        def sag_part(name, at, size, mat, k=k, z0=z0, h=h):
+            def field(x, y, z):
+                share = 1.0 if k else max(0.0, min(1.0, (z - z0) / h))
+                return corner_drop(x, y) * share
+            if corner_drop(at[0] + size[0] / 2, at[1] - size[1] / 2) < 0.001:      # never enters the cantilever
+                return part(name, at, size, mat)
+            return add(L.sag_box(name, at, size, M[mat], field, g, cuts=6), 'facade', k, 'sag')
 
-        def right(v, x, name, w, mat, height=h, z=zc, depth=0.06):
-            part(name, (x, v, z), (depth, w, height), mat)
+        # panes stop short of the slabs: no glass contact
+        gh, gz = h - 0.012, zc - 0.001
+        for front, lo, hi, plane in ((True, -4.05, 1.55, -3.36), (False, -1.55, 3.65, 3.76)):
+            def face(u, depth_at, name, w, mat, height, z, depth):
+                at = (u, depth_at, z) if front else (depth_at, u, z)
+                size = (w, depth, height) if front else (depth, w, height)
+                sag_part(name, at, size, mat)
 
-        for face, lo, hi, plane in ((front, -4.05, 1.55, -3.36), (right, -1.55, 3.65, 3.76)):
             span = hi - lo
-            face((lo + hi) / 2, plane, 'pane', span, 'glass', depth=0.03)
-            count = 7
-            for i in range(count + 1):
-                face(lo + span * i / count, plane + (-0.03 if face is front else 0.03), 'mullion', 0.05, 'frame',
-                     depth=0.08)
-            face((lo + hi) / 2, plane, 'transom', span, 'frame', height=0.06, z=z0 + h * 0.74, depth=0.09)
+            face((lo + hi) / 2, plane, 'pane', span, 'glass', gh, gz, 0.03)
+            for i in range(8):
+                face(lo + span * i / 7, plane + (-0.03 if front else 0.03), 'mullion', 0.05, 'frame', h, zc, 0.08)
+            face((lo + hi) / 2, plane, 'transom', span, 'frame', 0.06, z0 + h * 0.74, 0.09)
         out_y, out_x = -HY - 0.02, HX + 0.02
         if k == 0:
             continue
         # piers, oak louvres and balconies give each floor its rhythm
-        for u in (-1.95, 0.0):
-            part('pier_f', (u, -3.56, zc), (0.3, 0.3, h), 'pier')
-        for v in (0.0, 1.95):
-            part('pier_r', (3.96, v, zc), (0.3, 0.3, h), 'pier')
+        part('pier_f', (-1.95, -3.56, zc), (0.3, 0.3, h), 'pier')
+        part('pier_r', (3.96, 1.95, zc), (0.3, 0.3, h), 'pier')
         for i in range(8):
-            part('louvre_f', (-4.0 + i * 0.1, -3.78, zc), (0.045, 0.07, h - 0.08), 'wood') if k in (1, 3) else None
+            if k in (1, 3):
+                part('louvre_f', (-4.0 + i * 0.1, -3.78, zc), (0.045, 0.07, h - 0.08), 'wood')
             part('louvre_r', (4.18, 2.75 + i * 0.11, zc), (0.07, 0.05, h - 0.08), 'wood')
-        part('timber_fin', (1.62, -3.52, zc), (0.34, 0.16, h), 'wood')
-        part('timber_fin_r', (3.92, -1.62, zc), (0.16, 0.34, h), 'wood')
+        part('timber_fin', (1.49, -3.52, zc), (0.14, 0.16, h), 'wood')
+        part('timber_fin_r', (3.92, -1.49, zc), (0.16, 0.14, h), 'wood')
         # balconies: left-of-centre on the front, rear bay on the right street
         part('deck_f', (-1.0, out_y - 0.27, z0 - 0.04), (2.5, 0.55, 0.1), 'floorwood')
         part('rail_f', (-1.0, out_y - 0.52, z0 + 0.38), (2.5, 0.025, 0.72), 'rail', bevel=0)
@@ -217,44 +205,50 @@ def facade(M, add, levels):
     for k in range(N):
         z0, h = k * H, H - 0.2
         g = levels[k]
-        for i, x in enumerate((-1.0, 1.0, 3.0)):
-            add(L.box('rear_pane', (x, 3.56, z0 + h / 2), (1.7, 0.04, h), M['glass'], g), 'facade', k)
+        for x in (-1.0, 1.0, 3.0):
+            add(L.box('rear_pane', (x, 3.56, z0 + h / 2 - 0.001), (1.69, 0.04, h - 0.012), M['glass'], g), 'facade', k)
             add(L.box('rear_fin', (x + 0.95, 3.6, z0 + h / 2), (0.2, 0.1, h), M['pier'], g), 'facade', k)
-        add(L.box('left_wall', (-3.98, -1.0, z0 + h / 2), (0.14, 3.6, h), M['wall'], g), 'facade', k)
+        add(L.box('left_wall', (-3.97, -1.0, z0 + h / 2), (0.14, 3.6, h), M['wall'], g), 'facade', k)
         # interior: partitions, furniture silhouettes and a warm cove
-        add(L.box('partition', (-0.2, 1.4, z0 + h / 2), (2.6, 0.1, h), M['wall'], g), 'interior', k)
-        add(L.box('cabinet', (0.9, 1.28, z0 + 0.5), (1.4, 0.16, 1.0), M['wood'], g), 'interior', k)
-        add(L.box('sofa', (-2.3, -1.6, z0 + 0.22), (1.3, 0.6, 0.4), M['pier'], g, bevel=0.08), 'interior', k)
-        add(L.box('table', (0.6, -1.3, z0 + 0.34), (1.0, 0.6, 0.06), M['wood'], g), 'interior', k)
-        add(L.box('cove', (-0.6, 1.3, z0 + h - 0.04), (2.6, 0.08, 0.04), M['lamp'], g), 'interior', k)
-
+        for name, at, size, mat, bevel in (
+                ('partition', (-0.2, 1.4, z0 + h / 2), (2.6, 0.1, h), 'wall', 0.012),
+                ('cabinet', (0.9, 1.28, z0 + 0.5), (1.4, 0.16, 1.0), 'wood', 0.012),
+                ('sofa', (-2.3, -1.6, z0 + 0.22), (1.3, 0.6, 0.4), 'pier', 0.08),
+                ('table', (0.6, -1.3, z0 + 0.34), (1.0, 0.6, 0.06), 'wood', 0.012),
+                ('cove', (-0.6, 1.3, z0 + h - 0.04), (2.6, 0.08, 0.04), 'lamp', 0.012)):
+            add(L.box(name, at, size, M[mat], g, bevel=bevel), 'interior', k)
 
 def corner_glass(M, add, levels):
-    """Post-free panoramic corner: only exists once the column is gone."""
+    """Post-free panoramic corner.  B08: it sags with the slabs.  B09: the glass sits inside the frames."""
     for k in range(N):
         z0, h = k * H, H - 0.2
-        g = levels[k]
 
-        def part(name, at, size, mat, bevel=0.005):
-            return add(L.box(name, at, size, M[mat], g, bevel=bevel), 'corner_glass', k)
+        def field(x, y, z, k=k, z0=z0, h=h):
+            # the ground storey stands on the plinth, so only its head follows the slab above
+            share = 1.0 if k else max(0.0, min(1.0, (z - z0) / h))
+            return corner_drop(x, y) * share
 
-        part('pano_f', (2.82, -3.62, z0 + h / 2), (2.55, 0.03, h), 'glass', 0)
-        part('pano_r', (4.02, -2.6, z0 + h / 2), (0.03, 2.05, h), 'glass', 0)
-        part('pano_joint', (4.02, -3.62, z0 + h / 2), (0.035, 0.035, h), 'frame')
+        def part(name, at, size, mat, *extra):
+            obj = L.sag_box(f'{name}_{k}', at, size, M[mat], field, levels[k], cuts=6)
+            add(obj, 'corner_glass', k, 'pano', 'sag', *extra)
+
+        gz, gh = z0 + h / 2, h - 0.04
+        part('pano_f', (2.80, -3.638, gz), (2.48, 0.012, gh), 'glass')
+        part('pano_r', (4.03, -2.61, gz), (0.012, 2.06, gh), 'glass')
+        part('pano_joint', (4.03, -3.638, z0 + h / 2), (0.04, 0.04, h), 'frame', 'pano_frame', 'pulse_corner')
         for u in (1.56, 2.82):
-            part('pano_mull_f', (u, -3.64, z0 + h / 2), (0.045, 0.07, h), 'frame')
+            part('pano_mull_f', (u, -3.64, z0 + h / 2), (0.045, 0.08, h), 'frame', 'pano_frame')
         for v in (-1.58, -2.6):
-            part('pano_mull_r', (4.04, v, z0 + h / 2), (0.07, 0.045, h), 'frame')
-        for z in (z0 + 0.03, z0 + h - 0.03):
-            part('pano_sill_f', (2.82, -3.64, z), (2.6, 0.07, 0.05), 'frame')
-            part('pano_sill_r', (4.04, -2.6, z), (0.07, 2.1, 0.05), 'frame')
-
+            part('pano_mull_r', (4.04, v, z0 + h / 2), (0.08, 0.045, h), 'frame', 'pano_frame')
+        for z in (z0 + 0.035, z0 + h - 0.035):
+            part('pano_sill_f', (2.82, -3.64, z), (2.6, 0.08, 0.05), 'frame', 'pulse_corner')
+            part('pano_sill_r', (4.04, -2.6, z), (0.08, 2.1, 0.05), 'frame', 'pulse_corner')
 
 def roof(M, add, g):
     z = N * H
 
-    def part(name, at, size, mat, tag='roof', bevel=0.012):
-        return add(L.box(name, at, size, M[mat], g, bevel=bevel), tag, N - 1)
+    def part(name, at, size, mat, bevel=0.012):
+        return add(L.box(name, at, size, M[mat], g, bevel=bevel), 'roof', N - 1)
 
     for s in (-1, 1):
         part('parapet_y', (0, s * (HY - 0.09), z + 0.22), (2 * HX, 0.18, 0.44), 'slab')
@@ -263,10 +257,8 @@ def roof(M, add, g):
         part('roofrail_x', (s * (HX - 0.09), 0, z + 0.68), (0.02, 2 * HY - 0.2, 0.46), 'rail', bevel=0)
         part('roofcap_y', (0, s * (HY - 0.09), z + 0.92), (2 * HX, 0.045, 0.035), 'frame')
         part('roofcap_x', (s * (HX - 0.09), 0, z + 0.92), (0.045, 2 * HY - 0.2, 0.035), 'frame')
-    part('penthouse', (-1.45, 1.35, z + 0.72), (3.0, 2.6, 1.44), 'slab')
-    part('penthouse_cap', (-1.45, 1.35, z + 1.48), (3.16, 2.76, 0.1), 'slab')
+    penthouse(part, z)
     part('penthouse_door', (-2.3, 0.03, z + 0.57), (0.55, 0.05, 1.14), 'frame')
-    part('penthouse_window', (-0.65, 0.03, z + 0.62), (1.1, 0.04, 1.0), 'glass', bevel=0)
     for x in (0.25, 2.9):
         for y in (-1.6, 1.4):
             part('pergola_post', (x, y, z + 0.66), (0.09, 0.09, 1.32), 'frame')
@@ -285,17 +277,54 @@ def roof(M, add, g):
             leaf.matrix_parent_inverse = g.matrix_basis.inverted()
             add(leaf, 'roof', N - 1)
 
+def penthouse(part, z):
+    """A real recessed window: wall ring 14 cm deep, frame inside the reveal, glass 5 cm behind the face."""
+    face, deep = 0.05, 0.19
+    x0, x1, top = -2.95, 0.05, 1.44
+    wx0, wx1, wz0, wz1 = -1.2, -0.1, 0.12, 1.12
+
+    def wall(a, b, c, d):
+        part('penthouse_wall', ((a + b) / 2, (face + deep) / 2, z + (c + d) / 2), (b - a, deep - face, d - c),
+             'slab', bevel=0)
+
+    part('penthouse', ((x0 + x1) / 2, (deep + 2.65) / 2, z + top / 2), (x1 - x0, 2.65 - deep, top), 'slab', bevel=0)
+    wall(x0, wx0, 0, top)
+    wall(wx1, x1, 0, top)
+    wall(wx0, wx1, 0, wz0)
+    wall(wx0, wx1, wz1, top)
+    part('penthouse_cap', (-1.45, 1.35, z + 1.48), (3.16, 2.76, 0.1), 'slab')
+    mid, w = (wx0 + wx1) / 2, wx1 - wx0
+    part('window_back', (mid, deep - 0.012, z + (wz0 + wz1) / 2), (w - 0.02, 0.01, wz1 - wz0 - 0.02), 'sealant',
+         bevel=0)
+    for x in (wx0 + 0.025, mid, wx1 - 0.025):
+        part('window_frame', (x, 0.105, z + (wz0 + wz1) / 2), (0.05, 0.04, wz1 - wz0), 'frame', bevel=0)
+    for zz in (wz0 + 0.025, wz1 - 0.025):
+        part('window_frame', (mid, 0.105, z + zz), (w - 0.1, 0.046, 0.05), 'frame', bevel=0)
+    part('penthouse_window', (mid, 0.106, z + (wz0 + wz1) / 2), (w - 0.06, 0.012, wz1 - wz0 - 0.06), 'glass',
+         bevel=0)
 
 # ------------------------------------------------------------------ beat rigs
-def load_rig(M, add):
+def load_rig(ctx, M):
     z = 2 * H + 0.55
-    flows = [L.flat_arrow('flow_slab_0', (3.55, YS[0], z), (0.25, YS[0], z), 0.3, 0.09, M['amber']),
-             L.flat_arrow('flow_slab_1', (XS[2], -3.15, z), (XS[2], -0.25, z), 0.3, 0.09, M['amber'])]
-    downs = [[(0.0, -4.55, 2 * H + 0.35), (0.0, -4.55, 0.16)], [(4.95, 0.0, 2 * H + 0.35), (4.95, 0.0, 0.16)]]
-    for i, p in enumerate(downs):
-        flows += L.arrow(f'flow_down_{i}', p, 0.09, M['teal'])
-    sag = L.arrow('deflection', [(4.75, -4.35, 2 * H + 0.75), (4.75, -4.35, 2 * H - 1.35)], 0.095, M['red'])
-    rings = []
+
+    def note(obj, *nodes):
+        ctx.add(obj, *nodes, 'load', annotation=True)
+
+    for i, (a, b) in enumerate((((3.55, YS[0], z), (0.25, YS[0], z)), ((XS[2], -3.15, z), (XS[2], -0.25, z)))):
+        arrow = L.flat_arrow(f'flow_slab_{i}', a, b, 0.3, 0.09, M['amber'])
+        arrow['ve_grow_x'] = 1
+        note(arrow, f'flow_slab_{i}', 'flow_slab')
+
+    def arrow(name, points, radius, mat, *nodes):
+        stem, tip = L.arrow(name, points, radius, mat)
+        tip['ve_tip'] = 1
+        note(stem, *nodes)
+        note(tip, *nodes)
+
+    for i, p in enumerate(([(0.0, -4.55, 2 * H + 0.35), (0.0, -4.55, 0.16)],
+                           [(4.95, 0.0, 2 * H + 0.35), (4.95, 0.0, 0.16)])):
+        arrow(f'flow_down_{i}', p, 0.09, M['teal'], f'flow_down_{i}', 'flow_down')
+    arrow('deflection', [(4.75, -4.35, 2 * H + 0.75), (4.75, -4.35, 2 * H - 1.35)], 0.095, M['red'], 'deflection')
     for i, (centre, axis) in enumerate((((2.35, -4.42, 2 * H - 0.5), 'x'), ((4.82, -2.0, 2 * H - 0.5), 'y'))):
         pts = []
         for n in range(21):
@@ -303,17 +332,13 @@ def load_rig(M, add):
             c, s = 0.46 * math.cos(a), 0.46 * math.sin(a)
             pts.append((centre[0], centre[1] + c, centre[2] + s) if axis == 'x'
                        else (centre[0] + c, centre[1], centre[2] + s))
-        rings += L.arrow(f'twist_{i}', pts, 0.05, M['red'])
-    for o in flows + list(sag) + rings:
-        add(o, 'load_rig')
-    return {'flows': flows, 'sag': sag, 'rings': rings}
+        arrow(f'twist_{i}', pts, 0.05, M['red'], f'twist_{i}', 'twist_rings')
 
-
-def pin(M, add, name, at, mat, top, foot):
+def pin(ctx, M, name, at, mat, top, foot):
     x, y = at
     head_z = top + 0.3
-    out = [L.cylinder(f'{name}_stem', (x, y, foot), (x, y, head_z - 0.7), 0.035, M[mat])]
-    out.append(L.cylinder(f'{name}_tip', (x, y, head_z - 0.8), (x, y, head_z - 0.08), 0.015, M[mat], radius_end=0.34))
+    out = [L.cylinder(f'{name}_stem', (x, y, foot), (x, y, head_z - 0.7), 0.035, M[mat]),
+           L.cylinder(f'{name}_tip', (x, y, head_z - 0.8), (x, y, head_z - 0.08), 0.015, M[mat], radius_end=0.34)]
     bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.4, location=(x, y, head_z + 0.08))
     ball = bpy.context.object
     ball.name = f'{name}_ball'
@@ -322,26 +347,24 @@ def pin(M, add, name, at, mat, top, foot):
         f.use_smooth = True
     out.append(ball)
     for o in out:
-        add(o, 'torsion_rig')
-    return out
+        ctx.add(o, name, 'pins', 'torsion', annotation=True)
 
-
-def torsion_rig(M, add):
+def torsion_rig(ctx, M):
     top = N * H + 3.0
-    pins = pin(M, add, 'CR', CORE, 'pin_cr', top, N * H + 1.56) + \
-        pin(M, add, 'CM', (-0.15, -0.75), 'pin_cm', top - 0.25, N * H + 0.04)
+    pin(ctx, M, 'CR', CORE, 'pin_cr', top, N * H + 1.56)
+    pin(ctx, M, 'CM', (-0.15, -0.75), 'pin_cm', top - 0.25, N * H + 0.04)
     radius, z = 5.3, N * H + 1.75
-    arc = L.ribbon_arc('torsion_arc', (CORE[0], CORE[1], z), radius, -96, 4, 0.55, 0.14, M['red'])
+    body, head = L.ribbon_arc('torsion_arc', (CORE[0], CORE[1], z), radius, -96, 4, 0.55, 0.14, M['red'])
+    head['ve_tip'] = 1
+    for o in (body, head):
+        ctx.add(o, 'torsion_arc', 'torsion', annotation=True)
     link = L.tube('eccentricity', [(CORE[0], CORE[1], top + 0.38), (0.05, -0.3, top + 0.13)], 0.035, M['sealant'])
-    for o in list(arc) + [link]:
-        add(o, 'torsion_rig')
-    return {'arc': arc, 'pins': pins, 'link': link}
+    ctx.add(link, 'eccentricity', 'pins', 'torsion', annotation=True)
 
-
-def rebar_rig(M, add):
+def rebar_rig(ctx, M):
     """Cages inside the two cantilever beams (with back span) and the diagonal corner beam."""
     zc = 2 * H - 0.47
-    out = {'bars': [], 'stirrups': [], 'anchors': []}
+    stirrups = []
 
     def cage(a, b, name):
         a, b = Vector(a), Vector(b)
@@ -353,54 +376,51 @@ def rebar_rig(M, add):
             return tuple(a + along * s + side * u + Vector((0, 0, v)))
 
         for u in (-0.12, -0.04, 0.04, 0.12):
-            out['bars'].append(L.tube(f'{name}_top', [at(0, u, 0.19), at(length - 0.12, u, 0.19),
-                                                      at(length - 0.04, u, 0.13), at(length - 0.04, u, -0.02)],
-                                      0.036, M['rebar']))
+            ctx.add(L.tube(f'{name}_top', [at(0, u, 0.19), at(length - 0.12, u, 0.19), at(length - 0.04, u, 0.13),
+                                           at(length - 0.04, u, -0.02)], 0.036, M['rebar']), 'bars', 'rebar')
         for u in (-0.12, 0.0, 0.12):
-            out['bars'].append(L.tube(f'{name}_bottom', [at(0, u, -0.19), at(length - 0.06, u, -0.19)],
-                                      0.032, M['rebar']))
+            ctx.add(L.tube(f'{name}_bottom', [at(0, u, -0.19), at(length - 0.06, u, -0.19)], 0.032, M['rebar']),
+                    'bars', 'rebar')
         n = int(length / 0.26)
         for i in range(n):
             s = 0.1 + (length - 0.25) * i / max(1, n - 1)
             loop = L.rounded_rect(0, 0, 0.33, 0.47, 0.06, lambda u, v: at(s, u, v))
-            out['stirrups'].append((L.tube(f'{name}_stirrup', loop, 0.022, M['stirrup'], closed=True), i / n))
+            stirrups.append((L.tube(f'{name}_stirrup', loop, 0.022, M['stirrup'], closed=True), i / n))
 
     cage((-1.5, YS[0], zc), (4.05, YS[0], zc), 'front')
     cage((XS[2], 1.4, zc), (XS[2], -3.65, zc), 'right')
     cage((-0.6, 0.55, zc), (3.82, -3.42, zc), 'diagonal')
+    for o, u in stirrups:
+        ctx.add(o, f'stirrups.{min(9, int(u * 10))}', 'rebar')
     # bent-up diagonal anchorage bars crossing each support into the back span
     for u in (-0.07, 0.07):
-        out['anchors'].append(L.tube('anchor_front', [(3.7, YS[0] + u, zc + 0.33), (0.9, YS[0] + u, zc + 0.33),
-                                                      (-0.5, YS[0] + u, zc - 0.15), (-1.45, YS[0] + u, zc - 0.15)],
-                                     0.055, M['anchor']))
-        out['anchors'].append(L.tube('anchor_right', [(XS[2] + u, -3.3, zc + 0.33), (XS[2] + u, -1.4, zc + 0.33),
-                                                      (XS[2] + u, -0.2, zc - 0.15), (XS[2] + u, 1.35, zc - 0.15)],
-                                     0.055, M['anchor']))
+        for name, pts in (('anchor_front', [(3.7, YS[0] + u, zc + 0.33), (0.9, YS[0] + u, zc + 0.33),
+                                            (-0.5, YS[0] + u, zc - 0.15), (-1.45, YS[0] + u, zc - 0.15)]),
+                          ('anchor_right', [(XS[2] + u, -3.3, zc + 0.33), (XS[2] + u, -1.4, zc + 0.33),
+                                            (XS[2] + u, -0.2, zc - 0.15), (XS[2] + u, 1.35, zc - 0.15)])):
+            ctx.add(L.tube(name, pts, 0.055, M['anchor']), 'anchors', 'rebar')
     a, b = Vector((-0.6, 0.55, zc)), Vector((3.82, -3.42, zc))
     diagonal = L.box('diagonal_beam', (a + b) / 2, ((b - a).length, 0.42, 0.54), M['conc'])
     diagonal.rotation_euler = (0, 0, math.atan2(b.y - a.y, b.x - a.x))
-    add(diagonal, 'diag_beam', 1)
-    for o in out['bars'] + out['anchors'] + [s for s, _ in out['stirrups']]:
-        add(o, 'rebar_rig', 1)
-    return out
+    ctx.add(diagonal, 'diag_beam')
 
-
-def jacket_rig(M, add, parts):
-    out = []
+def jacket_rig(ctx, M, parts):
     half = CW / 2
-    for column in ((XS[1], YS[0]), (XS[2], YS[1])):
-        x, y = column
-        out.append((add(L.instance('jacket_base', parts['base_plate'], (x, y, 0.004)), 'jacket_rig'), 0.0, None))
+
+    def put(obj, node):
+        ctx.add(obj, node, 'jacket')
+
+    for x, y in ((XS[1], YS[0]), (XS[2], YS[1])):
+        put(L.instance('jacket_base', parts['base_plate'], (x, y, -0.006)), 'jacket_base')
         for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            add_bolt = L.instance('anchor_bolt', parts['hex_bolt'], (x + dx * 0.33, y + dy * 0.33, 0.05))
-            out.append((add(add_bolt, 'jacket_rig'), 0.1, None))
+            put(L.instance('anchor_bolt', parts['hex_bolt'], (x + dx * 0.33, y + dy * 0.33, 0.04)), 'jacket_base')
         for k in range(2):
             z0, h = k * H, H - 0.2 - (0.54 - 0.2 if k else 0.0)
             for i, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
                 origin = (x + dx * (half + 0.022), y + dy * (half + 0.022), z0 + 0.05)
                 angle = L.instance('jacket_angle', parts['l_angle'], origin, rot=(0, 0, i * math.pi / 2),
                                    scale=(1, 1, h - 0.06))
-                out.append((add(angle, 'jacket_rig'), 0.3 + 0.5 * k, (dx * 0.55, dy * 0.55, 0)))
+                put(angle, f'jacket_angle{i}.{k}')
             for n in range(4):
                 z = z0 + 0.22 + n * (h - 0.34) / 3
                 for face in range(4):
@@ -408,373 +428,82 @@ def jacket_rig(M, add, parts):
                     normal = Vector((math.sin(a), -math.cos(a), 0))
                     tangent = Vector((math.cos(a), math.sin(a), 0))
                     centre = Vector((x, y, z)) + normal * (half + 0.036)
-                    strap = L.instance('batten', parts['batten_strap'], centre, rot=(0, 0, a), scale=(0.94, 1, 1))
-                    when = 1.2 + 0.5 * k + n * 0.22
-                    out.append((add(strap, 'jacket_rig'), when, tuple(normal * 0.4)))
+                    put(L.instance('batten', parts['batten_strap'], centre, rot=(0, 0, a), scale=(0.94, 1, 1)),
+                        f'jacket_strap{face}.{k * 4 + n}')
                     for s in (-0.19, 0.19):
                         p = centre + tangent * s + normal * 0.012
                         axis = normal.to_track_quat('Z', 'Y').to_euler()
-                        bolt = L.instance('hex_bolt', parts['hex_bolt'], p, rot=axis)
-                        out.append((add(bolt, 'jacket_rig'), when + 0.6, tuple(normal * 0.3)))
-    return out
+                        put(L.instance('hex_bolt', parts['hex_bolt'], p, rot=axis), f'jacket_bolt{face}.{k * 4 + n}')
 
-
-def brace_rig(M, add, levels, parts):
+def brace_rig(ctx, M, levels, parts):
     """Balancing X-bracing on the left bay of the front street, one X per storey."""
-    out = []
     x0, x1, y = -4.05, -2.34, -4.0
     for k in range(N):
         z0, z1 = k * H + 0.04, (k + 1) * H - 0.16
         g = levels[k]
+
+        def put(obj, kind):
+            ctx.add(obj, f'brace_{kind}.{k}', 'brace', 'braces')
+
         for a, b, off in (((x0, z0), (x1, z1), 0.0), ((x1, z0), (x0, z1), -0.11)):
-            bar = L.cylinder(f'brace_{k}', (a[0], y + off, a[1]), (b[0], y + off, b[1]), 0.075, M['brace'], g, sides=8)
-            out.append((add(bar, 'brace_rig', k), 0.3 + k * 0.45))
+            put(L.cylinder(f'brace_{k}', (a[0], y + off, a[1]), (b[0], y + off, b[1]), 0.075, M['brace'], g, sides=8),
+                'bar')
         for x, sx in ((x0, 1), (x1, -1)):
             for z, sz in ((z0, 1), (z1, -1)):
-                plate = L.instance('gusset', parts['gusset'], (x - sx * 0.04, y + 0.09, z), g,
-                                   scale=(sx * 0.72, 1, sz * 0.72))
-                out.append((add(plate, 'brace_rig', k), 0.2 + k * 0.45))
-                bolt = L.instance('brace_bolt', parts['hex_bolt'], (x + sx * 0.05, y - 0.19, z + sz * 0.08), g,
-                                  rot=(math.pi / 2, 0, 0))
-                out.append((add(bolt, 'brace_rig', k), 0.4 + k * 0.45))
+                put(L.instance('gusset', parts['gusset'], (x - sx * 0.04, y + 0.09, z), g,
+                               scale=(sx * 0.72, 1, sz * 0.72)), 'gusset')
+                put(L.instance('brace_bolt', parts['hex_bolt'], (x + sx * 0.05, y - 0.19, z + sz * 0.08), g,
+                               rot=(math.pi / 2, 0, 0)), 'bolt')
         for x in (x0, x1):
-            post = L.box('brace_post', (x, y + 0.04, (z0 + z1) / 2), (0.13, 0.13, H - 0.04), M['brace'], g)
-            out.append((add(post, 'brace_rig', k), 0.1 + k * 0.45))
-    return out
+            put(L.box('brace_post', (x, y + 0.04, (z0 + z1) / 2), (0.13, 0.13, H - 0.04), M['brace'], g), 'post')
 
-
-def macro_rig(M, add, parts):
+def macro_rig(ctx, M, parts):
     """Vertical A/B: rigid head (cracks under slab creep) above a sliding deflection head."""
     X = MACRO_X
-    result = {'slabs': [], 'glass_fx': [], 'cracks': [], 'sliding': [], 'arrows': []}
 
-    def put(obj, group=None):
-        add(obj, 'macro_rig')
-        if group:
-            result[group].append(obj)
+    def put(obj, *nodes, **flags):
+        ctx.add(obj, *nodes, 'macro', **flags)
         return obj
 
-    plinth = L.box('macro_plinth', (X, 0, 0.07), (3.5, 1.2, 0.14), M['plinth'], bevel=0.02)
-    put(plinth)
+    put(L.box('macro_plinth', (X, 0, 0.07), (3.5, 1.2, 0.14), M['plinth'], bevel=0.02))
     for unit, base in (('slide', 0.14), ('rigid', 2.62)):
         slab_z = base + 1.92                       # underside of the concrete slab
-        moving = L.empty(f'{unit}_slab_group', (X, 0, 0))
-        result['slabs'].append(moving)
+        moving = ctx.add(L.empty(f'{unit}_slab_group', (X, 0, 0)), 'creep')
 
-        def mbox(name, at, size, mat, parent=moving, bevel=0.012):
-            return put(L.box(name, at, size, M[mat], parent, bevel=bevel))
+        def mbox(name, at, size, mat, parent=None, bevel=0.012, nodes=()):
+            return put(L.box(name, at, size, M[mat], parent, bevel=bevel), *nodes)
 
-        mbox(f'{unit}_slab', (X, 0.08, slab_z + 0.2), (3.25, 0.85, 0.4), 'slab')
-        fixed = None
-        mbox(f'{unit}_sill', (X, 0, base + 0.06), (2.5, 0.26, 0.12), 'frame', fixed)
+        mbox(f'{unit}_slab', (X, 0.08, slab_z + 0.2), (3.25, 0.85, 0.4), 'slab', moving)
+        mbox(f'{unit}_sill', (X, 0, base + 0.06), (2.5, 0.26, 0.12), 'frame')
         for s in (-1, 1):
             top = slab_z - (0.42 if unit == 'slide' else 0.18)
-            mbox(f'{unit}_jamb', (X + s * 1.2, 0, (base + top) / 2), (0.11, 0.2, top - base), 'frame', fixed)
+            mbox(f'{unit}_jamb', (X + s * 1.2, 0, (base + top) / 2), (0.11, 0.2, top - base), 'frame')
+        pane_top = slab_z - 0.25
         if unit == 'rigid':
-            bracket = L.instance('rigid_bracket', parts['head_bracket'], (X, -0.13, slab_z - 0.12), moving)
-            put(bracket)
-            mbox('rigid_head', (X, 0.0, slab_z - 0.13), (2.5, 0.22, 0.26), 'frame')
+            put(L.instance('rigid_bracket', parts['head_bracket'], (X, -0.13, slab_z - 0.12), moving))
+            mbox('rigid_head', (X, 0.0, slab_z - 0.13), (2.5, 0.22, 0.26), 'frame', moving, nodes=('rigid_head',))
             for dx in (-0.9, -0.3, 0.3, 0.9):
                 put(L.instance('rigid_bolt', parts['hex_bolt'], (X + dx, -0.15, slab_z - 0.1), moving,
                                rot=(math.pi / 2, 0, 0)))
-            pane_top = slab_z - 0.25
         else:
             put(L.instance('slip_track', parts['slip_track'], (X, 0, slab_z), moving))
             for dx in (-0.95, 0.0, 0.95):
                 put(L.instance('slide_bolt', parts['hex_bolt'], (X + dx, -0.132, slab_z - 0.07), moving,
                                rot=(math.pi / 2, 0, 0)))
-            pane_top = slab_z - 0.25
-            strip = mbox('slide_strip', (X, 0, pane_top + 0.045), (2.28, 0.17, 0.085), 'gasket', fixed, 0.004)
-            result['sliding'].append(strip)
-            mbox('slide_cap', (X, 0, pane_top - 0.03), (2.28, 0.07, 0.06), 'frame', fixed, 0.004)
-        pane_bottom = base + 0.12
-        pane = mbox(f'{unit}_pane', (X, 0, (pane_top + pane_bottom) / 2), (2.3, 0.035, pane_top - pane_bottom),
-                    'clear_glass', fixed, 0)
-        result['glass_fx'].append(pane)
+            mbox('slide_strip', (X, 0, pane_top + 0.045), (2.28, 0.17, 0.085), 'gasket', bevel=0.004,
+                 nodes=('slip',))
+            mbox('slide_cap', (X, 0, pane_top - 0.02), (2.28, 0.07, 0.06), 'frame', bevel=0.004)
+        pane_bottom = base + 0.11
+        mbox(f'{unit}_pane', (X, 0, (pane_top + pane_bottom) / 2), (2.3, 0.035, pane_top - pane_bottom),
+             'clear_glass', bevel=0)
         if unit == 'rigid':
             for c in L.cracks('fracture', (-0.1, pane_top - 0.1), lambda u, v: (X + u, -0.035, v), M['crack'],
                               bounds=(-1.12, 1.12, pane_bottom + 0.04, pane_top - 0.03), reach=1.35):
-                put(c, 'cracks')
+                put(c, f"crack_{c.name.split('.')[0].rsplit('_', 1)[1]}")
         ax = X + 1.5
-        for part in L.arrow(f'{unit}_creep', [(ax, -0.2, slab_z - 0.02), (ax, -0.2, slab_z - 0.62)], 0.045, M['red']):
-            put(part, 'arrows')
-    return result
-
-
-# ------------------------------------------------------------------ visibility per beat
-HIDDEN, SOLID = None, 0.0
-
-
-def state(beat, tag, storey):
-    """Return ghost amount (0 solid .. 1 x-ray) or None when hidden."""
-    macro = tag == 'macro_rig'
-    if beat == 'macro':
-        return SOLID if macro else HIDDEN
-    if macro:
-        return HIDDEN
-    if tag == 'diag_beam':
-        return 0.84 if beat == 'rebar' else HIDDEN
-    if tag.endswith('_rig'):
-        owner = {'load_rig': ('load',), 'torsion_rig': ('torsion',), 'rebar_rig': ('rebar',),
-                 'jacket_rig': ('jacket', 'brace', 'final'), 'brace_rig': ('brace', 'final')}[tag]
-        return SOLID if beat in owner else HIDDEN
-    if tag == 'base':
-        return SOLID
-    if tag == 'corner_col':
-        return SOLID if beat == 'intro' else HIDDEN
-    building_skin = tag in ('facade', 'corner_glass', 'interior', 'roof')
-    if beat in ('intro', 'torsion', 'final'):
-        return SOLID
-    if beat == 'cantilever':
-        if building_skin:
-            return HIDDEN
-        return {'corner_beam': SOLID, 'slab': 0.9, 'corner_slab': 0.9, 'beam': 0.75}.get(tag, 0.6)
-    if beat == 'load':
-        if storey >= 2 or building_skin:
-            return HIDDEN
-        return SOLID
-    if beat in ('rebar', 'jacket'):
-        local = {'corner_beam': 0.83 if beat == 'rebar' else 0.0, 'edge_col': 0.55 if beat == 'rebar' else 0.0,
-                 'inner_col': 0.7 if beat == 'rebar' else 0.25, 'corner_slab': HIDDEN if beat == 'rebar' else 0.72}
-        if storey >= 2 or (beat == 'rebar' and storey != 1 and tag != 'edge_col' and tag != 'inner_col'):
-            return HIDDEN
-        return local.get(tag, HIDDEN)
-    if tag == 'inner_col':
-        tag = 'col'
-    if tag == 'corner_slab':
-        tag = 'slab'
-    # brace: cut the skin around the two strengthened columns, x-ray the upper floors
-    if storey < 2:
-        if building_skin:
-            return HIDDEN
-        return 0.6 if tag == 'slab' else SOLID
-    if beat == 'brace':
-        return 0.35 if building_skin else SOLID
-    return 0.9
-
-
-def visibility(reg):
-    for obj, tag, storey in reg:
-        previous = 'unset'
-        for name, t0, _ in BEATS:
-            ghost = state(name, tag, storey)
-            if ghost != previous:
-                L.show(obj, t0, ghost is not None)
-            L.hold(obj, 'ghost', t0, T[name][1], ghost or 0.0)
-            previous = ghost
-
-
-def tagged(reg, tag):
-    return [o for o, t, _ in reg if t == tag]
-
-
-# ------------------------------------------------------------------ animation
-def animate_corner(reg):
-    """Beat 1: unmistakable blink, then the column stack is extracted; panoramic glass arrives."""
-    cols = sorted(tagged(reg, 'corner_col'), key=lambda o: o.location.z)
-    for o in cols:
-        z = o.location.z
-        t = 0.0
-        while t < 3.0:                             # 2 Hz blink
-            L.prop(o, 'blink', t, 1.0)
-            L.prop(o, 'blink', t + 0.25, 0.08)
-            t += 0.5
-        L.prop(o, 'blink', 3.1, 1.0)
-        level = int(z // H)
-        start = 3.1 + level * 0.2
-        out = (CORNER[0] + 1.0, CORNER[1] - 1.0, z)
-        L.key(o, 'location', start, (CORNER[0], CORNER[1], z))
-        L.key(o, 'scale', start, (1, 1, 1))
-        L.key(o, 'location', start + 0.8, out)
-        L.key(o, 'scale', start + 0.8, (0.85, 0.85, 0.92))
-        L.key(o, 'scale', start + 1.3, (0.01, 0.01, 0.01))
-        L.prop(o, 'ghost', start + 0.6, 0.0)
-        L.prop(o, 'ghost', start + 1.3, 1.0)
-        L.show(o, start + 1.32, False)
-    for o in tagged(reg, 'corner_glass'):
-        L.show(o, 0.0, False)
-        L.show(o, 5.4, True)
-        L.prop(o, 'ghost', 5.4, 1.0)
-        L.prop(o, 'ghost', 6.8, 0.0)
-    # "it can twist the whole frame and shatter the glazing": red pulse on the new corner
-    for o in tagged(reg, 'corner_glass'):
-        if o.name.startswith('pano_') and not o.name.startswith(('pano_f', 'pano_r')):
-            for i in range(8):
-                L.prop(o, 'blink', 7.6 + i * 0.55, 1.0 if i % 2 == 0 else 0.0)
-            L.prop(o, 'blink', 12.3, 0.0)
-
-
-def animate_sag(plates):
-    """Exaggerated corner creep/deflection, one value per beat."""
-    keys = [(0, 0), (4.0, 0), (6.5, 0.05), (12.3 - 0.05, 0.05), (12.3, 0.15), (16.2, 0.15),
-            (16.3, 0.0), (19.4, 0.05), (23.0, 1.0), (28.0 - 0.05, 1.0), (28.0, 0.15), (45.2, 0.15),
-            (45.3, 0.0), (56.9, 0.0), (84.6, 0.0)]
-    for plate in plates:
-        block = plate.data.shape_keys.key_blocks['sag']
-        for t, v in keys:
-            block.value = v
-            block.keyframe_insert('value', frame=L.frame(t))
-
-
-def pulse(objs, t0, t1, period=0.9, low=0.05, high=0.6):
-    for o in objs:
-        L.prop(o, 'blink', t0 - 1 / L.FPS, 0.0)
-        t, i = t0, 0
-        while t < t1 - 0.05:
-            L.prop(o, 'blink', t, high if i % 2 else low)
-            t += period / 2
-            i += 1
-        L.prop(o, 'blink', t1 - 1 / L.FPS, low)
-        L.prop(o, 'blink', t1, 0.0)
-
-
-def animate_cantilever(reg):
-    beams = [o for o, t, s in reg if t == 'corner_beam']
-    pulse(beams, *T['cantilever'], period=1.0, low=0.7, high=1.0)
-
-
-def animate_load(load, reg):
-    t0, t1 = T['load']
-    for i, o in enumerate(load['flows']):
-        late = o.name.startswith('flow_down')
-        start = t0 + (8.6 if late else 6.2)        # "this corner load suddenly goes to the two columns"
-        if o.name.startswith('flow_slab'):
-            L.show(o, t0, False)
-            L.show(o, start, True)
-            L.key(o, 'scale', start, (0.02, 1, 1))
-            L.key(o, 'scale', start + 1.2, (1, 1, 1))
-        elif o.type == 'CURVE':
-            L.grow(o, start, start + 1.4)
-            L.show(o, t0, False)
-            L.show(o, start, True)
-        else:
-            L.show(o, t0, False)
-            L.show(o, start + 1.35, True)
-    for o in load['sag']:
-        L.show(o, t0, False)
-        L.show(o, t0 + 3.2 if o.type == 'CURVE' else t0 + 4.4, True)
-        if o.type == 'CURVE':
-            L.grow(o, t0 + 3.2, t0 + 4.4)
-    for o in load['rings']:                        # "severe torsion in the edge beams"
-        L.show(o, t0, False)
-        L.show(o, t0 + 5.7 if o.type == 'CURVE' else t0 + 6.9, True)
-        if o.type == 'CURVE':
-            L.grow(o, t0 + 5.7, t0 + 6.9)
-    pulse([o for o, tag, s in reg if tag == 'edge_col' and s < 2], t0 + 8.8, t1, 0.8, 0.02, 0.45)
-
-
-def animate_torsion(levels, rig, reg):
-    """Elastic twist about the stiff core: amplitude grows with height and with the quake."""
-    t0, t1 = T['torsion']
-    for k, g in enumerate(levels):
-        r = (k + 1) / N
-        L.key(g, 'rotation_euler', 0.0, (0, 0, 0))
-        L.key(g, 'rotation_euler', t0 - 1 / L.FPS, (0, 0, 0))
-        t = t0
-        while t < t1:
-            amp = math.radians(5.2) * r * L.smooth(t0 + 0.2, t0 + 2.0, t)
-            bias = math.radians(3.0) * r * L.smooth(t0 + 8.4, t0 + 11.0, t)
-            L.key(g, 'rotation_euler', t, (0, 0, bias + amp * math.sin((t - t0) * 4.6)))
-            t += 2 / L.FPS
-        L.key(g, 'rotation_euler', t1, (0, 0, 0))
-    for o in rig['arc']:
-        start = t0 + 8.5
-        L.show(o, t0, False)
-        L.show(o, start + 1.6 if o.name.endswith('_head') else start, True)
-        if not o.name.endswith('_head'):
-            L.grow_faces(o, start, start + 1.7)
-    for o in rig['pins'] + [rig['link']]:          # "stiffness centre drifts from mass centre"
-        L.show(o, t0, False)
-        L.show(o, t0 + 3.0, True)
-    corner = [o for o, tag, s in reg if tag == 'corner_beam'] + \
-             [o for o, tag, s in reg if tag == 'corner_glass' and o.name.startswith(('pano_sill', 'pano_joint'))]
-    pulse(corner, t0 + 12.0, t1, 0.7, 0.05, 0.8)
-
-
-def animate_rebar(cage):
-    t0, _ = T['rebar']
-    for o in cage['bars']:
-        L.grow(o, t0 + 0.3, t0 + 2.8)
-    for o, u in cage['stirrups']:
-        L.show(o, t0, False)
-        L.show(o, t0 + 2.2 + 2.2 * u, True)
-    for o in cage['anchors']:
-        start = t0 + 5.6
-        L.show(o, t0, False)
-        L.show(o, start, True)
-        L.grow(o, start, start + 1.8)
-    pulse(cage['anchors'], t0 + 7.4, T['rebar'][1], 1.0, 0.0, 0.0)
-
-
-def animate_jackets(items, reg):
-    t0, t1 = T['jacket']
-    for obj, delay, offset in items:
-        start = t0 + 0.2 + delay
-        L.show(obj, t0, False)
-        L.show(obj, start, True)
-        if offset:
-            end = Vector(obj.location)
-            L.key(obj, 'location', start, end + Vector(offset))
-            L.key(obj, 'location', start + 0.7, end)
-        for later in ('brace', 'final'):
-            L.show(obj, T[later][0], True)
-        L.show(obj, T['macro'][0], False)
-    # "control tension in the back column"
-    back = [o for o, tag, s in reg if tag == 'inner_col' and s < 2]
-    pulse(back, t0 + 0.2, t0 + 2.4, 0.6, 0.02, 0.5)
-
-
-def animate_braces(items, reg):
-    t0, t1 = T['brace']
-    for obj, delay in items:
-        L.show(obj, t0, False)
-        L.show(obj, t0 + delay, True)
-        L.show(obj, T['macro'][0], False)
-        L.show(obj, T['final'][0], True)
-    pulse([o for o, tag, s in reg if tag == 'core'], t0 + 1.0, t1, 0.9, 0.0, 0.18)
-
-
-def animate_macro(rig):
-    """Creep 69.6-75.7 s, glass fails at 79.3 s ("the glass shatters"), slip joint explained from 81.3 s."""
-    for slab in rig['slabs']:
-        x = slab.location.x
-        for t, drop in ((66.6, 0.0), (69.8, 0.0), (75.7, -0.07), (79.0, -0.11), (84.6, -0.11)):
-            L.key(slab, 'location', t, (x, 0, drop))
-    for o in rig['cracks']:
-        L.show(o, T['macro'][0], False)
-        start = 78.6 if o.name.startswith('fracture_ray') else 79.0 if o.name.startswith('fracture_web') else 79.3
-        L.show(o, start, True)
-        L.grow(o, start, start + 0.7)
-        L.show(o, T['final'][0], False)
-    for o in rig['arrows']:
-        L.show(o, T['macro'][0], False)
-        L.show(o, 70.0, True)
-        L.show(o, T['final'][0], False)
-    pulse(rig['sliding'], 81.3, T['macro'][1], 0.8, 0.0, 0.5)
-
-
-# ------------------------------------------------------------------ cameras
-def cameras():
-    cam = L.camera()
-    c = L.corners
-    whole = c((-5.15, -4.75, -0.45), (5.15, 4.75, 0.0)) + c((-HX - 0.3, -HY - 0.6, N * H + 0.95),
-                                                           (HX + 0.3, HY, N * H + 0.95)) + \
-        c((-3.05, 0.0, N * H + 1.55), (0.1, 2.7, N * H + 1.55))
-    low = c((-5.15, -4.75, -0.45), (5.15, 4.75, 0.0)) + c((-HX, -HY - 0.3, 2 * H + 0.9), (HX + 0.9, HY, 2 * H + 0.9))
-    L.shot(cam, whole, *T['intro'], az=(47, 36), el=(20, 17), push=1.06)
-    L.shot(cam, whole, *T['cantilever'], az=(36, 41), el=(26, 28))
-    L.shot(cam, low, *T['load'], az=(38, 46), el=(36, 33), push=1.03)
-    L.shot(cam, whole + [(CORE[0], CORE[1], N * H + 3.3), (0.05, -0.3, N * H + 3.1), (CORE[0], -3.2, N * H + 1.85),
-                         (2.9, CORE[1], N * H + 1.85), (1.4, -1.8, N * H + 1.85)],
-           *T['torsion'], az=(27, 36), el=(26, 30))
-    # close on the corner: both cantilevers, the diagonal and the start of their back spans
-    rebar_box = c((-1.6, -3.75, 2 * H - 0.8), (4.15, -3.25, 2 * H - 0.2)) + \
-        c((3.65, -3.75, 2 * H - 0.8), (4.15, 1.5, 2 * H - 0.2)) + c((-0.3, -0.3, H), (0.3, 0.3, 2 * H - 0.2))
-    L.shot(cam, rebar_box, *T['rebar'], az=(40, 48), el=(46, 42), push=1.12)
-    two = c((-0.45, -4.0, -0.1), (0.45, -3.1, 2 * H)) + c((3.5, -0.45, -0.1), (4.4, 0.45, 2 * H)) + \
-        c((-0.3, -0.3, 0), (0.3, 0.3, 2 * H)) + c((3.9, -3.9, 2 * H - 0.8), (4.25, -3.65, 2 * H))
-    L.shot(cam, two, *T['jacket'], az=(38, 46), el=(19, 17), push=1.07)
-    L.shot(cam, whole + c((-4.2, -4.2, 0), (-2.1, -4.0, N * H)), *T['brace'], az=(24, 34), el=(16, 18))
-    macro = c((MACRO_X - 1.72, -0.3, 0.0), (MACRO_X + 1.72, 0.45, 2.62 + 2.32))
-    L.shot(cam, macro, *T['macro'], az=(16, 10), el=(15, 15))
-    L.shot(cam, whole, *T['final'], az=(22, 50), el=(18, 21))
+        stem, tip = L.arrow(f'{unit}_creep', [(ax, -0.2, slab_z - 0.02), (ax, -0.2, slab_z - 0.62)], 0.045,
+                            M['red'], moving)
+        tip['ve_tip'] = 1
+        arrow = 'creep_arrow.hi' if unit == 'rigid' else 'creep_arrow.lo'
+        put(stem, arrow, annotation=True)
+        put(tip, arrow, annotation=True)

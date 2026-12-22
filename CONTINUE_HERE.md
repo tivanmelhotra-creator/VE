@@ -1,3 +1,5 @@
+> **3D explainers: see [/AGENTS.md](/AGENTS.md)**
+
 # CONTINUE_HERE — v34 toonface field fixes (branch feat/v33-toonface-engine → PR to main)
 - spring-free tracking: zero-phase One-Euro in facetrack.py (0-frame lag)
 - decalrig: whole-shape part split (no cut brows/eyes), eye-brow group affine, max_aniso, binary far-side visibility
@@ -22,11 +24,11 @@
 
 ## Restore in 1 command (replaces the old 3-step / 9-minute restore)
 ```bash
-cd /home/user/webapp/sdk && python3 -m mograph.pro doctor --fix   # deps, binaries, fonts, media copy, tracking cache
+cd sdk && python3 -m mograph.pro doctor --fix   # deps, binaries, fonts, media copy, tracking cache
                                                                  # from work/input/raw.mp4.v14pack (seconds), v22 models
                                                                  # → ~/.cache/mograph_models (outside git), 81 tests
 ```
-Then read `/home/user/webapp/AGENT_INDEX.md` (request → file → key).
+Then read `AGENT_INDEX.md` (request → file → key).
 
 ## v22.1 — field-report fixes (see sdk/V22_GUIDE.md "v22.1")
 - Haar fallback anatomy from the matte silhouette · anchor-aware guard (chest titles no longer jump over the head) ·
@@ -93,11 +95,11 @@ Then read `/home/user/webapp/AGENT_INDEX.md` (request → file → key).
 
 ## Restore in 3 commands
 ```bash
-bash /home/user/webapp/sdk/tools/setup_env.sh                       # pip deps + libegl + MODNet model
-mkdir -p /home/user/webapp/projects/maghale/media && cp /home/user/webapp/work/input/raw.mp4 /home/user/webapp/projects/maghale/media/raw.mp4
-cd /home/user/webapp/sdk && nohup python3 -u -m mograph.v14.track ../projects/maghale/media/raw.mp4 > /tmp/prep.log 2>&1 &   # ~9 min, cache
+bash sdk/tools/setup_env.sh                       # pip deps + libegl + MODNet model
+mkdir -p projects/maghale/media && cp work/input/raw.mp4 projects/maghale/media/raw.mp4
+cd sdk && nohup python3 -u -m mograph.v14.track ../projects/maghale/media/raw.mp4 > /tmp/prep.log 2>&1 &   # ~9 min, cache
 ```
-Then: `cd /home/user/webapp/projects/maghale && PYTHONPATH=/home/user/webapp/sdk python3 -m mograph.v14 frame edit_v14.json --t 1 3.6 8 12 15`
+Then: `cd projects/maghale && PYTHONPATH=sdk python3 -m mograph.v14 frame edit_v14.json --t 1 3.6 8 12 15`
 
 ## Layout
 - `sdk/` = mograph SDK (v13.9 + user font pack: 139 fonts, incl. YekanBakh, Morabba, Pelak, Doran, Abar, Pinar, Gohar…)

@@ -1,0 +1,159 @@
+"""Compiled film -> bpy scene: the world module builds geometry, then the baked camera and cue channels
+are written as plain LINEAR keyframes (no handlers), so the saved .blend stays editable.
+
+world.module contract:  build_world(ctx) creates geometry and registers it with ctx.add(obj, *nodes)."""
+import importlib.util
+from pathlib import Path
+
+import bpy
+
+from ..film import compiler, cues
+from . import blocks_bpy, compat
+from . import lib as L
+
+class Context:
+    def __init__(self, project):
+        self.project = Path(project)
+        self.parts_dir = self.project / 'assets' / 'parts'
+        self.L = L
+        self.entries = {}                                   # object name -> (object, [nodes])
+
+    def add(self, obj, *nodes, annotation=False, column=False):
+        entry = self.entries.setdefault(obj.name, (obj, []))
+        entry[1].extend(n for n in nodes if n not in entry[1])
+        if annotation:
+            obj['ve_note'] = 1
+        if column:
+            obj['ve_column'] = 1
+            obj['ve_rest'] = tuple(obj.location)
+        return obj
+
+def load_module(path):
+    spec = importlib.util.spec_from_file_location('ve_world', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def _linear(owner, constant=False):
+    for curve in compat.fcurves(owner):
+        for point in curve.keyframe_points:
+            point.interpolation = 'CONSTANT' if constant else 'LINEAR'
+
+def _keys(obj, path, keys, value=lambda v: v, index=-1):
+    """keys: sparse [[frame0, v]] from cues.sparse."""
+    for f, v in keys:
+        setattr(obj, path, value(v))
+        obj.keyframe_insert(path, frame=f + 1, index=index)
+
+def apply_channels(ctx, channels, total):
+    cache = {}
+    for obj, nodes in ctx.entries.values():
+        key = tuple(nodes)
+        if key not in cache:
+            tracks = cues.merged(channels, nodes, total)
+            visible = tracks.get('visible', [1] * total)
+            grow, scale = tracks.get('grow'), tracks.get('scale')
+            if grow or scale or 'visible' in tracks:
+                visible = [int(visible[f] and (not grow or grow[f] > 0.001) and (not scale or scale[f] > 0.02))
+                           for f in range(total)]
+                tracks['visible'] = visible
+            cache[key] = {name: cues.sparse(data) for name, data in tracks.items()}
+        tracks = cache[key]
+        if 'visible' in tracks:
+            for path in ('hide_render', 'hide_viewport'):
+                _keys(obj, path, tracks['visible'], lambda v: not v)
+        for name in ('ghost', 'blink'):
+            if name in tracks:
+                for f, v in tracks[name]:
+                    obj[name] = float(v)
+                    obj.keyframe_insert(f'["{name}"]', frame=f + 1)
+        base_loc, base_rot, base_scale = obj.location.copy(), obj.rotation_euler.copy(), obj.scale.copy()
+        if 'loc' in tracks:
+            _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
+        if 'rot_z' in tracks:
+            _keys(obj, 'rotation_euler', tracks['rot_z'], lambda v: (base_rot.x, base_rot.y, base_rot.z + v))
+        grow = tracks.get('grow')
+        if grow and obj.get('ve_grow_x'):                   # flat arrows stretch along their own X
+            _keys(obj, 'scale', grow, lambda v: (base_scale.x * max(0.02, v), base_scale.y, base_scale.z))
+        elif grow and obj.type == 'CURVE':
+            _keys(obj.data, 'bevel_factor_end', grow)
+            _linear(obj.data)
+        elif grow and not obj.get('ve_tip'):
+            start = next((f for f, v in grow if v > 0), 0)
+            full = next((f for f, v in grow if v >= 1 and f >= start), total - 1)
+            if full > start:
+                mod = obj.modifiers.new('grow', 'BUILD')
+                mod.frame_start, mod.frame_duration = start + 1, full - start
+                mod.use_random_order = False
+        if 'scale' in tracks:
+            _keys(obj, 'scale', tracks['scale'], lambda v: [a * v for a in base_scale])
+        if grow and obj.get('ve_tip'):
+            if obj.get('ve_tip_delta') and 'loc' not in tracks:  # ride glued to the leading end of the growing stem
+                dx, dy, dz = obj['ve_tip_delta']
+                _keys(obj, 'location', grow, lambda v: (base_loc.x + (v - 1.0) * dx,
+                                                        base_loc.y + (v - 1.0) * dy,
+                                                        base_loc.z + (v - 1.0) * dz))
+            else:                                                # fallback: appear when the stem arrives
+                first = next((f for f, v in grow if v >= 1), total - 1)
+                shown = cues.dense(tracks['visible'], total)
+                shown = [int(v and f >= first) for f, v in enumerate(shown)]
+                for path in ('hide_render', 'hide_viewport'):
+                    _keys(obj, path, cues.sparse(shown), lambda v: not v)
+        if 'sag' in tracks and obj.type == 'MESH' and obj.data.shape_keys:
+            block = obj.data.shape_keys.key_blocks['sag']
+            for f, v in tracks['sag']:
+                block.value = v
+                block.keyframe_insert('value', frame=f + 1)
+            _linear(obj.data.shape_keys)
+        _linear(obj)
+
+def bake_camera(data):
+    render = data['render']
+    camera = L.camera()
+    camera.data.shift_y = render['shift_y']
+    camera.rotation_mode = 'QUATERNION'
+    for f, row in enumerate(render['camera']):
+        camera.location = row[0:3]
+        camera.rotation_quaternion = row[3:7]
+        camera.data.lens, camera.data.clip_start, camera.data.clip_end = row[7:10]
+        camera.keyframe_insert('location', frame=f + 1)
+        camera.keyframe_insert('rotation_quaternion', frame=f + 1)
+        for path in ('lens', 'clip_start', 'clip_end'):
+            camera.data.keyframe_insert(path, frame=f + 1)
+    _linear(camera)
+    _linear(camera.data)
+
+def bake_cyc(data):
+    centre = bpy.data.objects['cyc_centre']
+    for shot in data['render']['shots']:
+        radius = max(shot['radius'], 1.0)
+        centre.location = (shot['centre'][0], shot['centre'][1], 0.0)
+        centre.scale = (radius, radius, radius)
+        centre.keyframe_insert('location', frame=shot['f0'] + 1)
+        centre.keyframe_insert('scale', frame=shot['f0'] + 1)
+    _linear(centre, constant=True)
+
+def build(project, data=None):
+    """Returns (scene, context, compiled data)."""
+    project = Path(project)
+    data = data or compiler.load(project)
+    render = data['render']
+    scene = L.reset()
+    scene.render.fps = L.FPS = render['fps']
+    scene.frame_start, scene.frame_end = 1, render['frames']
+    L.studio()
+    ctx = Context(project)
+    if render.get('blocks'):
+        blocks_bpy.build_blocks(ctx, render['blocks'])
+    mod_path = project / render['module']
+    if mod_path.is_file():
+        load_module(mod_path).build_world(ctx)
+    bpy.context.view_layer.update()
+    for obj, _ in ctx.entries.values():
+        obj['tex_off'] = tuple(obj.matrix_world.translation)
+    apply_channels(ctx, {node: {ch: cues.dense(k, render['frames']) for ch, k in tracks.items()}
+                         for node, tracks in render['channels'].items()}, render['frames'])
+    bake_camera(data)
+    bake_cyc(data)
+    scene.frame_set(1)
+    return scene, ctx, data

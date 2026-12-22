@@ -1,4 +1,4 @@
-"""bpy helpers shared by headless VE scenes (Blender 4.2 - 4.5 LTS).
+"""bpy helpers shared by headless VE scenes (Blender 3.4 - 5.x, see compat.py).
 
 Everything animated is stored as real keyframes (no Python handlers), so the saved
 .blend stays fully editable.  Two object properties drive every PBR material:
@@ -6,17 +6,19 @@ Everything animated is stored as real keyframes (no Python handlers), so the sav
   blink  0..1  red semantic emission
 """
 import math
-import os
 import random
 
 import bpy
 from mathutils import Vector
 
+from . import compat
+
 FPS = 24
 
 
 def frame(t):
-    return int(round(t * FPS)) + 1
+    """Blender frame of time t: floor(t * fps + 0.5) + 1, the same rule as mograph.film.timing."""
+    return int(math.floor(t * FPS + 0.5 + 1e-9)) + 1
 
 
 def reset():
@@ -47,8 +49,8 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
     mat.roughness, mat.metallic = rough, metal
-    mat.use_nodes = True
-    nt = mat.node_tree
+    mat['ve_alpha'] = float(alpha)                 # marks a ghostable material for split_materials()
+    nt = compat.node_tree(mat)
     nodes, link = nt.nodes, nt.links.new
     bsdf = nodes['Principled BSDF']
     out = nodes['Material Output']
@@ -56,11 +58,15 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     bsdf.inputs['Roughness'].default_value = rough
     bsdf.inputs['Metallic'].default_value = metal
     if noise or grain:
-        coord = nodes.new('ShaderNodeNewGeometry')
+        # object space + rest position (tex_off): the grain stays on the part when it moves
+        coord = nodes.new('ShaderNodeTexCoord')
+        rest = nodes.new('ShaderNodeVectorMath')
+        link(coord.outputs['Object'], rest.inputs[0])
+        link(_attr(nodes, 'tex_off').outputs['Vector'], rest.inputs[1])
         scale = nodes.new('ShaderNodeVectorMath')
         scale.operation = 'MULTIPLY'
         scale.inputs[1].default_value = grain or (1, 1, 1)
-        link(coord.outputs['Position'], scale.inputs[0])
+        link(rest.outputs[0], scale.inputs[0])
         tex = nodes.new('ShaderNodeTexNoise')
         tex.inputs['Scale'].default_value = noise_scale
         tex.inputs['Detail'].default_value = 6
@@ -93,7 +99,7 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     tint.inputs[7].default_value = srgb(glow)
     link(blink.outputs['Fac'], tint.inputs[0])
     link(tint.outputs[2], base)
-    bsdf.inputs['Emission Color'].default_value = srgb(glow if emit == 0 else color)
+    compat.emission_color(bsdf).default_value = srgb(glow if emit == 0 else color)
     strength = nodes.new('ShaderNodeMath')
     strength.operation = 'MULTIPLY_ADD'
     strength.inputs[1].default_value = 0.55
@@ -161,7 +167,7 @@ def box(name, at, size, mat, parent=None, bevel=0.012):
 
 
 def sag_box(name, at, size, mat, field, parent=None, cuts=14):
-    """Subdivided slab/beam with a 'sag' shape key; field(x, y) -> vertical drop in world units."""
+    """Subdivided box with a 'sag' shape key; field(x, y, z) -> vertical drop in world units."""
     import bmesh
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1)
@@ -177,7 +183,7 @@ def sag_box(name, at, size, mat, field, parent=None, cuts=14):
     obj.shape_key_add(name='Basis')
     key = obj.shape_key_add(name='sag')
     for point in key.data:
-        point.co.z -= field(at[0] + point.co.x, at[1] + point.co.y)
+        point.co.z -= field(at[0] + point.co.x, at[1] + point.co.y, at[2] + point.co.z)
     return obj
 
 
@@ -227,6 +233,10 @@ def arrow(name, points, radius, mat, parent=None, head=3.6):
     stem = tube(name, [tuple(p) for p in body], radius, mat, parent)
     tip = cylinder(name + '_head', pts[-1] - direction * head_len, pts[-1], radius * head, mat,
                    parent, radius_end=0.001)
+    tip['ve_tip'] = 1
+    if len(body) == 2:
+        delta = body[-1] - body[0]
+        tip['ve_tip_delta'] = (float(delta.x), float(delta.y), float(delta.z))
     return stem, tip
 
 
@@ -349,130 +359,65 @@ def flat_arrow(name, start, end, width, thick, mat, parent=None):
     return link_object(obj, parent)
 
 
-def grow_faces(obj, t0, t1):
-    mod = obj.modifiers.new('grow', 'BUILD')
-    mod.frame_start = frame(t0)
-    mod.frame_duration = max(1, frame(t1) - frame(t0))
-    mod.use_random_order = False
-
-
-# ------------------------------------------------------------------ animation
-def key(obj, path, t, value=None, index=-1):
-    if value is not None:
-        if path.startswith('["'):
-            obj[path[2:-2]] = float(value)
-        else:
-            setattr(obj, path, value)
-    obj.keyframe_insert(path, frame=frame(t), index=index)
-
-
-def show(obj, t, visible):
-    """Hard visibility switch at time t."""
-    for path in ('hide_render', 'hide_viewport'):
-        setattr(obj, path, not visible)
-        obj.keyframe_insert(path, frame=frame(t))
-
-
-def prop(obj, name, t, value):
-    obj[name] = float(value)
-    obj.keyframe_insert(f'["{name}"]', frame=frame(t))
-
-
-def hold(obj, name, t0, t1, value):
-    prop(obj, name, t0, value)
-    prop(obj, name, t1 - 1 / FPS, value)
-
-
-def grow(curve_obj, t0, t1):
-    data = curve_obj.data
-    data.bevel_factor_end = 0.0
-    data.keyframe_insert('bevel_factor_end', frame=frame(t0))
-    data.bevel_factor_end = 1.0
-    data.keyframe_insert('bevel_factor_end', frame=frame(t1))
-
-
-def smooth(a, b, t):
-    u = max(0.0, min(1.0, (t - a) / (b - a)))
-    return u * u * (3 - 2 * u)
-
 
 # ------------------------------------------------------------------ camera
-SAFE = {'x': 0.93, 'low': 0.215, 'high': 0.835}   # normalised frame: subtitles below, title above
-LENS = 80.0
-
-
-def direction(azimuth, elevation):
-    a, e = math.radians(azimuth), math.radians(elevation)
-    return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
-
-
-def fit(points, azimuth, elevation, lens=LENS, aspect=9 / 16):
-    """Camera location/rotation that keeps every point inside the safe area of a 9:16 frame."""
-    back = direction(azimuth, elevation)
-    quat = (-back).to_track_quat('-Z', 'Y')
-    right, up, fwd = quat @ Vector((1, 0, 0)), quat @ Vector((0, 1, 0)), -back
-    tan_v = 18.0 / lens
-    tan_h = tan_v * aspect
-    band = SAFE['high'] - SAFE['low']          # half-height in NDC units is band / 2
-    kx, ky = tan_h * SAFE['x'], tan_v * band
-    pts = [Vector(p) for p in points]
-    centre = sum(pts, Vector()) / len(pts)
-    for _ in range(40):
-        rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
-        dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
-        hi = max(y / (dist + z) for _, y, z in rel)
-        lo = min(y / (dist + z) for _, y, z in rel)
-        right_ = max(x / (dist + z) for x, _, z in rel)
-        left_ = min(x / (dist + z) for x, _, z in rel)
-        centre += up * ((hi + lo) / 2 * dist) + right * ((right_ + left_) / 2 * dist)
-    rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
-    dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
-    return centre + back * dist, quat.to_euler()
-
-
-def camera(name='VE_Camera', lens=LENS):
+def camera(name='VE_Camera', lens=80.0):
+    """A vertical-fit camera; its motion is baked by adapter.py from the compiled film."""
     data = bpy.data.cameras.new(name)
     data.lens = lens
     data.sensor_fit = 'VERTICAL'
     data.sensor_height = 36
     data.clip_end = 2000
-    data.shift_y = -((SAFE['high'] + SAFE['low']) / 2 - 0.5)
     obj = bpy.data.objects.new(name, data)
     link_object(obj)
     bpy.context.scene.camera = obj
     return obj
 
-
-def shot(cam, points, t0, t1, az, el, push=1.0):
-    """Slow cinematic orbit between two fitted poses; push>1 starts further away."""
-    steps = max(2, int((t1 - t0) * 2))
-    last = None
-    for i in range(steps + 1):
-        u = i / steps
-        e = u * u * (3 - 2 * u)
-        a = az[0] + (az[1] - az[0]) * e
-        h = el[0] + (el[1] - el[0]) * e
-        loc, rot = fit(points, a, h)
-        loc = loc - direction(a, h) * 0 + direction(a, h) * (push - 1) * (1 - e) * loc.length
-        if last:
-            rot.make_compatible(last)
-        last = rot
-        t = t0 + (t1 - 1 / FPS - t0) * u
-        key(cam, 'location', t, loc)
-        key(cam, 'rotation_euler', t, rot)
-
-
-def corners(lo, hi):
-    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
-
-
 # ------------------------------------------------------------------ studio
+def floor_material(backdrop):
+    """Lit floor near the subject, the backdrop colour far from it, so there is no horizon line.
+
+    'cyc_centre' is an Empty placed on the shot target and scaled by its radius: object coordinates
+    are therefore measured in target radii (0 at 1.5 radii, 1 at 5 radii)."""
+    centre = bpy.data.objects.get('cyc_centre') or empty('cyc_centre')
+    centre.scale = (8.0, 8.0, 8.0)
+    mat = bpy.data.materials.new('studio_floor')
+    mat.diffuse_color = srgb('#dbd8d2')
+    tree = compat.node_tree(mat)
+    nodes, link = tree.nodes, tree.links.new
+    bsdf = nodes['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = srgb('#dbd8d2')
+    bsdf.inputs['Roughness'].default_value = 1.0
+    coord = nodes.new('ShaderNodeTexCoord')
+    coord.object = centre
+    flat = nodes.new('ShaderNodeVectorMath')
+    flat.operation = 'MULTIPLY'
+    flat.inputs[1].default_value = (1, 1, 0)
+    link(coord.outputs['Object'], flat.inputs[0])
+    length = nodes.new('ShaderNodeVectorMath')
+    length.operation = 'LENGTH'
+    link(flat.outputs[0], length.inputs[0])
+    fade = nodes.new('ShaderNodeMapRange')
+    fade.interpolation_type = 'SMOOTHSTEP'
+    fade.inputs['From Min'].default_value = 1.5
+    fade.inputs['From Max'].default_value = 5.0
+    link(length.outputs['Value'], fade.inputs['Value'])
+    glow = nodes.new('ShaderNodeEmission')
+    glow.inputs['Color'].default_value = srgb(backdrop)
+    mix = nodes.new('ShaderNodeMixShader')
+    link(fade.outputs['Result'], mix.inputs['Fac'])
+    link(bsdf.outputs[0], mix.inputs[1])
+    link(glow.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], nodes['Material Output'].inputs['Surface'])
+    return mat
+
 def studio(backdrop='#f3f0e9', floor_z=-0.46):
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
     scene.world = world
-    world.use_nodes = True
-    nodes, link = world.node_tree.nodes, world.node_tree.links.new
+    world.color = srgb(backdrop)[:3]                  # what Workbench shows behind the model
+    tree = compat.node_tree(world)
+    nodes, link = tree.nodes, tree.links.new
     out = nodes['World Output']
     ambient = nodes['Background']
     ambient.inputs['Color'].default_value = srgb('#dfe4ea')
@@ -496,8 +441,7 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
     sun('key_warm', 2.7, (1.0, 0.93, 0.84), (48, 0, -18), 9)
     sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
     sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
-    plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02),
-                material('studio_floor', '#dbd8d2', rough=1.0), bevel=0)
+    plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)
     scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     scene.view_settings.exposure = -0.04
@@ -505,11 +449,12 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
 
 
 # ------------------------------------------------------------------ render / export
-def pick_device(scene):
-    """OPTIX -> CUDA -> HIP -> ONEAPI -> CPU."""
-    if os.environ.get('VE_FORCE_CPU'):
-        scene.cycles.device = 'CPU'
-        return 'CPU'
+class GpuError(RuntimeError):
+    pass
+
+
+def pick_device(scene, cpu_ok=False):
+    """OPTIX -> CUDA -> HIP -> ONEAPI -> METAL. CPU only when the user asked for it."""
     try:
         prefs = bpy.context.preferences.addons['cycles'].preferences
         for kind in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'):
@@ -526,6 +471,8 @@ def pick_device(scene):
             return kind
     except (KeyError, AttributeError, RuntimeError) as exc:
         print(f'[VE] GPU probe failed: {exc}')
+    if not cpu_ok:
+        raise GpuError('Cycles found no usable GPU')
     scene.cycles.device = 'CPU'
     return 'CPU'
 
@@ -544,40 +491,61 @@ def set_denoiser(scene, device):
 
 
 MODES = {
-    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'samples': 24},
-    'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'samples': 24},
-    'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'samples': 64},
-    'preview': {'engine': 'CYCLES', 'w': 432, 'h': 768, 'samples': 16},
-    'smoke': {'engine': 'CYCLES', 'w': 216, 'h': 384, 'samples': 2},      # tests only
+    'draft': {'engine': 'WORKBENCH', 'w': 360, 'h': 640, 'out': (540, 960), 'step': 2, 'samples': 0},
+    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 12},
+    'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24},
+    'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 64},
+    'smoke': {'engine': 'WORKBENCH', 'w': 180, 'h': 320, 'out': (180, 320), 'step': 2, 'samples': 0},  # tests only
 }
 
+# the EEVEE switches that --stage bench turns on one at a time
+TURBO = {'raytracing': False, 'fill_shadows': False, 'transparent_shadows': False}
 
-def configure(scene, mode):
+
+def eevee_settings(scene, samples, raytracing=False, fill_shadows=False, transparent_shadows=False):
+    scene.eevee.taa_render_samples = samples
+    compat.set_if(scene.eevee, use_raytracing=raytracing, use_fast_gi=True, use_gtao=True,
+                  shadow_ray_count=1, shadow_step_count=4, use_shadows=True, use_soft_shadows=True)
+    for obj in scene.objects:
+        if obj.type == 'LIGHT' and obj.name.startswith(('fill_cool', 'rim')):
+            obj.data.use_shadow = fill_shadows
+    for mat in bpy.data.materials:
+        if 've_alpha' not in mat:
+            continue
+        glass = mat['ve_alpha'] < 1
+        compat.set_if(mat, use_transparent_shadow=transparent_shadows)
+        if glass:                                                   # dithered glass crawls at low sample counts
+            compat.set_if(mat, surface_render_method='BLENDED')
+        if glass and 'shadow_method' in mat.bl_rna.properties:      # legacy EEVEE (3.4 - 4.1)
+            compat.set_if(mat, blend_method='HASHED', shadow_method='NONE')
+
+
+def configure(scene, mode, cpu_ok=False):
     cfg = MODES[mode]
-    scene.render.resolution_x, scene.render.resolution_y = cfg['w'], cfg['h']
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = 'PNG'
-    scene.render.image_settings.color_mode = 'RGB'
-    scene.render.use_sequencer = False
+    r = scene.render
+    r.resolution_x, r.resolution_y, r.resolution_percentage = cfg['w'], cfg['h'], 100
+    compat.output_format(r, 'PNG')
+    r.use_sequencer = False
     device = 'GPU-raster'
+    compat.engine(scene, cfg['engine'])
     if cfg['engine'] == 'EEVEE':
-        names = [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
-        scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in names else 'BLENDER_EEVEE'
-        scene.eevee.taa_render_samples = cfg['samples']
-        for attr in ('use_gtao', 'use_raytracing'):
-            if hasattr(scene.eevee, attr):
-                setattr(scene.eevee, attr, True)
+        eevee_settings(scene, cfg['samples'], **TURBO)
+    elif cfg['engine'] == 'WORKBENCH':
+        shading = scene.display.shading
+        shading.light, shading.color_type = 'STUDIO', 'OBJECT'
+        compat.set_if(shading, show_cavity=True, show_shadows=False, background_type='VIEWPORT',
+                      background_color=srgb('#f3f0e9')[:3])
+        compat.try_enum(scene.display, 'render_aa', 'FXAA')
     else:
-        scene.render.engine = 'CYCLES'
-        device = pick_device(scene)
+        device = pick_device(scene, cpu_ok)
         scene.cycles.samples = cfg['samples']
         scene.cycles.use_adaptive_sampling = True
         scene.cycles.adaptive_threshold = 0.03
         scene.cycles.max_bounces = 6
         scene.cycles.transparent_max_bounces = 24
-        scene.render.use_persistent_data = True
+        r.use_persistent_data = True
         print(f'[VE] denoiser: {set_denoiser(scene, device)}')
-    print(f"[VE] mode={mode} engine={scene.render.engine} device={device} {cfg['w']}x{cfg['h']}")
+    print(f"[VE] mode={mode} engine={r.engine} device={device} {cfg['w']}x{cfg['h']}", flush=True)
     return device
 
 

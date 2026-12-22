@@ -7,12 +7,12 @@ if not exist "%VE_PS%" set "VE_PS=powershell.exe"
 "%VE_PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0render.ps1" %*
 if errorlevel 1 goto failed
 echo.
-echo SUCCESS - your files are in the "output" folder.
+echo SUCCESS - your files are in the output folder.
 pause
 exit /b 0
 :failed
 echo.
-echo FAILED - please send the file render.log that is next to this file.
+echo NOT FINISHED - nothing was deleted. Please send render.log from the output folder.
 pause
 exit /b 1
 :nofiles

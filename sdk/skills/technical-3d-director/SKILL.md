@@ -127,5 +127,5 @@ Every v8 architectural/structural explainer MUST obey these 7 hard production la
 
 ## Hybrid 3D (Sculta + headless Blender)
 For film-quality architecture, .blend/.fbx hand-off or bolted hardware, use `sdk/mograph/blender/README.md`:
-build parts with `mograph.sculta.build`, author `projects/<name>/scene.py`, run `test_scene.py --sweep`,
+build parts with `mograph.sculta.build`, author `projects/<name>/film.json` + `scene.py`, run `python3 -m mograph.film doctor`,
 then inspect a contact sheet frame by frame before any full render. Three.js v9 remains the light engine.

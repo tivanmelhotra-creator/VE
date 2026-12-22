@@ -1,3 +1,5 @@
+> **3D explainers: see [/AGENTS.md](/AGENTS.md)**
+
 # 🏗️ v8 TECHNICAL 3D EXPLAINER DIRECTOR (CPU Three.js — NO GPU/Blender) → READ `skills/technical-3d-director/SKILL.md` & `TECHNICAL_DIRECTOR_PLAYBOOK.md`
 > **Mandatory for all structural / architectural / engineering 3D explainers (`meta.profile: "technical_explainer"`):**
 > Never settle for boxy slabs, floating primitive cones, wide-angle `44°` toy lenses, or static camera holds.
@@ -54,7 +56,7 @@
 > python3 -m mograph.v14.showcase after.mp4 raw.mp4 showcase.mp4 --segments "a-b,c-d"
 > ```
 > The v5–v13 engine below is still valid for pure vector / infographic videos (no footage).
-> ⚠ Work ONLY inside /home/user/webapp (sandbox resets wipe everything else). Commit after every step.
+> ⚠ Work ONLY inside . (sandbox resets wipe everything else). Commit after every step.
 
 ---
 
