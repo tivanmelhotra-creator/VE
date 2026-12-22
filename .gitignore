@@ -63,3 +63,8 @@ public/aefx/media/
 *.enh*_*.png
 *.json.bak
 *.onnx.dl
+
+# Blender/Sculta pipeline outputs
+out/
+_runtime/
+*.blend1

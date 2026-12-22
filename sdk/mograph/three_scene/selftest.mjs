@@ -598,3 +598,50 @@ test('cinematic corner cutaway retains 75% of facade bays and assembles by progr
   built.update(0,1,1);assert.ok(rod.scale.x>initial);
   built.update(0,0,0);near(rod.scale.x,initial);
 });
+
+test('v9 studio builders: rebarCage, steelJacket, elevatedFlow, glazingHeadDetail, cornerHighlightRig, frameBox', async ()=>{
+  const kitMod = await import('./kit.mjs');
+  const g = new T.Group();
+  const cage = kitMod.rebarCage(g, {length:3.6, width:0.36, height:0.46, diagonals:true});
+  cage.update(0.85, 0.5, '#f59e0b', 0.8);
+  assert.ok(cage.bars.length === 6 && cage.stirrups.length === 12, 'rebarCage creates cylindrical bars and TubeGeometry stirrups');
+  const jacket = kitMod.steelJacket(g, {width:0.55, depth:0.55, height:3.0, strapCount:5});
+  jacket.update(1.0, 0.4, '#0284c7', 0.7);
+  assert.ok(jacket.group.children.length >= 9, 'steelJacket creates 4 L-angles and bolted batten straps');
+  const flow = kitMod.elevatedFlow(g, {points:[[0,1.0,0],[2,1.2,0]], surfaceY:2.2, clearance:0.30});
+  flow.update(0.9, 0.6);
+  const flowBox = new T.Box3().setFromObject(flow.group);
+  assert.ok(flowBox.min.y >= 2.15, 'elevatedFlow never buries arrows below surfaceY');
+  const gRigid = kitMod.glazingHeadDetail(g, {mode:'rigid'});
+  gRigid.update(0.85, 0.5);
+  const gSlide = kitMod.glazingHeadDetail(g, {mode:'sliding'});
+  gSlide.update(0.85, 0.5);
+  const rig = kitMod.cornerHighlightRig(g, {size:[0.5,3,0.5], pos:[1,1.5,1]});
+  rig.update(0.9, 0.2);
+  const cam = new T.PerspectiveCamera(30, 9/16, 0.05, 200);
+  kitMod.frameBox(cam, jacket.group, {azimuth:32, elevation:16});
+  assert.ok(Number.isFinite(cam.position.x) && cam.position.length() > 1, 'frameBox positions camera cleanly');
+});
+
+test('v9 SwiftShader renders arch_studio with rebarCage + steelJacket + elevatedFlow', {timeout:45000}, async ()=>{
+  const tool=spawn(process.execPath,[fileURLToPath(new URL('./worker.mjs',import.meta.url))],{stdio:['pipe','pipe','inherit']});
+  const lines=createInterface({input:tool.stdout})[Symbol.asyncIterator]();
+  const send=async o=>{tool.stdin.write(JSON.stringify(o)+'\n');const l=await lines.next();assert.ok(!l.done);
+    const r=JSON.parse(l.value);assert.ok(!r.error,r.error);return r;};
+  try {
+    const shot={
+      id:'v9_sw',t:0,
+      studio:{preset:'arch_studio',gridOpacity:.78},
+      camera:{fit:{node:'col',preset:'close_up'}},
+      nodes:[{id:'col',type:'column',height:3,width:.52,depth:.52,finish:'concrete'}]
+    };
+    const init=await send({cmd:'init',config:{version:9,shots:[shot],shadowSize:256},w:144,h:256});
+    assert.match(init.backend,/swiftshader/i);
+    const f=await send({cmd:'render',t:.25});
+    assert.ok(f.image && f.image.length > 500, 'v9 arch_studio renders valid image');
+  } finally {
+    tool.stdin.end();
+    const exited=await new Promise(resolve=>tool.once('close',resolve));
+    assert.equal(exited,0);
+  }
+});

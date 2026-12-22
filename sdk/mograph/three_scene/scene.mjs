@@ -79,7 +79,7 @@ function validateKeys(keys,valid,id) {
 }
 export function validate(cfg) {
   keysOnly(cfg,['version','shots','script','shadowSize'],'three_scene');
-  check([1,2,3,4,5,6,7,8].includes(cfg.version),'three_scene.version must be 1–8');
+  check([1,2,3,4,5,6,7,8,9].includes(cfg.version),'three_scene.version must be 1–9');
   check(cfg.shadowSize===undefined||[256,512,1024,2048].includes(cfg.shadowSize),'invalid shadowSize');
   check(Array.isArray(cfg.shots)&&cfg.shots.length&&cfg.shots.length<=80,'expected 1–80 shots');
   let previous=-Infinity;
@@ -284,6 +284,7 @@ const studios={
   alabaster:['#f3eee5','#fff4e3','#d9eaff',.91],
   arch_editorial:['#f1efe9','#fff3e0','#d8e8fa',.92],
   arch_checker:['#ece8df','#fff2de','#d6e6fa',.90],
+  arch_studio:['#e8e3da','#fff3df','#bed8f8',.78],
   dark_engineering:['#18212d','#eef5ff','#6bb4ff',1.15]
 };
 export const shotPresets = Object.freeze({
@@ -300,29 +301,34 @@ function makeStudio(def) {
   const [bg,key,rimColor,strength]=studios[preset], color=def.studio?.color??bg;
   s.environmentIntensity=ibl??strength;
   s.background=new T.Color(color);
-  const editorial=preset==='alabaster'||preset==='arch_checker';
+  const editorial=preset==='alabaster'||preset==='arch_checker'||preset==='arch_studio';
   if(!editorial) s.fog=new T.Fog(color,radius*4,radius*8);
   const floor=kit.mesh(s,new T.PlaneGeometry(),new T.ShadowMaterial({color:'#324557',opacity:.23,depthWrite:false,fog:false}),
     [center[0],ground,center[2]],[radius*3,radius*3,1]);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;floor.renderOrder=-2;
-  const wantChecker = gridStyle==='checker' || gridStyle==='drafting' || (preset==='arch_checker' && def.studio?.grid!==false && gridStyle!=='lines');
+  const wantChecker = gridStyle==='checker' || gridStyle==='drafting' || ((preset==='arch_checker' || preset==='arch_studio') && def.studio?.grid!==false && gridStyle!=='lines');
   if(wantChecker) {
-    const cf=kit.checkerFloor(radius,{drafting:gridStyle==='drafting',opacity:gridOpacity??.86});
+    const cf=kit.checkerFloor(radius,{drafting:gridStyle==='drafting'||(preset==='arch_studio'&&gridStyle!=='checker'),opacity:gridOpacity??(preset==='arch_studio'?.78:.86)});
     cf.position.set(center[0],ground+.003,center[2]);s.add(cf);
   } else if(grid) {
     const g=new T.GridHelper(radius*8,Math.ceil(radius*8),'#9aa9ac','#a9b9c1');
     g.position.set(center[0],ground+.005,center[2]);g.material.transparent=true;g.material.opacity=gridOpacity??.22;s.add(g);
   }
-  s.add(new T.HemisphereLight('#f2f8ff','#a7adba',editorial?.88:1.36));
-  const l=new T.DirectionalLight(key,editorial?1.8:2.25);
+  s.add(new T.HemisphereLight('#eef5ff','#8d94a0',preset==='arch_studio'?.52:(editorial?.88:1.36)));
+  const l=new T.DirectionalLight(key,preset==='arch_studio'?2.15:(editorial?1.8:2.25));
   l.target.position.fromArray(center);
   l.position.copy(l.target.position).add(kit.vec([-1.1,2.3,1.25]).multiplyScalar(radius));
   Object.assign(l.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.2,far:radius*6});
   l.shadow.camera.updateProjectionMatrix();
   l.shadow.normalBias=radius*.0018; l.shadow.bias=-.00025; l.shadow.radius=3.2;
   l.castShadow=true;s.add(l,l.target);
-  const rim=new T.DirectionalLight(rimColor,editorial?.66:1.08);
+  const rim=new T.DirectionalLight(rimColor,preset==='arch_studio'?.82:(editorial?.66:1.08));
   rim.position.set(3,7,-5);s.add(rim);
+  if(preset==='arch_studio') {
+    const fill=new T.DirectionalLight('#cde0f7',.28);
+    fill.position.set(radius*1.2,radius*.7,radius*.9);
+    s.add(fill);
+  }
   return {s,l};
 }
 export function buildShot(def,aspect,shadowSize=512,plugin) {
@@ -333,7 +339,7 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
   for(const n of def.nodes) {
     const root=new T.Group();root.name=n.id;
     const parent=nodes.get(n.parent); (parent?.root??s).add(root);
-    const b=n.type==='script' ? plugin.build(root,n,{THREE:T,kit})??{} : kit.build(root,n);
+    const b=n.type==='script' ? plugin.build(root,n,{THREE:T,kit,frameBox:kit.frameBox})??{} : kit.build(root,n);
     if(['arrow','flow','dimension','arc_arrow','diagram'].includes(n.type)) root.traverse(m=>{m.userData.ignoreFit=true;});
     const entry={root,n,update:b.update,afterPaint:b.afterPaint,parent,length:b.length,state:{},baseRotation:root.quaternion.clone(),clipPlane:null};
     nodes.set(n.id,entry);targets.push(entry);

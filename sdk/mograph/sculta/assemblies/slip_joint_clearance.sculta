@@ -1,0 +1,12 @@
+units("m")
+# Section of the sliding deflection head (numbers from projects/corner_column/scene.py, Z = 0 at slab soffit).
+# The slab has crept 0.11 m: the track came down while pane and slip strip stayed put.
+# Directives read by build.py:  "# expect <a> <b> <min gap in m>"
+# expect track strip 0.008
+# expect track pane 0.02
+_u = extrude2d([(-0.13,0),(0.13,0),(0.13,-0.30),(0.095,-0.30),(0.095,-0.035),(-0.095,-0.035),(-0.095,-0.30),(-0.13,-0.30)], -1.2, 1.2)
+track = _u | rot(90,0,90) | move(0,0,-0.11)
+strip = box(2.28, 0.17, 0.085, at=(0,0,-0.205))
+pane = box(2.3, 0.035, 0.5, at=(0,0,-0.50))
+clearance(track, strip)
+clearance(track, pane)

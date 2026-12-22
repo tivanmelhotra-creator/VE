@@ -1,0 +1,5 @@
+units("m")
+# bolted head bracket with vertical slots (slot = box + two round ends)
+_p = box(2.3, 0.04, 0.24)
+_s = [union([box(0.045,0.2,0.07,at=(x,0,0)), cyl(0.0225,0.2,axis=y,at=(x,0,0.035)), cyl(0.0225,0.2,axis=y,at=(x,0,-0.035))]) for x in [-0.9,-0.3,0.3,0.9]]
+head_bracket = _p | cut(_s) | mat("anodised_dark", color=(0.05,0.06,0.075), metallic=0.8, roughness=0.4)

@@ -1,0 +1,5 @@
+units("m")
+_washer = cyl(0.040, 0.008, segs=32, z0=0)
+_head = cyl(0.030, 0.026, segs=6, z0=0.008)
+_tip = cyl(0.014, 0.020, segs=20, z0=0.034)
+hex_bolt = union([_washer, _head, _tip]) | mat("zinc_steel", color=(0.55,0.57,0.60), metallic=0.95, roughness=0.32)

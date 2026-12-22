@@ -107,3 +107,7 @@ models ONLY via `mograph/models_hub.py` into ~/.cache/mograph_models — never c
 `projects/maghale/` keeps ONE example (`edit_v14.json`); the 9 old clones live in `sdk/tests/legacy_maghale/`
 (regression fixtures — never templates) · `projects/*/media` and `*.v14/` caches are git-ignored (doctor restores them) · do not run renders in parallel with
 `v14.track` prep (RAM).
+
+## Hybrid 3D
+| Sculta parts / headless Blender film / Windows render ZIP | `sdk/mograph/blender/README.md` |
+|---|---|

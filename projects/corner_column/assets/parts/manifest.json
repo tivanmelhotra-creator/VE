@@ -1,0 +1,40 @@
+{
+ "sculta": "0.4.7",
+ "parts": [
+  {
+   "part": "base_plate",
+   "glb": "base_plate.glb",
+   "bytes": 17388
+  },
+  {
+   "part": "batten_strap",
+   "glb": "batten_strap.glb",
+   "bytes": 9752
+  },
+  {
+   "part": "gusset",
+   "glb": "gusset.glb",
+   "bytes": 13912
+  },
+  {
+   "part": "head_bracket",
+   "glb": "head_bracket.glb",
+   "bytes": 18864
+  },
+  {
+   "part": "hex_bolt",
+   "glb": "hex_bolt.glb",
+   "bytes": 8508
+  },
+  {
+   "part": "l_angle",
+   "glb": "l_angle.glb",
+   "bytes": 2196
+  },
+  {
+   "part": "slip_track",
+   "glb": "slip_track.glb",
+   "bytes": 2636
+  }
+ ]
+}
