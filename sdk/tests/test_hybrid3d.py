@@ -40,7 +40,8 @@ def test_bat_never_closes_silently():
 def test_package_contents(package):
     names = set(package.namelist())
     for wanted in ("mograph/__init__.py", "mograph/blender/pipeline.py", "mograph/blender/lib.py",
-                   "project/scene.py", "project/assets/plates/plates.json", "project/assets/parts/l_angle.glb"):
+                   "project/scene.py", "project/build/film.compiled.json", "project/build/plates/plates.json",
+                   "project/assets/parts/l_angle.glb"):
         assert "pkg/" + wanted in names
 
 
