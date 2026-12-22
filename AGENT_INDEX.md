@@ -1,3 +1,5 @@
+> **3D explainers: see [/AGENTS.md](/AGENTS.md)**
+
 # AGENT_INDEX — one page: "user asks X → open file Y, use key Z"   (VE / mograph v22 · Concat-inspired kit on v21 Style Bank)
 
 > ⛔ **SUPREME LAW (v21) — قانون منع مطلق کپی و تکرار:** never copy a reference image, a template, an archived
@@ -10,7 +12,7 @@
 
 ## 0. Every session (2 commands)
 ```bash
-cd /home/user/webapp/sdk && python3 -m mograph.pro doctor --fix      # deps · binaries · fonts · footage · tracking cache · 5 selftests
+cd sdk && python3 -m mograph.pro doctor --fix      # deps · binaries · fonts · footage · tracking cache · 5 selftests
 python3 -m mograph.motion resolve "<the user's sentence in Persian/English>"   # words → engine keys
 python3 -m mograph.pro style-bank --list                # v21: principles of every reference (study, never copy)
 ```
@@ -102,7 +104,7 @@ warning) · 4 **world-locked stability** (follow ≈ 0.12–0.18; nothing on the
 footage (`@accent @alert @ink`) · grid off by default.
 
 ## 6. Repo rules
-Work only in `/home/user/webapp` · commit after each step · repo < 100 MB (big binaries are fetched by doctor; v22 ML
+Work only in `.` · commit after each step · repo < 100 MB (big binaries are fetched by doctor; v22 ML
 models ONLY via `mograph/models_hub.py` into ~/.cache/mograph_models — never commit an .onnx) ·
 `projects/maghale/` keeps ONE example (`edit_v14.json`); the 9 old clones live in `sdk/tests/legacy_maghale/`
 (regression fixtures — never templates) · `projects/*/media` and `*.v14/` caches are git-ignored (doctor restores them) · do not run renders in parallel with
