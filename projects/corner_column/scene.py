@@ -14,7 +14,7 @@ HX, HY = 4.2, 3.8
 CORE = (-2.7, 2.3)
 MACRO_X = 60.0
 # close-up beats stand on their own small plinth so the camera can move in without cropping it
-DETAIL_BASES = {"rebar_base": (-2.6, 4.55, -4.15, 2.45), "jacket_base": (-0.75, 4.65, -4.25, 0.75)}
+DETAIL_BASES = {"rebar_base": (-1.5, 4.7, -4.3, 1.5), "jacket_base": (-0.75, 4.65, -4.25, 0.75)}
 CS = 0.34                                   # column side
 BEATS = {"intro": (0, 12.3), "cantilever": (12.3, 16.25), "load": (16.25, 28), "torsion": (28, 45.25),
          "rebar": (45.25, 56.9), "jacket": (56.9, 62.1), "brace": (62.1, 66.6), "macro": (66.6, 84.6),
@@ -98,6 +98,12 @@ def slabs_and_beams():
     add(lib.box("base", (10.6, 9.8, 0.46), (0, 0, -0.23), M["stone"], bevel=0.05), "base")
     for tag, (x0, x1, y0, y1) in DETAIL_BASES.items():
         add(lib.box("base", (x1 - x0, y1 - y0, 0.46), ((x0 + x1) / 2, (y0 + y1) / 2, -0.23), M["stone"], bevel=0.05), tag)
+    # the free-corner joint keeps the isolated frame of the jacket shot continuous
+    for z in (H, 2 * H):
+        add(lib.box("joint", (CS, CS, 0.24), (3.9, -3.5, z - 0.3), M["concrete"], 0), "jacket_base")
+    for tag in DETAIL_BASES:
+        for x, y in ((3.9, 0.0), (0.0, -3.5)):
+            add(lib.box("joint", (CS, CS, 0.18), (x, y, H - 0.09), M["concrete"], 0), tag)
     for k in range(N):
         z = (k + 1) * H
         add(lib.grid_slab("s", -HX, HX, -HY, HY, z - 0.18, z, M["slab"], sag), "slab", k)
@@ -209,9 +215,9 @@ def load_rig():
 
 def pin(name, at, mat, top):
     x, y, z = at
-    objs = [lib.cylinder(name, (x, y, z), (x, y, top), 0.035, mat)]
+    objs = [lib.cylinder(name, (x, y, z), (x, y, top), 0.05, mat)]
     objs.append(lib.tube(name, [(x, y, top + d) for d in (-0.02, 0.0)], 0.02, mat))
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.26, location=(x, y, top + 0.2), segments=24, ring_count=12)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.34, location=(x, y, top + 0.28), segments=24, ring_count=12)
     ball = bpy.context.object
     ball.data.materials.append(mat)
     ball["ghost"], ball["blink"] = 0.0, 0.0
@@ -222,7 +228,7 @@ def pin(name, at, mat, top):
 def torsion_rig():
     z = N * H
     cr = pin("CR_pin", (CORE[0] + 0.85, CORE[1] - 0.85, z + 0.25), M["blue"], z + 3.1)
-    cm = pin("CM_pin", (0.0, -0.6, z + 1.25), M["orange"], z + 2.7)
+    cm = pin("CM_pin", (1.5, -1.7, z + 1.25), M["orange"], z + 2.6)
     pts = []
     radius = 4.7
     for i in range(33):
@@ -235,18 +241,18 @@ def torsion_rig():
 
 
 def cage(axis, fixed, a0, a1, z, tag="rebar_rig"):
-    """Rebar cage of a beam running along axis from a0 to a1 (section 0.34 x 0.48, top at z)."""
-    zc = z - 0.24
+    """Rebar cage of a beam running along axis from a0 to a1 (section 0.56 x 0.68, top at z)."""
+    zc = z - 0.3
     P = (lambda a, o, h: (a, fixed + o, h)) if axis == "x" else (lambda a, o, h: (fixed + o, a, h))
     bars = []
-    for o in (-0.12, 0.12):
-        for h in (zc - 0.19, zc, zc + 0.19):
-            bars.append(lib.cylinder("bar", P(a0, o, h), P(a1, o, h), 0.037, M["rebar"]))
-    n = int(abs(a1 - a0) / 0.22)
+    for o in (-0.19, 0.19):
+        for h in (zc - 0.26, zc + 0.26):
+            bars.append(lib.cylinder("bar", P(a0, o, h), P(a1, o, h), 0.045, M["rebar"]))
+    n = int(abs(a1 - a0) / 0.55)
     for i in range(n + 1):
         a = a0 + (a1 - a0) * i / n
-        outline = lib.rounded_rect(0.0, zc, 0.29, 0.43, 0.05, "y", 0.0)
-        bars.append(lib.tube("tie", [P(a, p[0], p[2]) for p in outline], 0.019, M["stirrup"], cyclic=True))
+        outline = lib.rounded_rect(0.0, zc, 0.47, 0.61, 0.08, "y", 0.0)
+        bars.append(lib.tube("tie", [P(a, p[0], p[2]) for p in outline], 0.022, M["stirrup"], cyclic=True))
     add(bars, tag)
     return bars
 
@@ -255,14 +261,14 @@ def rebar_rig():
     z = 2 * H
     ties = []
     # cantilevers towards the free corner and the back spans that counterbalance them
-    ties += cage("x", -3.5, -2.2, 3.85, z)
-    ties += cage("y", 3.9, -3.45, 2.0, z)
+    ties += cage("x", -3.5, -0.9, 4.15, z)
+    ties += cage("y", 3.9, -3.75, 0.9, z)
     diag = []
-    for pts in ([(-1.8, -3.5, z - 0.43), (-0.3, -3.5, z - 0.43), (0.5, -3.5, z - 0.05), (3.6, -3.5, z - 0.05)],
-                [(3.9, 1.8, z - 0.43), (3.9, 0.3, z - 0.43), (3.9, -0.5, z - 0.05), (3.9, -3.2, z - 0.05)]):
-        diag.append(lib.tube("anchor", pts, 0.05, M["anchor"]))
+    for pts in ([(-0.7, -3.5, z - 0.56), (0.3, -3.5, z - 0.56), (1.2, -3.5, z - 0.04), (4.0, -3.5, z - 0.04)],
+                [(3.9, 0.7, z - 0.56), (3.9, -0.3, z - 0.56), (3.9, -1.2, z - 0.04), (3.9, -3.6, z - 0.04)]):
+        diag.append(lib.tube("anchor", pts, 0.095, M["anchor"]))
     add(diag, "rebar_rig")
-    for size, at in (((6.2, 0.36, 0.5), (0.95, -3.5, z - 0.24)), ((0.36, 5.6, 0.5), (3.9, -0.75, z - 0.24))):
+    for size, at in (((5.1, 0.58, 0.7), (1.62, -3.5, z - 0.3)), ((0.58, 4.7, 0.7), (3.9, -1.42, z - 0.3))):
         add(lib.box("shell", size, at, M["ghost_concrete"], 0), "rebar_shell")
     return diag
 
@@ -461,7 +467,7 @@ def animate(load, torsion, diag, macro):
     lib.grow(macro["arrows"], 68.3, 69.8)
     for i, ob in enumerate(macro["cracks"]):
         lib.show(ob, False, BEATS["macro"][0])
-        lib.show(ob, True, 74.0 + (i % 9) * 0.35)
+        lib.show(ob, True, 76.4 + (i % 9) * 0.35)
 
 
 def corners(x0, x1, y0, y1, z0, z1):
@@ -480,8 +486,8 @@ def cameras():
     shot("load", low, (38, 46), (36, 33))
     shot("torsion", building + corners(-3.0, 4.5, -4.2, 2.0, N * H, N * H + 3.6), (32, 42), (27, 24), 1.02)
     plinth = lambda tag: corners(*DETAIL_BASES[tag], -0.46, 0.0)
-    shot("rebar", corners(-2.3, 4.2, -3.8, 2.1, H - 0.3, 2 * H + 0.05) + plinth("rebar_base"),
-         (50, 38), (34, 30))
+    shot("rebar", corners(-1.0, 4.3, -3.9, 1.0, H - 0.2, 2 * H + 0.05) + plinth("rebar_base"),
+         (50, 40), (20, 18))
     shot("jacket", corners(-0.5, 4.4, -4.0, 0.5, -0.1, 2 * H + 0.2) + plinth("jacket_base"), (42, 34), (20, 18))
     shot("brace", building, (30, 36), (19, 21))
     shot("macro", corners(MACRO_X - 1.65, MACRO_X + 1.95, -0.5, 0.5, -0.46, 5.07), (-10, -4), (15, 14), 1.0)

@@ -71,91 +71,111 @@
  },
  {
   "file": "sub_14.png",
-  "start": 23.0,
+  "start": 24.46,
   "end": 28.0
  },
  {
   "file": "sub_15.png",
-  "start": 36.0,
-  "end": 42.0
+  "start": 33.06,
+  "end": 36.15
  },
  {
   "file": "sub_16.png",
-  "start": 50.5,
-  "end": 56.9
+  "start": 36.3,
+  "end": 42.0
  },
  {
   "file": "sub_17.png",
-  "start": 62.1,
-  "end": 66.6
+  "start": 49.16,
+  "end": 52.76
  },
  {
   "file": "sub_18.png",
-  "start": 67.0,
-  "end": 76.0
+  "start": 52.76,
+  "end": 56.9
  },
  {
   "file": "sub_19.png",
-  "start": 79.0,
-  "end": 84.6
+  "start": 57.0,
+  "end": 61.02
  },
  {
   "file": "sub_20.png",
+  "start": 63.44,
+  "end": 66.6
+ },
+ {
+  "file": "sub_21.png",
+  "start": 67.0,
+  "end": 76.2
+ },
+ {
+  "file": "sub_22.png",
+  "start": 76.34,
+  "end": 80.93
+ },
+ {
+  "file": "sub_23.png",
+  "start": 81.25,
+  "end": 84.6
+ },
+ {
+  "file": "sub_24.png",
   "start": 90.0,
   "end": 98.0
  },
  {
-  "file": "chip_21.png",
+  "file": "chip_25.png",
   "start": 21.0,
   "end": 28.0
  },
  {
-  "file": "chip_22.png",
+  "file": "chip_26.png",
   "start": 17.5,
   "end": 28.0
  },
  {
-  "file": "chip_23.png",
+  "file": "chip_27.png",
   "start": 31.0,
   "end": 45.25
  },
  {
-  "file": "chip_24.png",
+  "file": "chip_28.png",
   "start": 31.0,
   "end": 45.25
  },
  {
-  "file": "chip_25.png",
+  "file": "chip_29.png",
   "start": 46.0,
   "end": 56.9
  },
  {
-  "file": "chip_26.png",
+  "file": "chip_30.png",
   "start": 49.0,
   "end": 56.9
  },
  {
-  "file": "chip_27.png",
+  "file": "chip_31.png",
   "start": 57.5,
   "end": 62.1
  },
  {
-  "file": "chip_28.png",
+  "file": "chip_32.png",
   "start": 67.0,
   "end": 84.6
  },
  {
-  "file": "chip_29.png",
+  "file": "chip_33.png",
   "start": 67.0,
   "end": 84.6
  },
  {
-  "file": "chip_30.png",
+  "file": "chip_34.png",
   "start": 76.0,
   "end": 84.6
  },
  {
-  "file": "chip_31.png",
+  "file": "chip_35.png",
   "start": 86.0,
   "end": 101.09
  }
