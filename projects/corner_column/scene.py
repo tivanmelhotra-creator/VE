@@ -13,12 +13,14 @@ XS, YS = (-3.9, 0.0, 3.9), (-3.5, 0.0, 3.5)
 HX, HY = 4.2, 3.8
 CORE = (-2.7, 2.3)
 MACRO_X = 60.0
+# close-up beats stand on their own small plinth so the camera can move in without cropping it
+DETAIL_BASES = {"rebar_base": (-4.45, 4.55, -4.15, 3.85), "jacket_base": (-0.75, 4.65, -4.25, 0.75)}
 CS = 0.34                                   # column side
 BEATS = {"intro": (0, 12.3), "cantilever": (12.3, 16.25), "load": (16.25, 28), "torsion": (28, 45.25),
          "rebar": (45.25, 56.9), "jacket": (56.9, 62.1), "brace": (62.1, 66.6), "macro": (66.6, 84.6),
          "final": (84.6, DURATION)}
-QA_FRAMES = [("1a corner column blinking", 1.4), ("1b column removal", 4.2), ("1c panoramic corner", 7.2),
-             ("1d two cantilevers", 15.0), ("2 deflection + load path", 27.2), ("3 seismic torsion CR/CM", 39.0),
+QA_FRAMES = [("1a corner column blinking", 1.7), ("1b column removal", 4.2), ("1c panoramic corner", 7.2),
+             ("1d two cantilevers", 15.4), ("2 deflection + load path", 27.2), ("3 seismic torsion CR/CM", 39.0),
              ("4 rebar cage", 53.0), ("5a steel jackets x2", 61.6), ("5b balancing braces", 65.5),
              ("6a creep: rigid vs slip", 72.0), ("6b cracked vs intact", 83.0), ("6c strengthened summary", 93.0)]
 
@@ -94,6 +96,8 @@ def columns():
 
 def slabs_and_beams():
     add(lib.box("base", (10.6, 9.8, 0.46), (0, 0, -0.23), M["stone"], bevel=0.05), "base")
+    for tag, (x0, x1, y0, y1) in DETAIL_BASES.items():
+        add(lib.box("base", (x1 - x0, y1 - y0, 0.46), ((x0 + x1) / 2, (y0 + y1) / 2, -0.23), M["stone"], bevel=0.05), tag)
     for k in range(N):
         z = (k + 1) * H
         add(lib.grid_slab("s", -HX, HX, -HY, HY, z - 0.18, z, M["slab"], sag), "slab", k)
@@ -217,8 +221,8 @@ def pin(name, at, mat, top):
 
 def torsion_rig():
     z = N * H
-    cr = pin("CR_pin", (CORE[0] + 0.55, CORE[1] - 0.55, z + 0.25), M["blue"], z + 2.9)
-    cm = pin("CM_pin", (0.0, -0.6, z + 1.25), M["orange"], z + 2.45)
+    cr = pin("CR_pin", (CORE[0] + 0.85, CORE[1] - 0.85, z + 0.25), M["blue"], z + 3.1)
+    cm = pin("CM_pin", (0.0, -0.6, z + 1.25), M["orange"], z + 2.7)
     pts = []
     radius = 4.7
     for i in range(33):
@@ -341,7 +345,9 @@ def macro_rig():
 def state(beat, tag, k):
     """None = hidden, otherwise the ghost (x-ray) amount."""
     if tag == "base":
-        return None if beat == "macro" else 0.0
+        return None if beat in ("macro", "rebar", "jacket") else 0.0
+    if tag in DETAIL_BASES:
+        return 0.0 if tag == beat + "_base" else None
     if beat == "macro":
         return 0.0 if tag == "macro_rig" else None
     if beat == "intro":
@@ -398,7 +404,7 @@ def pulse(objects, t0, t1, period=0.75, peak=1.0, rest=0.25):
 
 def animate(load, torsion, diag, macro):
     # beat 1: the corner column blinks, then retracts storey by storey; glazing wraps the corner
-    pulse(tagged("corner_col"), 0.2, 5.6)
+    pulse(tagged("corner_col"), 0.2, 5.6, rest=0.5)
     for ob, k in tagged("corner_col"):
         z, start = ob.location.z, 3.5 + k * 0.22
         for t, s in ((0, 1.0), (start, 1.0), (start + 1.1, 0.001)):
@@ -410,7 +416,7 @@ def animate(load, torsion, diag, macro):
         lib.show(ob, False, 0)
         lib.show(ob, True, 6.0 + k * 0.12)
         lib.show(ob, False, BEATS["cantilever"][0])
-    pulse(tagged("corner_beam"), 12.35, 16.2, 1.0, 1.0, 0.45)
+    pulse(tagged("corner_beam"), 12.35, 16.2, 1.0, 1.0, 0.65)
     # beat 2: free corner deflects, loads travel to the set-back columns
     for ob, _ in tagged("slab", "beam", "corner_beam"):
         kb = ob.data.shape_keys.key_blocks["sag"]
@@ -430,7 +436,7 @@ def animate(load, torsion, diag, macro):
         pivots.append(e)
     bpy.context.view_layer.update()
     for ob, tag, k in ITEMS:
-        if tag in ("base", "macro_rig", "load_rig"):
+        if tag in ("base", "macro_rig", "load_rig", *DETAIL_BASES):
             continue
         ob.parent = pivots[k if tag not in ("torsion_rig", "rebar_rig", "rebar_shell", "jacket_rig", "brace_rig") else
                            (N - 1 if tag == "torsion_rig" else 0)]
@@ -472,10 +478,11 @@ def cameras():
     shot("intro", building, (36, 45), (22, 21))
     shot("cantilever", building, (43, 37), (24, 27))
     shot("load", low, (38, 46), (36, 33))
-    shot("torsion", building + corners(-3.0, 4.5, -4.2, 2.0, N * H, N * H + 3.1), (32, 42), (27, 24), 1.02)
-    shot("rebar", corners(-3.8, 4.2, -3.8, 3.4, H - 0.3, 2 * H + 0.05) + corners(-4.0, 4.3, -3.9, 3.5, -0.46, -0.4),
+    shot("torsion", building + corners(-3.0, 4.5, -4.2, 2.0, N * H, N * H + 3.6), (32, 42), (27, 24), 1.02)
+    plinth = lambda tag: corners(*DETAIL_BASES[tag], -0.46, 0.0)
+    shot("rebar", corners(-3.8, 4.2, -3.8, 3.4, H - 0.3, 2 * H + 0.05) + plinth("rebar_base"),
          (50, 38), (34, 30))
-    shot("jacket", corners(-0.5, 4.4, -4.0, 0.5, -0.1, 2 * H + 0.2), (42, 34), (20, 18))
+    shot("jacket", corners(-0.5, 4.4, -4.0, 0.5, -0.1, 2 * H + 0.2) + plinth("jacket_base"), (42, 34), (20, 18))
     shot("brace", building, (30, 36), (19, 21))
     shot("macro", corners(MACRO_X - 1.65, MACRO_X + 1.95, -0.5, 0.5, -0.46, 5.07), (-10, -4), (15, 14), 1.0)
     shot("final", building, (28, 46), (22, 20))

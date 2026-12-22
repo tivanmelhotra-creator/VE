@@ -124,3 +124,8 @@ Every v8 architectural/structural explainer MUST obey these 7 hard production la
 - **Unmistakable Semantic Focus**: Use `kit.cornerHighlightRig(parent, opts)` + unobstructed glazing peel/recess so narrated columns blink clearly from frame 1.
 - **Zero-Crop Auto-Framing**: Use `kit.frameBox(camera, targetOrArray, { azimuth, elevation, fov, padding: [0.08, 0.18, 0.08, 0.22] })` to guarantee every narrated structural element fits 100% inside the 9:16 safe zone.
 - **Macro Glazing Detail**: Use `kit.glazingHeadDetail(parent, { mode: "rigid" | "sliding" })` for slab-creep vs deflection-head slip-joint (`درز لغزشی`) comparisons.
+
+## Hybrid 3D (Sculta + headless Blender)
+For film-quality architecture, .blend/.fbx hand-off or bolted hardware, use `sdk/mograph/blender/README.md`:
+build parts with `mograph.sculta.build`, author `projects/<name>/scene.py`, run `test_scene.py --sweep`,
+then inspect a contact sheet frame by frame before any full render. Three.js v9 remains the light engine.

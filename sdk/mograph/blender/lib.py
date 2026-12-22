@@ -79,7 +79,7 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, alph
     nt.links.new(math_node("MULTIPLY", math_node("SUBTRACT", 1.0, math_node("MULTIPLY", ghost, 0.9)), alpha),
                  bsdf.inputs["Alpha"])
     bsdf.inputs["Emission Color"].default_value = srgb(color if emit else "#d81005")
-    nt.links.new(math_node("ADD", emit, math_node("MULTIPLY", blink, 0.2)), bsdf.inputs["Emission Strength"])
+    nt.links.new(math_node("ADD", emit, math_node("MULTIPLY", blink, 0.4)), bsdf.inputs["Emission Strength"])
     _materials[name] = m
     return m
 
