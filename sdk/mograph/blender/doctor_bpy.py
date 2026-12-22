@@ -50,6 +50,8 @@ class Item:
         self.ghost = float(obj.get('ghost', 0.0))
         self.note = bool(obj.get('ve_note'))
         self.column = bool(obj.get('ve_column'))
+        rest = obj.get('ve_rest')
+        self.pulled = bool(rest) and math.hypot(obj.location.x - rest[0], obj.location.y - rest[1]) > 0.01
         self.alpha = min((a for _, a in self.mats), default=1.0)
         if self.verts:
             self.lo = Vector(tuple(min(v[i] for v in self.verts) for i in range(3)))
@@ -160,13 +162,13 @@ def coplanar_pairs(items):
             poly = ccw([(p.dot(u), p.dot(v)) for p in pts])
             box = (min(p[0] for p in poly), min(p[1] for p in poly), max(p[0] for p in poly),
                    max(p[1] for p in poly))
-            flat.append((offset, item, mat, poly, box, normal, canon))
+            flat.append((offset, item, mat, poly, box, normal, canon, pts[0]))
         flat.sort(key=lambda f: f[4][0])                   # sweep along u
         for i, a in enumerate(flat):
             for b in flat[i + 1:]:
                 if b[4][0] >= a[4][2]:
                     break
-                gap = abs(b[0] - a[0])
+                gap = abs(a[6].dot(b[7] - a[7]))
                 if gap > NEAR or a[1] is b[1] or a[2][0] == b[2][0] or a[6].dot(b[6]) < 0.9999:
                     continue
                 if a[4][1] >= b[4][3] or b[4][1] >= a[4][3]:
@@ -273,7 +275,7 @@ def check_cropped(where, items, pose):
                    re.sub(r'[._]\d+$', '', item.name) + where.split()[0])
 
 def check_floating(where, items, tree, owner):
-    for item in (i for i in items if i.column):
+    for item in (i for i in items if i.column and not i.pulled):
         centre = (item.lo + item.hi) / 2
         hit, gap = None, 0.5
         for fx, fy in ((0, 0), (-.3, -.3), (.3, -.3), (.3, .3), (-.3, .3)):

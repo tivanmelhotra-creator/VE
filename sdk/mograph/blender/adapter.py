@@ -25,6 +25,7 @@ class Context:
             obj['ve_note'] = 1
         if column:
             obj['ve_column'] = 1
+            obj['ve_rest'] = tuple(obj.location)
         return obj
 
 def load_module(path):
