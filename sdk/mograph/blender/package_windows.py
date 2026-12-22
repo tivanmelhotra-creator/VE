@@ -55,7 +55,7 @@ def build(project, out=None, with_narration=False):
             build_dir = project / 'build'
             for f in [build_dir / 'film.compiled.json', *sorted((build_dir / 'plates').iterdir())]:
                 z.write(f, top + 'project/' + f.relative_to(project).as_posix())
-        for name in ('film.json', 'scene.py'):
+        for name in ('film.json', 'timing.json', 'scene.py'):
             if (project / name).is_file():
                 z.write(project / name, top + 'project/' + name)
         for f in sorted(assets.rglob('*')):

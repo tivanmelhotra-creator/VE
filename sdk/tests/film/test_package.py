@@ -71,5 +71,20 @@ class Package(unittest.TestCase):
             self.assertNotIn('corner_column', self.zip.read(self.top + name).decode('ascii'))
 
 
+
+    def test_extracted_zip_plates_are_current(self):
+        """Prebuilt plates in the Windows ZIP must stay current after extraction (no Pillow needed on PC)."""
+        import tempfile, zipfile
+        from mograph.film import compiler
+        tpl = Path(__file__).resolve().parents[3] / 'projects' / '_template'
+        with tempfile.TemporaryDirectory() as tmp:
+            zpath = package_windows.build(tpl, Path(tmp) / 'tpl.zip')
+            ex = Path(tmp) / 'extracted'
+            with zipfile.ZipFile(zpath) as zf:
+                zf.extractall(ex)
+            top = next(ex.iterdir())
+            self.assertTrue(compiler.plates_current(top / 'project'),
+                            'source_key mismatch inside extracted ZIP would force Pillow rebuild on Windows')
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
