@@ -157,7 +157,8 @@ def resolve_shots(film):
         shot = {'id': raw['id'], 't0': float(raw['t0']), 't1': float(raw['t1']), 'grammar': raw['grammar'],
                 'class': cls, 'az': list(raw.get('az', az)), 'el': list(raw.get('el', el)),
                 'lens': raw.get('lens', lens), 'hide': list(raw.get('hide', [])), 'slide': raw.get('slide'),
-                'f0': timing.frame_of(raw['t0'], fps), 'f1': min(total, timing.frame_of(raw['t1'], fps))}
+                'f0': timing.frame_of(raw['t0'], fps), 'f1': total if raw['t1'] >= film['meta']['duration'] - 1e-6   # ceil, not rounded
+                else min(total, timing.frame_of(raw['t1'], fps))}
         points = []
         if 'target' in raw:
             names = raw['target'] if isinstance(raw['target'], list) else [raw['target']]

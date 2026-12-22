@@ -202,6 +202,8 @@ def check_activity(rep, solved):
     for c in solved.film['cues']:
         f0 = solved.frame(c['at'])
         dur = c.get('dur', compiler.cues.VERBS[c['verb']][1])
+        if c['verb'] == 'assemble':                    # the last part starts (count-1)*stagger later
+            dur += c.get('stagger', 0.0) * (c.get('count', 1) - 1)
         spans.append((f0, f0 + max(1, timing.frame_of(dur, fps))))
         if c['verb'] == 'pulse' and c.get('hz', 1.0) > 3:
             rep.add('A02', f"cues @{c['at']:.2f}", 'pulse faster than 3 Hz can trigger seizures', 'set hz <= 3',

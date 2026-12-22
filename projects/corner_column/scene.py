@@ -496,5 +496,6 @@ def macro_rig(ctx, M, parts):
         stem, tip = L.arrow(f'{unit}_creep', [(ax, -0.2, slab_z - 0.02), (ax, -0.2, slab_z - 0.62)], 0.045,
                             M['red'], moving)
         tip['ve_tip'] = 1
-        put(stem, 'creep_arrow', annotation=True)
-        put(tip, 'creep_arrow', annotation=True)
+        arrow = 'creep_arrow.hi' if unit == 'rigid' else 'creep_arrow.lo'
+        put(stem, arrow, annotation=True)
+        put(tip, arrow, annotation=True)

@@ -47,6 +47,8 @@ class Film:
         self.channels = cues.hide_in_shots(cues.bake(resolved, self.fps, self.total), self.shots, self.total)
 
     def frame(self, t):
+        if t >= self.film['meta']['duration'] - 1e-6:      # the film's end is ceil(duration * fps), not rounded
+            return self.total
         return max(0, min(self.total, timing.frame_of(t, self.fps)))
 
     def titles(self):
