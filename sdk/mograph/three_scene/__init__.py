@@ -173,7 +173,7 @@ def resolve_scene(spec, tl):
         if isinstance(fit.get('offset'),list) and fit['offset'] and isinstance(fit['offset'][0],list):
             fit_tracks.append(fit['offset'])
         camera_tracks=[v for k,v in shot['camera'].items() if k in ('position','target','fov','orthoHeight')] + fit_tracks
-        node_tracks=[v for tr in shot.get('tracks',{}).values() for name,v in tr.items() if name not in ('clipAxis','peelDir')]
+        node_tracks=[v for tr in shot.get('tracks',{}).values() for name,v in tr.items() if name not in ('clipAxis','peelDir','focusRole','focusColor','focusPulse')]
         for track in camera_tracks + node_tracks:
             for k in track:
                 k[0] = local(k[0])
@@ -237,7 +237,38 @@ def lint(spec, base):
             a = spec.get('audio',{}).get(name) or {}
             if a.get('file'):
                 media_path(base,a['file'])
-        return [], []
+        warnings = []
+        if cfg.get('version', 1) >= 8:
+            shots = cfg.get('shots', [])
+            dur_total = spec['meta']['duration']
+            has_closeup = False
+            for idx, s in enumerate(shots):
+                s_end = shots[idx + 1]['t'] if idx + 1 < len(shots) else dur_total
+                s_dur = s_end - s['t']
+                cam = s.get('camera', {})
+                fit = cam.get('fit', {})
+                cam_animated = any(
+                    isinstance(v, list) and len(v) >= 2
+                    for v in (cam.get('position'), cam.get('target'), cam.get('fov'), cam.get('orthoHeight'),
+                              fit.get('azimuth'), fit.get('elevation'), fit.get('zoom'))
+                ) or (isinstance(fit.get('offset'), list) and len(fit['offset']) >= 2 and isinstance(fit['offset'][0], list))
+                track_animated = any(
+                    (name == 'focusPulse' and isinstance(v, (int, float)) and v > 0)
+                    or (isinstance(v, list) and len(v) >= 2)
+                    for tr in s.get('tracks', {}).values()
+                    for name, v in tr.items()
+                )
+                has_script = any(n.get('type') == 'script' for n in s.get('nodes', []))
+                if s_dur >= 3.0 and not cam_animated and not track_animated and not has_script:
+                    warnings.append(f'v8 static shot "{s["id"]}" ({s_dur:.1f}s): add live 3D animation or camera motion')
+                preset = fit.get('preset')
+                zoom_val = fit.get('zoom')
+                max_zoom = max((k[1] for k in zoom_val), default=1.0) if isinstance(zoom_val, list) else (zoom_val or 1.0)
+                if preset in ('close_up', 'macro_detail', 'cutaway_reveal') or max_zoom >= 1.25 or not fit:
+                    has_closeup = True
+            if len(shots) >= 4 and not has_closeup:
+                warnings.append(f'v8 framing variety: add at least one close_up, macro_detail, or zoom push-in across {len(shots)} shots')
+        return [], warnings
     except (TypeError,KeyError,ValueError,AttributeError,RuntimeError,OSError,subprocess.TimeoutExpired) as exc:
         return [f'technical scene: {exc}'], []
 

@@ -478,3 +478,80 @@ test('v7 roof bridge opening is validated against concrete parapet extents',()=>
   assert.ok(hit([5,5*2.35+.60,-.70])>0);
   assert.throws(()=>shot7([{...b,roofOpening:{...b.roofOpening,width:3}}]),/roof opening/);
 });
+
+test('v8 arch_checker studio floor, color-coded pulsing focus, context dim and close_up preset',()=>{
+  const cfg={version:8,shots:[{
+    id:'v8_focus',t:0,
+    studio:{preset:'arch_checker',gridStyle:'checker',gridOpacity:.82},
+    camera:{fit:{node:'col',preset:'close_up'}},
+    nodes:[
+      {id:'col',type:'column',height:3,width:.4,depth:.4,focusRole:'danger',focusPulse:2},
+      {id:'ctx',type:'box',size:[2,2,2],position:[3,1,0]}
+    ],
+    tracks:{
+      col:{focus:[[0,1]],focusRole:'solution',focusPulse:2},
+      ctx:{dim:[[0,.7]]}
+    }
+  }]};
+  validate(cfg);
+  const r=buildShot(cfg.shots[0],9/16);
+  const helperMeshes=[];
+  r.s.traverse(m=>{if(m.isMesh&&m.userData.helper) helperMeshes.push(m);});
+  assert.ok(helperMeshes.length>=1,'arch_checker creates a studio checkerboard floor mesh');
+  r.set(.125); // peak of 2Hz sine wave
+  const colMesh=meshes(r.nodes.get('col').root)[0];
+  const ctxMesh=meshes(r.nodes.get('ctx').root)[0];
+  assert.ok(colMesh.material.emissive.g > colMesh.material.emissive.r,'solution focus role emits emerald green');
+  r.set(.375); // trough of 2Hz sine wave
+  const troughG=colMesh.material.emissive.g;
+  r.set(.125);
+  assert.ok(colMesh.material.emissive.g > troughG,'focusPulse modulates emissive intensity over time');
+  assert.ok(ctxMesh.material.color.r > 0 && ctxMesh.material.opacity === 1,'dim preserves solid context without white-out');
+});
+
+test('v8 floatingPin, offsetArcRibbon and pulseEmissive kit helpers stay clean and animatable',async ()=>{
+  const kitMod = await import('./kit.mjs');
+  const g=new T.Group();
+  const pin=kitMod.floatingPin(g,{pos:[0,5,0],anchor:[0,3,0],color:'#2e6ad6'});
+  pin.update(.25);
+  assert.ok(pin.anchor().y > 5,'floating pin hovers cleanly above anchor');
+  assert.equal(pin.group.userData.ignoreFit,true);
+  const rib=kitMod.offsetArcRibbon(g,{center:[0,0,0],radius:6,y:4,startAngle:0,endAngle:1.8});
+  rib.update(.5,.2);
+  assert.equal(rib.group.userData.ignoreFit,true);
+  const m=kitMod.box(g,[0,0,0],[1,1,1],kitMod.material('#888888'));
+  const s1=kitMod.pulseEmissive(m,'danger',.1,{speed:2});
+  const s2=kitMod.pulseEmissive(m,'danger',.35,{speed:2});
+  assert.notEqual(s1,s2,'pulseEmissive modulates intensity smoothly');
+});
+
+test('v8 SwiftShader renders arch_checker floor and pulsing semantic focus with distinct pixels', {timeout:45000}, async ()=>{
+  const tool=spawn(process.execPath,[fileURLToPath(new URL('./worker.mjs',import.meta.url))],{stdio:['pipe','pipe','inherit']});
+  const lines=createInterface({input:tool.stdout})[Symbol.asyncIterator]();
+  const send=async o=>{tool.stdin.write(JSON.stringify(o)+'\n');const l=await lines.next();assert.ok(!l.done);
+    const r=JSON.parse(l.value);assert.ok(!r.error,r.error);return r;};
+  try {
+    const shot={
+      id:'v8_sw',t:0,
+      studio:{preset:'arch_checker',gridStyle:'checker',gridOpacity:.85},
+      camera:{fit:{node:'col',preset:'close_up'}},
+      nodes:[
+        {id:'col',type:'column',height:3,width:.5,depth:.5,finish:'concrete'},
+        {id:'ctx',type:'box',size:[1.6,1.6,1.6],position:[2.2,.8,0]}
+      ],
+      tracks:{
+        col:{focus:[[0,1]],focusRole:'danger',focusPulse:2},
+        ctx:{dim:[[0,.6]]}
+      }
+    };
+    const init=await send({cmd:'init',config:{version:8,shots:[shot],shadowSize:256},w:144,h:256});
+    assert.match(init.backend,/swiftshader/i);
+    const peak=await send({cmd:'render',t:.125});
+    const trough=await send({cmd:'render',t:.375});
+    assert.notEqual(peak.image,trough.image,'focusPulse must produce visibly distinct SwiftShader frames');
+  } finally {
+    tool.stdin.end();
+    const exited=await new Promise(resolve=>tool.once('close',resolve));
+    assert.equal(exited,0);
+  }
+});

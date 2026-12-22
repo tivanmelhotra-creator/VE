@@ -1430,6 +1430,218 @@ function diagram(root,n) {
   },anchors:{start:()=>a.clone(),peak:v=>point(.5,h+v),end:(v,p)=>point(unit(p),h+v)}};
 }
 
+
+// ---- v8 Lookdev, Checkerboard Studio, Color-Coded Focus & Non-Clipping Annotations ----
+export const focusRoles = Object.freeze({
+  danger: '#e11d48',
+  warning: '#f59e0b',
+  solution: '#10b981',
+  tension: '#0ea5e9',
+  accent: '#d4942a',
+});
+
+export function checkerFloor(radius = 14, opts = {}) {
+  const {
+    tiles = 24,
+    colorA = '#ebe7de',
+    colorB = '#dfd9cd',
+    lineColor = 'rgba(110, 122, 132, 0.16)',
+    opacity = 0.88,
+    drafting = false,
+  } = opts;
+  let mat;
+  if (typeof document !== 'undefined') {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    const step = size / 8;
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        ctx.fillStyle = ((x + y) & 1) === 0 ? colorA : colorB;
+        ctx.fillRect(x * step, y * step, step, step);
+      }
+    }
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = drafting ? 1.6 : 1.0;
+    for (let i = 0; i <= 8; i++) {
+      const p = i * step;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+    }
+    if (drafting) {
+      ctx.strokeStyle = 'rgba(92, 108, 120, 0.26)';
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(0, 0, size, size);
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    const rep = Math.max(2, Math.round(tiles / 4));
+    tex.repeat.set(rep, rep);
+    tex.colorSpace = T.SRGBColorSpace;
+    // Soft radial alpha fade so the studio floor blends smoothly into the background
+    const ac = document.createElement('canvas');
+    ac.width = 256; ac.height = 256;
+    const actx = ac.getContext('2d');
+    const g = actx.createRadialGradient(128, 128, 28, 128, 128, 126);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.68, 'rgba(255,255,255,0.92)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    actx.fillStyle = g;
+    actx.fillRect(0, 0, 256, 256);
+    const alphaMap = new T.CanvasTexture(ac);
+    mat = new T.MeshBasicMaterial({
+      map: tex, alphaMap, transparent: true, opacity, depthWrite: false, fog: false,
+    });
+  } else {
+    mat = new T.MeshBasicMaterial({
+      color: colorB, transparent: true, opacity: opacity * 0.5, depthWrite: false, fog: false,
+    });
+  }
+  const m = new T.Mesh(new T.PlaneGeometry(radius * 4.2, radius * 4.2), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.castShadow = false;
+  m.receiveShadow = false;
+  m.renderOrder = -3;
+  m.userData.helper = true;
+  m.userData.ignoreFit = true;
+  return m;
+}
+
+export function pulseEmissive(target, colorOrRole = 'danger', t = 0, opts = {}) {
+  const { speed = 2.2, min = 0.18, max = 0.78, tintMix = 0.42 } = opts;
+  const hex = focusRoles[colorOrRole] ?? colorOrRole;
+  const col = new T.Color(hex);
+  const wave = 0.5 + 0.5 * Math.sin(t * speed * Math.PI * 2);
+  const strength = T.MathUtils.lerp(min, max, wave);
+  const apply = m => {
+    if (!m.isMesh || !m.material) return;
+    const mat = m.material;
+    if (!m.userData._v8BaseColor && mat.color) m.userData._v8BaseColor = mat.color.clone();
+    if (mat.color && m.userData._v8BaseColor) {
+      mat.color.copy(m.userData._v8BaseColor).lerp(col, strength * tintMix);
+    }
+    if (mat.emissive) {
+      mat.emissive.copy(col);
+      mat.emissiveIntensity = strength;
+    }
+  };
+  if (target.isMesh) apply(target);
+  else target.traverse?.(apply);
+  return strength;
+}
+
+export function floatingPin(parent, opts = {}) {
+  const {
+    pos = [0, 3, 0],
+    anchor = [0, 1.5, 0],
+    color = focusRoles.tension,
+    scale = 0.45,
+    bobAmp = 0.08,
+    stemRadius = 0.018,
+  } = opts;
+  const grp = new T.Group();
+  grp.userData.ignoreFit = true;
+  grp.userData.helper = true;
+  parent.add(grp);
+
+  const a = vec(anchor), p = vec(pos);
+  const mat = new T.MeshStandardMaterial({
+    color, roughness: 0.24, metalness: 0.16, emissive: color, emissiveIntensity: 0.22,
+  });
+  const stemMat = new T.MeshStandardMaterial({
+    color: '#334155', roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.72,
+  });
+
+  // Contact dot at target surface
+  const dot = new T.Mesh(new T.SphereGeometry(scale * 0.18, 14, 12), mat);
+  dot.position.copy(a);
+  dot.castShadow = false;
+  grp.add(dot);
+
+  // Leader stem connecting surface anchor to floating pin tip
+  const delta = p.clone().sub(a);
+  const len = Math.max(0.05, delta.length());
+  const stem = new T.Mesh(new T.CylinderGeometry(stemRadius, stemRadius, len, 10), stemMat);
+  stem.position.copy(a).lerp(p, 0.5);
+  stem.quaternion.setFromUnitVectors(Y, delta.clone().normalize());
+  stem.castShadow = false;
+  grp.add(stem);
+
+  // Floating pin head well outside geometry
+  const headGrp = new T.Group();
+  headGrp.position.copy(p);
+  const tip = new T.Mesh(new T.ConeGeometry(scale * 0.34, scale * 0.78, 18), mat);
+  tip.rotation.x = Math.PI;
+  tip.position.y = scale * 0.39;
+  const ball = new T.Mesh(new T.SphereGeometry(scale * 0.42, 20, 16), mat);
+  ball.position.y = scale * 0.96;
+  const ring = new T.Mesh(new T.TorusGeometry(scale * 0.22, scale * 0.045, 10, 20), new T.MeshBasicMaterial({ color: '#ffffff' }));
+  ring.position.set(0, scale * 0.96, scale * 0.36);
+  headGrp.add(tip, ball, ring);
+  headGrp.traverse(m => { m.castShadow = false; m.receiveShadow = false; m.userData.ignoreFit = true; });
+  grp.add(headGrp);
+
+  return {
+    group: grp,
+    update(t = 0) {
+      headGrp.position.y = p.y + Math.sin(t * 2.6) * bobAmp;
+    },
+    anchor: () => headGrp.position.clone().add(new T.Vector3(0, scale * 1.45, 0)),
+  };
+}
+
+export function offsetArcRibbon(parent, opts = {}) {
+  const {
+    center = [0, 0, 0],
+    radius = 5.2,
+    y = 3.0,
+    startAngle = -0.35,
+    endAngle = 2.1,
+    width = 0.38,
+    thickness = 0.08,
+    color = focusRoles.danger,
+    segments = 40,
+  } = opts;
+  const grp = new T.Group();
+  grp.userData.ignoreFit = true;
+  grp.userData.helper = true;
+  parent.add(grp);
+
+  const cx = center[0], cz = center[2];
+  const mat = new T.MeshStandardMaterial({
+    color, roughness: 0.30, metalness: 0.12, emissive: color, emissiveIntensity: 0.24, side: T.DoubleSide,
+  });
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = T.MathUtils.lerp(startAngle, endAngle, i / segments);
+    pts.push(new T.Vector3(cx + Math.cos(a) * radius, y, cz + Math.sin(a) * radius));
+  }
+  const curve = new T.CatmullRomCurve3(pts);
+  const tube = new T.Mesh(new T.TubeGeometry(curve, segments, Math.max(thickness, width * 0.28), 10, false), mat);
+  tube.castShadow = false; tube.receiveShadow = false;
+  grp.add(tube);
+
+  const head = new T.Mesh(new T.ConeGeometry(width * 0.62, width * 1.35, 16), mat);
+  head.castShadow = false; head.receiveShadow = false;
+  grp.add(head);
+
+  const setPose = (progress = 1, t = 0) => {
+    const p = T.MathUtils.clamp(progress, 0.02, 1);
+    const totalIdx = tube.geometry.index ? tube.geometry.index.count : 0;
+    if (totalIdx) tube.geometry.setDrawRange(0, Math.floor((totalIdx / 6) * p) * 6);
+    const tipPos = curve.getPoint(p);
+    const tan = curve.getTangent(p).normalize();
+    head.position.copy(tipPos).addScaledVector(tan, width * 0.25);
+    head.quaternion.setFromUnitVectors(Y, tan);
+    head.visible = progress > 0.02;
+    tube.visible = progress > 0.02;
+    mat.emissiveIntensity = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(t * 3.0));
+  };
+  setPose(1, 0);
+  return { group: grp, update: setPose };
+}
+
 export function build(root,n) {
   const m=()=>material(n.color??steel);
   switch(n.type) {

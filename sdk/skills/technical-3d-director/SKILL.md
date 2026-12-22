@@ -3,7 +3,7 @@ name: technical-3d-director
 description: Mandatory production skill for directing pro-grade 9:16 Persian/English 3D technical, architectural, and engineering explainer videos in VE (pure Three.js + CPU, no Blender/GPU). Enforces architectural detailing, telephoto cinematography shot grammar, sleek 3D chevron force vectors, live cutaways, stress heatmaps, and zero-warning visual QA.
 ---
 
-# Technical 3D Explainer Director (VE v7 Constitution)
+# Technical 3D Explainer Director (VE v8 Constitution)
 
 Use this skill **every time** you plan, script, author, or upgrade a `meta.profile: "technical_explainer"` / `three_scene` video in `VE`. We NEVER settle for boxy toy-like 3D, primitive floating cones, wide-angle perspective distortion, or static dead-air camera holds.
 
@@ -27,7 +27,7 @@ Use this skill **every time** you plan, script, author, or upgrade a `meta.profi
    - **Never leave a camera frozen** for more than `0.4s`—always give subtle continuous parallax (`azimuth` drift or `zoom` push) using kinetic easings (`out_cubic`, `in_out_cubic`, `out_expo`).
 
 3. **Architectural & Structural Detailing Law (No Toy Boxes)**
-   - For new work use `"version": 7` and `"shadowSize": 512` (production proof; use `1024` only when macro detail warrants the CPU cost).
+   - For new work use `"version": 8` and `"shadowSize": 512` (production proof; use `1024` only when macro detail warrants the CPU cost).
    - On `building` nodes, ALWAYS set `"detail": "architectural"`, `"spandrel": true`, `"scaleFigure": true` so every structure has a roof parapet + coping, penthouse core, HVAC units, recessed glass panes behind anodized mullions, transoms, louvers, column baseplates, truss gusset plates, sidewalk plinth, and human-scale silhouette.
    - On `truss` nodes, set `"gussets": true`.
    - On `member` plate girders, set `"profile": "i"`, `"stiffeners": 6` (or `8`).
@@ -47,7 +47,7 @@ Use this skill **every time** you plan, script, author, or upgrade a `meta.profi
 5. **Mandatory Pre-Render Verification Loop (Never Skip)**
    ```bash
    cd sdk
-   node --test mograph/three_scene/selftest.mjs                    # 29/29 Node and SwiftShader tests must pass
+   node --test mograph/three_scene/selftest.mjs                    # 32/32 Node and SwiftShader tests must pass
    python3 -m mograph.pro lint ../projects/<p>/edit.json           # must say: lint clean ✓
    python3 -m mograph.pro scene-sheet ../projects/<p>/edit.json -o ../projects/<p>/out/sheet.jpg
    # Inspect sheet.jpg visually: ZERO occluded anchors, ZERO text/tag overlap, crisp framing!
@@ -77,3 +77,35 @@ All architectural and construction geometry, finishes, and lighting are generate
 - Use `pool` for thick acrylic and animated tinted water, `bearing` for PTFE slip, and `glass_panel` for a transmitted pane with the head/slip and crack states separately keyed. Use similar framing for fixed and slotted joints. Use `building.roofOpening` where a bridge enters the parapet, and keep glazing crack cues on the +Z face. Three.js transmission is screen-space; limit overlapping translucent layers and verify optics at final output size.
 - When demonstrating torsion, show gold CM and blue CR, label exaggeration when relevant, and rotate with `arc_arrow` about the actual teaching pivot. Use `diagram` as a conceptual parabolic moment overlay, not as a computed response. Keep strength/failure claims separate from the art direction.
 - Run the full Node/SwiftShader test suite, `pro lint`, and `pro scene-sheet` on early and late states (12 frames for the six-shot v7 proof). Review the active anchor report *and* the storyboard. An automated pass doesn't validate geometry/label readability, light balance, Persian typography or narration. See `sdk/THREE_SCENE_GUIDE.md` for syntax and `projects/structural/edit_arch_v7.json` for the repeatable offline example.
+
+## 8. v8 Anti-Slideshow, Localized Cutaway & Visual Focus Laws (MANDATORY)
+
+Every v8 architectural/structural explainer MUST obey these 7 hard production laws. Violating them creates confusing, lifeless slideshows:
+
+1. **Zero Static Slides (Mandatory Continuous Motion):**
+   - Never leave `update()` empty or hold a shot frozen for 5–16 seconds.
+   - Every shot lasting `>= 2.5s` MUST animate BOTH **the 3D subject** (e.g., removing/dissolving a column, deflecting a cantilever beam, assembling rebar/jackets/bracing, flowing chevron load paths, creeping slabs, or pulsing highlights) AND **the camera** (smooth push-in, gentle orbit, or close-up tracking).
+   - `pro lint` on `version: 8` automatically flags static shots with zero camera/track motion.
+
+2. **Localized Cutaways Only (NO Full Building White-Out):**
+   - **NEVER** nuke the entire facade (`facade.visible = false`) or turn the entire building into washed-out milky semi-transparent white on a cream background—the viewer immediately loses spatial orientation and contrast.
+   - Keep **70–80% of the building solid and recognizable** with its real materials (optionally softening context with `dim: 0.45–0.65`) and open, peel, or ghost **ONLY the active corner/structural bay** being discussed.
+
+3. **Color-Coded Emissive Focus & Blinking Pulse (`focus`, `focusRole`, `focusPulse`):**
+   - Never leave active and inactive structural members the same dull gray.
+   - Use `focus` (`0..1`), `focusRole` (`"danger"` crimson, `"warning"` amber, `"solution"` emerald green, `"tension"` cobalt blue), and `focusPulse` (`1.5–3.0` Hz) — or `kit.pulseEmissive(mesh, 'danger'|'solution', t)` in custom scripts — so the target column, beam, or reinforcement visibly lights up and pulses to direct the viewer's eye immediately.
+
+4. **Mandatory Shot-Scale Variety & True Close-Ups (`close_up` / `macro_detail`):**
+   - Never keep 5–7 consecutive shots at the exact same distant full-building framing.
+   - Alternate framing across beats: `hero_establishing` (wide) → push-in to active corner → tight `close_up` (`zoom: 1.45`) or `macro_detail` on columns/beams/rebar/glazing joints → `top_oblique` or orbit to opposite face.
+
+5. **Eye-Friendly Studio Floor (`arch_checker` / `gridStyle: "checker"`):**
+   - Prefer `"studio": {"preset": "arch_checker"}` (or `grid: true, gridStyle: "checker" | "drafting"`) so pale concrete slabs and glass stand out comfortably against a soft matte architectural checkerboard floor instead of blinding flat white.
+
+6. **Non-Clipping Floating Annotations (`kit.floatingPin`, `kit.offsetArcRibbon`):**
+   - Pins (like CM/CR markers) and curved force ribbons are **floating diagram overlays**, NOT building parts. Never glue pins into walls or let curved arrows slice through slabs/balconies.
+   - Use `kit.floatingPin(...)` (hovering clearly above/outside geometry with a slim leader stem) and `kit.offsetArcRibbon(...)` (orbiting outside the building envelope with clear margin).
+
+7. **Moving-Assembly Rigging Hygiene & Chained Reference Continuity:**
+   - Parent all hardware (bolts, plates, channels) that belong to a moving/creeping slab directly to that moving group so bolts never detach and float in mid-air.
+   - When working from user-supplied chained reference images (`1..N`), treat them as **animated lookdev targets of ONE continuous 3D world**, never as frozen slides to copy statically.

@@ -36,7 +36,7 @@ const stateTypes={
   position:vector, rotation:vector, scale:v=>vector(v)&&v.every(positive),
   visible:v=>typeof v==='boolean', opacity:v=>num(v,0,1),
   value:v=>num(v,-100,100), progress:v=>num(v,0,1),
-  highlight:v=>num(v,0,1), stress:v=>num(v,0,1),
+  highlight:v=>num(v,0,1), stress:v=>num(v,0,1), focus:v=>num(v,0,1), dim:v=>num(v,0,1),
   pour:v=>num(v,0,1), cure:v=>num(v,0,1), crack:v=>num(v,0,1),
   sway:v=>vector(v,2)&&v.every(x=>num(x,-100,100)), torsion:v=>num(v,-1.57,1.57),
   peel:v=>num(v,0,1), clipOffset:v=>num(v,-200,200)
@@ -79,7 +79,7 @@ function validateKeys(keys,valid,id) {
 }
 export function validate(cfg) {
   keysOnly(cfg,['version','shots','script','shadowSize'],'three_scene');
-  check([1,2,3,4,5,6,7].includes(cfg.version),'three_scene.version must be 1–7');
+  check([1,2,3,4,5,6,7,8].includes(cfg.version),'three_scene.version must be 1–8');
   check(cfg.shadowSize===undefined||[256,512,1024,2048].includes(cfg.shadowSize),'invalid shadowSize');
   check(Array.isArray(cfg.shots)&&cfg.shots.length&&cfg.shots.length<=80,'expected 1–80 shots');
   let previous=-Infinity;
@@ -108,13 +108,13 @@ export function validate(cfg) {
       }
     }
     const studio=s.studio??{};
-    keysOnly(studio,['color','ground','center','radius','grid','preset','ibl','exposure'],`${s.id}.studio`);
-    for(const [k,v] of Object.entries(studio)) check(({color,exposure:v=>num(v,.5,2),preset:v=>Object.hasOwn(studios,v),ibl:v=>num(v,0,3),ground:Number.isFinite,center:vector,radius:positive,grid:v=>typeof v==='boolean'})[k](v),`${s.id}.studio.${k}: invalid value`);
+    keysOnly(studio,['color','ground','center','radius','grid','gridStyle','gridOpacity','preset','ibl','exposure'],`${s.id}.studio`);
+    for(const [k,v] of Object.entries(studio)) check(({color,exposure:v=>num(v,.5,2),preset:v=>Object.hasOwn(studios,v),ibl:v=>num(v,0,3),ground:Number.isFinite,center:vector,radius:positive,grid:v=>typeof v==='boolean',gridStyle:v=>['lines','checker','drafting'].includes(v),gridOpacity:v=>num(v,.02,1)})[k](v),`${s.id}.studio.${k}: invalid value`);
     check(Array.isArray(s.nodes)&&s.nodes.length<=300,`${s.id}: expected up to 300 nodes`);
     const ids=new Map(), anchors=new Set();
     for(const n of s.nodes) {
       check(n && has(fields,n.type),`${s.id}: unknown node type ${n?.type}`);
-      keysOnly(n,['id','type','parent','position','rotation','scale','visible','opacity','value','progress','highlight','stress','peel','peelDir','clip','clipOffset','color',...Object.keys(v6Props).filter(k=>v6Props[k].includes(n.type)),...fields[n.type]],n.id);
+      keysOnly(n,['id','type','parent','position','rotation','scale','visible','opacity','value','progress','highlight','stress','focus','focusRole','focusColor','focusPulse','dim','peel','peelDir','clip','clipOffset','color',...Object.keys(v6Props).filter(k=>v6Props[k].includes(n.type)),...fields[n.type]],n.id);
       check(typeof n.id==='string'&&/^[A-Za-z][\w-]*$/.test(n.id)&&!ids.has(n.id),`${s.id}: invalid or duplicate node id ${n.id}`);
       check(n.parent===undefined||ids.has(n.parent),`${n.id}: declare parent first`);
       for(const [k,v] of Object.entries(n)) {
@@ -124,7 +124,7 @@ export function validate(cfg) {
           steps:v=>Number.isInteger(v)&&num(v,3,24), landing:positive, mode:v=>['column','beam','slab'].includes(v),
           shoreHeight:v=>num(v,.25,50), waterLevel:v=>num(v,0,1), headGap:v=>num(v,0,2),
           angle:v=>Number.isFinite(v)&&Math.abs(v)>=.03&&Math.abs(v)<=2*Math.PI, startAngle:Number.isFinite,
-          color, rebarColor:color, stirrupColor:color, bevel:positive,
+          color, focusColor:color, focusRole:v=>has(kit.focusRoles,v), focusPulse:v=>num(v,0,12), rebarColor:color, stirrupColor:color, bevel:positive,
           finish:v=>['steel','concrete','brick','stone','wood','soil','asphalt'].includes(v), thickness:positive, shape:v=>['rect','round'].includes(v), baseplate:v=>typeof v==='boolean', trees:v=>typeof v==='boolean', kind:v=>['worker','tree','crane','excavator','excavation'].includes(v), pose:v=>['standing','inspecting','shovel'].includes(v), glassOpacity:v=>num(v,.05,.85),
           spandrel:v=>typeof v==='boolean', rebar:v=>typeof v==='boolean', gussets:v=>typeof v==='boolean', scaleFigure:v=>typeof v==='boolean', rail:v=>typeof v==='boolean', detail:v=>['standard','architectural'].includes(v), style:v=>['classic','pro','cone','chevron','ribbon'].includes(v), offset:vector, tickSize:positive,
           stiffeners:v=>Number.isInteger(v)&&num(v,1,24),
@@ -219,6 +219,9 @@ export function validate(cfg) {
       for(const [k,v] of Object.entries(map)) {
         if(k==='clipAxis') { check(vector(v)&&kit.vec(v).lengthSq()>0,`${id}.clipAxis: invalid vector`); continue; }
         if(k==='peelDir') { check(vector(v),`${id}.peelDir: invalid vector`); continue; }
+        if(k==='focusRole') { check(has(kit.focusRoles,v),`${id}.focusRole: invalid role`); continue; }
+        if(k==='focusColor') { check(color(v),`${id}.focusColor: invalid color`); continue; }
+        if(k==='focusPulse') { check(num(v,0,12),`${id}.focusPulse: invalid Hz`); continue; }
         check(has(stateTypes,k),`${id}: unknown track property ${k}`);
         check(!has(v6Props,k)||(!part&&v6Props[k].includes(type)),`${id}.${k}: unsupported track target`);
         validateKeys(v,stateTypes[k],`${id}.${k}`);
@@ -242,19 +245,26 @@ function appearance(m,entry) {
 const HIGHLIGHT=new T.Color('#f2b64a');
 const FRESH=new T.Color('#a3e635');
 const STRESS=new T.Color('#e53935');
-function paint(m,opacity,highlight,stress,clipPlane,cure) {
+const DIM_TONE=new T.Color('#8e959c');
+const _FOCUS=new T.Color();
+function paint(m,opacity,highlight,stress,clipPlane,cure,focus=0,focusHex=null,dim=0) {
   const a=m.userData.appearance, mat=m.material;
   mat.opacity=a.baseOpacity*opacity;
   const blend=a.transparent || opacity<.999;
   if(mat.transparent!==blend) {mat.transparent=blend;mat.needsUpdate=true;}
   mat.depthWrite=!blend && a.depthWrite;
-  if(a.color) mat.color.copy(a.color).lerp(FRESH,(1-cure)*.95).lerp(STRESS,stress*.72);
+  if(a.color) {
+    mat.color.copy(a.color).lerp(FRESH,(1-cure)*.95).lerp(STRESS,stress*.72);
+    if(dim>0) mat.color.lerp(DIM_TONE,dim*.55);
+    if(focus>0 && focusHex) mat.color.lerp(_FOCUS.set(focusHex),focus*.48);
+  }
   if(m.userData.concretePour) {
     mat.roughness=T.MathUtils.lerp(.38,a.roughness,cure);
     mat.metalness=a.metalness*cure;
   }
   if(a.emissive) {
     mat.emissive.copy(a.emissive).multiplyScalar(a.intensity).lerp(HIGHLIGHT,highlight).lerp(STRESS,stress*.55);
+    if(focus>0 && focusHex) mat.emissive.lerp(_FOCUS.set(focusHex),focus*.72);
     mat.emissiveIntensity=1;
   }
   const wantClip = clipPlane ? [clipPlane] : null;
@@ -273,6 +283,7 @@ const studios={
   blueprint_dark:['#334959','#e1edff','#8ac4f6',1.04],
   alabaster:['#f3eee5','#fff4e3','#d9eaff',.91],
   arch_editorial:['#f1efe9','#fff3e0','#d8e8fa',.92],
+  arch_checker:['#ece8df','#fff2de','#d6e6fa',.90],
   dark_engineering:['#18212d','#eef5ff','#6bb4ff',1.15]
 };
 export const shotPresets = Object.freeze({
@@ -281,21 +292,26 @@ export const shotPresets = Object.freeze({
   cutaway_reveal:    {azimuth:24, elevation:14, fov:30, padding:[.06,.20,.07,.21], zoom:1.12},
   elevation_clean:   {azimuth:3,  elevation:4,  fov:24, padding:[.05,.21,.05,.22], zoom:1.0},
   macro_detail:      {azimuth:32, elevation:18, fov:28, padding:[.07,.20,.08,.22], zoom:1.18},
+  close_up:          {azimuth:28, elevation:14, fov:26, padding:[.05,.18,.06,.20], zoom:1.45},
   top_oblique:       {azimuth:26, elevation:30, fov:30, padding:[.06,.20,.07,.22], zoom:1.05}
 });
 function makeStudio(def) {
-  const s=new T.Scene(), {preset='studio_light',ground=-.4,radius=12,center=[0,2,0],grid=false,ibl}=def.studio??{};
+  const s=new T.Scene(), {preset='studio_light',ground=-.4,radius=12,center=[0,2,0],grid=false,gridStyle,gridOpacity,ibl}=def.studio??{};
   const [bg,key,rimColor,strength]=studios[preset], color=def.studio?.color??bg;
   s.environmentIntensity=ibl??strength;
   s.background=new T.Color(color);
-  const editorial=preset==='alabaster';
+  const editorial=preset==='alabaster'||preset==='arch_checker';
   if(!editorial) s.fog=new T.Fog(color,radius*4,radius*8);
   const floor=kit.mesh(s,new T.PlaneGeometry(),new T.ShadowMaterial({color:'#324557',opacity:.23,depthWrite:false,fog:false}),
     [center[0],ground,center[2]],[radius*3,radius*3,1]);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;floor.renderOrder=-2;
-  if(grid) {
+  const wantChecker = gridStyle==='checker' || gridStyle==='drafting' || (preset==='arch_checker' && def.studio?.grid!==false && gridStyle!=='lines');
+  if(wantChecker) {
+    const cf=kit.checkerFloor(radius,{drafting:gridStyle==='drafting',opacity:gridOpacity??.86});
+    cf.position.set(center[0],ground+.003,center[2]);s.add(cf);
+  } else if(grid) {
     const g=new T.GridHelper(radius*8,Math.ceil(radius*8),'#9aa9ac','#a9b9c1');
-    g.position.set(center[0],ground+.005,center[2]);g.material.transparent=true;g.material.opacity=.22;s.add(g);
+    g.position.set(center[0],ground+.005,center[2]);g.material.transparent=true;g.material.opacity=gridOpacity??.22;s.add(g);
   }
   s.add(new T.HemisphereLight('#f2f8ff','#a7adba',editorial?.88:1.36));
   const l=new T.DirectionalLight(key,editorial?1.8:2.25);
@@ -354,7 +370,7 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
     }
     for(const e of targets) {
       const {n,root,state,parent}=e, tr=def.tracks?.[n.id]??{};
-      for(const [key,base] of Object.entries({position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],opacity:1,value:0,progress:1,highlight:0,stress:0,peel:0,visible:true,pour:1,cure:1,crack:0,sway:[0,0],torsion:0}))
+      for(const [key,base] of Object.entries({position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],opacity:1,value:0,progress:1,highlight:0,stress:0,focus:0,dim:0,peel:0,visible:true,pour:1,cure:1,crack:0,sway:[0,0],torsion:0}))
         state[key]=sample(tr[key],t,n[key]??base);
       const peelDir = tr.peelDir ?? n.peelDir ?? [0,0,2.5];
       root.position.set(
@@ -369,6 +385,18 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
       state.alpha=state.opacity*peelAlpha*(parent?.state.alpha??1);
       state.light=Math.max(state.highlight,parent?.state.light??0);
       state.stressVal=Math.max(state.stress,parent?.state.stressVal??0);
+      const pulseHz = tr.focusPulse ?? n.focusPulse ?? 0;
+      const pulseMul = pulseHz > 0 ? (.35 + .65*(.5 + .5*Math.sin(t*pulseHz*Math.PI*2))) : 1;
+      const localFocus = state.focus * pulseMul;
+      const localFocusHex = tr.focusColor ?? n.focusColor ?? kit.focusRoles[tr.focusRole ?? n.focusRole] ?? null;
+      if(localFocus >= (parent?.state.focusVal??0) && localFocus > 0) {
+        state.focusVal = localFocus;
+        state.focusHex = localFocusHex ?? parent?.state.focusHex ?? kit.focusRoles.accent;
+      } else {
+        state.focusVal = parent?.state.focusVal ?? 0;
+        state.focusHex = parent?.state.focusHex ?? localFocusHex;
+      }
+      state.dimVal = Math.max(state.dim, parent?.state.dimVal ?? 0);
       // Clipping plane (inherited from parent if not overridden)
       const hasClip = Boolean(n.clip || tr.clipOffset || n.clipOffset!==undefined);
       if(hasClip) {
@@ -387,7 +415,7 @@ export function buildShot(def,aspect,shadowSize=512,plugin) {
     for(const {update,state} of nodes.values()) update?.(state.value,state.progress,t,state);
     for(const [m,e] of drawables) {
       const cure=m.userData.concretePour?T.MathUtils.clamp(nodes.get(e.n.id.split('.')[0]).state.cure,0,1):1;
-      paint(m,e.state.alpha,e.state.light,e.state.stressVal,e.state.clip,cure);
+      paint(m,e.state.alpha,e.state.light,e.state.stressVal,e.state.clip,cure,e.state.focusVal,e.state.focusHex,e.state.dimVal);
     }
     s.updateMatrixWorld(true);
     for(const e of nodes.values()) if(e.n.attach) {

@@ -1,4 +1,4 @@
-# Structural scenes v7 · `technical_explainer`
+# Structural scenes v8 · `technical_explainer`
 
 Build a portrait Persian video from **one JSON edit**, with real Three.js geometry and a CPU camera/render path. Use this for structural diagrams and architectural explainers, not engineering design or structural analysis. Reference videos inform pacing and visual clarity; do not copy their stills, narration, claims, or brand identity. Talking heads still use `v14` and its Style Bank workflow.
 
@@ -50,7 +50,7 @@ python3 -m mograph.pro render "$S" --profile web -j 1 --chunk 10
 }
 ```
 
-## Core schema (versions 1–7 are accepted)
+## Core schema (versions 1–8 are accepted)
 
 Coordinate system: right-handed XYZ, **Y up**, positive Z toward a front-facing camera; modeling units are arbitrary (metres are conventional). `meta.duration` is seconds; dimensions must be even and exactly 9:16. Default 720×1280 at 30 fps; limits 64–2560 px, 1–60 fps, 600 seconds. `three_scene.shots` (1–80) are hard cuts, ordered strictly, first starting at zero. `shot.t` is absolute. Numbers on camera/track/card timelines are **shot local**; string anchors (`w:خرپا`, `w:خرپا#2`, `we:خرپا+0.20`) resolve to absolute edit time and then convert to local time. Word anchors follow VE normalization. `subtitles` is a list of non-overlapping absolute narration slots `{t,end,text,say?}`. `say` supplies phonetic/spoken wording. `audio.vo` and `source.words` can supply external narration/alignment instead: word-file times are absolute. Inline `subtitles[].words` are relative to their slot when not synthesizing.
 
@@ -188,3 +188,18 @@ python3 -m mograph.pro render "$S" --profile web --x264-preset ultrafast -j 2 --
 ```
 
 The proof is 23 seconds (690 frames), 720×1280 at 30 fps, with local Persian Piper narration and `max_tempo: 1.0`. The first run caches the voice model and VAD. This is an offline renderer; exported 30 fps does not imply 30 fps wall-clock throughput. Videos, contact sheets and reports are build outputs, not source files. Previous JSON examples (v2–v6) remain for regression and reference.
+
+## Schema v8 · Eye-friendly checkerboard studio, color-coded focus pulse & anti-slideshow QA
+
+Set `"three_scene": {"version": 8, ...}` (backwards-compatible with v1–v7) to unlock:
+
+- **Checkerboard & drafting studio floor:** `"studio": {"preset": "arch_checker"}` (or `gridStyle: "checker" | "drafting"`, `gridOpacity: 0.02..1`) renders a soft, radially faded matte architectural checkerboard floor so light concrete and glass stay crisp without eye strain.
+- **Color-coded emissive focus, blinking pulse & context dimming:** Track `focus` (`0..1`) with `focusRole` (`"danger"` `#e11d48`, `"warning"` `#f59e0b`, `"solution"` `#10b981`, `"tension"` `#0ea5e9`, `"accent"` `#d4942a`) or custom `focusColor` (`#rrggbb`), plus `focusPulse` (Hz, `0..12`) for live pulsing attention cues. Use `dim` (`0..1`) on surrounding context parts to lower their contrast without erasing or white-outing the building.
+- **Close-up cinematography preset:** `camera.fit.preset: "close_up"` (`fov: 26°`, `zoom: 1.45`) for tight framing on corners, columns, beams, and joints.
+- **Custom script kit helpers (`kit.*`):**
+  - `kit.checkerFloor(radius, opts)` — soft matte architectural checkerboard floor mesh.
+  - `kit.pulseEmissive(target, roleOrHex, t, opts)` — live sinusoidal emissive pulse on any mesh/group.
+  - `kit.floatingPin(parent, {pos, anchor, color, scale, bobAmp})` — non-clipping floating pin + leader stem + contact dot.
+  - `kit.offsetArcRibbon(parent, {center, radius, y, startAngle, endAngle, width, color})` — exterior non-clipping curved force ribbon with draw-on `update(progress, t)`.
+- **Chromium path support:** `worker.mjs` honors `VE_CHROMIUM_PATH` as well as `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` before falling back to system Chromium.
+- **v8 motion & framing lint:** `pro lint` warns on v8 shots `>= 3.0s` that have zero camera motion and zero animated tracks, and warns when multi-shot (`>= 4`) videos lack any close-up/macro/push-in framing.

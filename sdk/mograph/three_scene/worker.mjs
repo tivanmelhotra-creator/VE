@@ -9,7 +9,7 @@ let browser, page;
 
 function chromiumOpts() {
   const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox'];
-  const envPath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  const envPath=process.env.VE_CHROMIUM_PATH || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   if(envPath && existsSync(envPath)) return {executablePath:envPath, args};
   return {args};
 }
