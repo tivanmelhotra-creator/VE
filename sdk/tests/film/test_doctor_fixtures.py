@@ -41,6 +41,7 @@ SUB = [{'t0': 0, 't1': 3, 'text': 'سلام دنیا'}]
 
 L1 = {
     'K01': (F.film(meta={k: v for k, v in F.BASE['meta'].items() if k != 'engine'}), F.film()),
+    'K02': (F.film(meta={**F.BASE['meta'], 'template': True}), F.film()),
     'T01': (seconds(6, A, (3.5, 6, 'sag_closeup', {'az': [10, 2]})), seconds(6, A, B)),
     'T02': (F.film(titles=[{'t0': 0, 't1': 5, 'text': 'عنوان'}]), F.film(titles=[{'t0': 0, 't1': 6, 'text': 'عنوان'}])),
     'T03': (F.film(subs=[{'t0': 0, 't1': 0.5, 'text': 'سلام'}]), F.film(subs=SUB)),

@@ -8,7 +8,7 @@ from pathlib import Path
 import bpy
 
 from ..film import compiler, cues
-from . import compat
+from . import blocks_bpy, compat
 from . import lib as L
 
 class Context:
@@ -137,7 +137,11 @@ def build(project, data=None):
     scene.frame_start, scene.frame_end = 1, render['frames']
     L.studio()
     ctx = Context(project)
-    load_module(project / render['module']).build_world(ctx)
+    if render.get('blocks'):
+        blocks_bpy.build_blocks(ctx, render['blocks'])
+    mod_path = project / render['module']
+    if mod_path.is_file():
+        load_module(mod_path).build_world(ctx)
     bpy.context.view_layer.update()
     for obj, _ in ctx.entries.values():
         obj['tex_off'] = tuple(obj.matrix_world.translation)

@@ -1,0 +1,404 @@
+{
+  "schema": 1,
+  "meta": {
+    "id": "cantilever_brace_template",
+    "title": "مهاربند کنسول",
+    "template": true,
+    "engine": "blender",
+    "fps": 24,
+    "size": [
+      1080,
+      1920
+    ],
+    "duration": 24.0,
+    "narration": "assets/narration.mp3",
+    "disclaimer": "نمایش مفهومی؛ جایگزین محاسبات مهندس سازه نیست"
+  },
+  "style": {
+    "preset": "arch_studio",
+    "accent": "red"
+  },
+  "world": {
+    "blocks": [
+      {
+        "id": "plinth",
+        "type": "plinth",
+        "at": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "params": {
+          "size": [
+            9.6,
+            8.6
+          ],
+          "height": 0.46
+        }
+      },
+      {
+        "id": "tower",
+        "type": "rc_building",
+        "at": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "params": {
+          "storeys": 2,
+          "storey_h": 1.7,
+          "grid_x": [
+            -3.0,
+            0.0,
+            3.0
+          ],
+          "grid_y": [
+            -2.6,
+            0.0,
+            2.6
+          ],
+          "free_corner": "+x-y",
+          "facade": true,
+          "roof": true
+        }
+      },
+      {
+        "id": "load_arrow",
+        "type": "force_arrow",
+        "at": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "params": {
+          "a": [
+            3.0,
+            -2.6,
+            5.5
+          ],
+          "b": [
+            3.0,
+            -2.6,
+            4.25
+          ],
+          "role": "compression",
+          "form": "round"
+        }
+      },
+      {
+        "id": "brace",
+        "type": "x_brace",
+        "at": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "params": {
+          "bay": [
+            [
+              -3.0,
+              -2.6
+            ],
+            [
+              -3.0,
+              0.0
+            ]
+          ],
+          "z0": 0.0,
+          "storeys": 2,
+          "storey_h": 1.7,
+          "gusset": true
+        }
+      }
+    ]
+  },
+  "targets": {
+    "whole": {
+      "boxes": [
+        [
+          [
+            -3.8,
+            -3.4,
+            -0.46
+          ],
+          [
+            3.8,
+            3.4,
+            4.2
+          ]
+        ]
+      ]
+    },
+    "corner_focus": {
+      "boxes": [
+        [
+          [
+            1.6,
+            -3.2,
+            0.0
+          ],
+          [
+            3.6,
+            -1.6,
+            3.8
+          ]
+        ]
+      ]
+    },
+    "load_focus": {
+      "boxes": [
+        [
+          [
+            1.8,
+            -3.3,
+            1.8
+          ],
+          [
+            3.6,
+            -1.8,
+            5.7
+          ]
+        ]
+      ]
+    },
+    "brace_focus": {
+      "boxes": [
+        [
+          [
+            -3.6,
+            -3.1,
+            0.0
+          ],
+          [
+            -2.4,
+            0.5,
+            3.8
+          ]
+        ]
+      ]
+    }
+  },
+  "beats": [
+    {
+      "id": "b1",
+      "t0": 0.0,
+      "t1": 6.0,
+      "title": "ساختمان دوطبقه و گوشهٔ آزاد",
+      "tone": "ink",
+      "claim": "معرفی سازه و ستون گوشه"
+    },
+    {
+      "id": "b2",
+      "t0": 6.0,
+      "t1": 12.0,
+      "title": "حذف ستون و تمرکز بار",
+      "tone": "red",
+      "claim": "برداشتن ستون گوشه بار را روی لبه می‌اندازد"
+    },
+    {
+      "id": "b3",
+      "t0": 12.0,
+      "t1": 18.0,
+      "title": "اضافه کردن مهاربند ضربدری",
+      "tone": "teal",
+      "claim": "مهاربند ضربدری سختی جانبی را برمی‌گرداند"
+    },
+    {
+      "id": "b4",
+      "t0": 18.0,
+      "t1": 24.0,
+      "title": "تعادل نهایی سازه",
+      "tone": "teal",
+      "claim": "نمایش کل سازه پایدارشده"
+    }
+  ],
+  "shots": [
+    {
+      "id": "S01",
+      "t0": 0.0,
+      "t1": 3.0,
+      "grammar": "hero_low",
+      "target": "whole"
+    },
+    {
+      "id": "S02",
+      "t0": 3.0,
+      "t1": 6.0,
+      "grammar": "column_push",
+      "target": "corner_focus"
+    },
+    {
+      "id": "S03",
+      "t0": 6.0,
+      "t1": 9.2,
+      "grammar": "free_corner",
+      "target": "corner_focus"
+    },
+    {
+      "id": "S04",
+      "t0": 9.2,
+      "t1": 12.0,
+      "grammar": "sag_closeup",
+      "target": "load_focus"
+    },
+    {
+      "id": "S05",
+      "t0": 12.0,
+      "t1": 15.5,
+      "grammar": "fix_detail",
+      "target": "brace_focus"
+    },
+    {
+      "id": "S06",
+      "t0": 15.5,
+      "t1": 20.0,
+      "grammar": "gusset_macro",
+      "target": "brace_focus"
+    },
+    {
+      "id": "S07",
+      "t0": 20.0,
+      "t1": 24.0,
+      "grammar": "pull_out",
+      "target": "whole"
+    }
+  ],
+  "subs": [
+    {
+      "t0": 0.2,
+      "t1": 3.0,
+      "text": "این یک ساختمان بتنی دوطبقهٔ ساده است."
+    },
+    {
+      "t0": 3.4,
+      "t1": 5.8,
+      "text": "ستون گوشه بار سقف‌ها را به زمین می‌برد."
+    },
+    {
+      "t0": 6.2,
+      "t1": 9.0,
+      "text": "اگر ستون گوشه حذف شود، گوشه آزاد می‌ماند."
+    },
+    {
+      "t0": 9.4,
+      "t1": 11.8,
+      "text": "بار ثقلی روی کنسول و تیرها متمرکز می‌شود."
+    },
+    {
+      "t0": 12.2,
+      "t1": 15.0,
+      "text": "در دهانهٔ مقابل مهاربند ضربدری اضافه می‌کنیم."
+    },
+    {
+      "t0": 15.4,
+      "t1": 17.8,
+      "text": "قطرهای فولادی و ورق اتصال، سختی می‌سازند."
+    },
+    {
+      "t0": 18.2,
+      "t1": 23.6,
+      "text": "حالا سازه هم گوشهٔ باز دارد هم تعادل جانبی."
+    }
+  ],
+  "chips": [
+    {
+      "t0": 9.4,
+      "t1": 11.8,
+      "text": "بار گوشهٔ آزاد",
+      "tone": "red",
+      "anchor": "load_arrow.tail"
+    },
+    {
+      "t0": 15.4,
+      "t1": 17.8,
+      "text": "مهاربند ضربدری",
+      "tone": "teal",
+      "anchor": "brace.top"
+    }
+  ],
+  "cues": [
+    {
+      "at": 0.0,
+      "verb": "hide",
+      "node": "load_arrow"
+    },
+    {
+      "at": 0.0,
+      "verb": "hide",
+      "node": "brace"
+    },
+    {
+      "at": 1.0,
+      "verb": "pulse",
+      "node": "tower.corner_col",
+      "dur": 4.5,
+      "hz": 1.0
+    },
+    {
+      "at": 6.0,
+      "verb": "extract",
+      "node": "tower.corner_col",
+      "by": [
+        1.8,
+        -1.8,
+        0.0
+      ],
+      "dur": 1.6
+    },
+    {
+      "at": 8.0,
+      "verb": "ghost",
+      "node": "tower.facade",
+      "to": 0.65,
+      "dur": 0.8
+    },
+    {
+      "at": 9.2,
+      "verb": "show",
+      "node": "load_arrow"
+    },
+    {
+      "at": 9.2,
+      "verb": "draw",
+      "node": "load_arrow",
+      "dur": 1.8
+    },
+    {
+      "at": 12.0,
+      "verb": "hide",
+      "node": "load_arrow"
+    },
+    {
+      "at": 12.0,
+      "verb": "ghost",
+      "node": "tower.facade",
+      "to": 0.0,
+      "dur": 0.8
+    },
+    {
+      "at": 12.2,
+      "verb": "show",
+      "node": "brace"
+    },
+    {
+      "at": 12.2,
+      "verb": "draw",
+      "node": "brace.bars",
+      "dur": 2.4
+    },
+    {
+      "at": 15.2,
+      "verb": "pulse",
+      "node": "brace.gussets",
+      "dur": 2.6,
+      "hz": 1.0
+    },
+    {
+      "at": 18.5,
+      "verb": "pulse",
+      "node": "brace.bars",
+      "dur": 3.5,
+      "hz": 0.8
+    }
+  ]
+}

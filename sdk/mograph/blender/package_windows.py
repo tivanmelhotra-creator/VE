@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WINDOWS = HERE / 'windows'
-MODULES = ('__init__.py', 'compat.py', 'lib.py', 'speed.py', 'encode.py', 'plates.py', 'pipeline.py', 'adapter.py')
+MODULES = ('__init__.py', 'compat.py', 'lib.py', 'speed.py', 'encode.py', 'plates.py', 'pipeline.py', 'adapter.py', 'blocks_bpy.py')
 FILM = HERE.parent / 'film'
 AUDIO = ('.mp3', '.wav', '.m4a', '.ogg')
 sys.path.insert(0, str(HERE.parents[1]))
@@ -56,7 +56,8 @@ def build(project, out=None, with_narration=False):
             for f in [build_dir / 'film.compiled.json', *sorted((build_dir / 'plates').iterdir())]:
                 z.write(f, top + 'project/' + f.relative_to(project).as_posix())
         for name in ('film.json', 'scene.py'):
-            z.write(project / name, top + 'project/' + name)
+            if (project / name).is_file():
+                z.write(project / name, top + 'project/' + name)
         for f in sorted(assets.rglob('*')):
             part = f.relative_to(assets)
             if not f.is_file() or part.parts[0] in ('overlays', 'plates'):
