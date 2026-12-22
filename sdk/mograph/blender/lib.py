@@ -1,4 +1,4 @@
-"""bpy helpers shared by headless VE scenes (Blender 4.2 - 4.5 LTS).
+"""bpy helpers shared by headless VE scenes (Blender 3.4 - 5.x, see compat.py).
 
 Everything animated is stored as real keyframes (no Python handlers), so the saved
 .blend stays fully editable.  Two object properties drive every PBR material:
@@ -6,11 +6,12 @@ Everything animated is stored as real keyframes (no Python handlers), so the sav
   blink  0..1  red semantic emission
 """
 import math
-import os
 import random
 
 import bpy
 from mathutils import Vector
+
+from . import compat
 
 FPS = 24
 
@@ -47,8 +48,8 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
     mat.roughness, mat.metallic = rough, metal
-    mat.use_nodes = True
-    nt = mat.node_tree
+    mat['ve_alpha'] = float(alpha)                 # marks a ghostable material for split_materials()
+    nt = compat.node_tree(mat)
     nodes, link = nt.nodes, nt.links.new
     bsdf = nodes['Principled BSDF']
     out = nodes['Material Output']
@@ -93,7 +94,7 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     tint.inputs[7].default_value = srgb(glow)
     link(blink.outputs['Fac'], tint.inputs[0])
     link(tint.outputs[2], base)
-    bsdf.inputs['Emission Color'].default_value = srgb(glow if emit == 0 else color)
+    compat.emission_color(bsdf).default_value = srgb(glow if emit == 0 else color)
     strength = nodes.new('ShaderNodeMath')
     strength.operation = 'MULTIPLY_ADD'
     strength.inputs[1].default_value = 0.55
@@ -471,8 +472,9 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
     scene.world = world
-    world.use_nodes = True
-    nodes, link = world.node_tree.nodes, world.node_tree.links.new
+    world.color = srgb(backdrop)[:3]                  # what Workbench shows behind the model
+    tree = compat.node_tree(world)
+    nodes, link = tree.nodes, tree.links.new
     out = nodes['World Output']
     ambient = nodes['Background']
     ambient.inputs['Color'].default_value = srgb('#dfe4ea')
@@ -505,11 +507,12 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
 
 
 # ------------------------------------------------------------------ render / export
-def pick_device(scene):
-    """OPTIX -> CUDA -> HIP -> ONEAPI -> CPU."""
-    if os.environ.get('VE_FORCE_CPU'):
-        scene.cycles.device = 'CPU'
-        return 'CPU'
+class GpuError(RuntimeError):
+    pass
+
+
+def pick_device(scene, cpu_ok=False):
+    """OPTIX -> CUDA -> HIP -> ONEAPI -> METAL. CPU only when the user asked for it."""
     try:
         prefs = bpy.context.preferences.addons['cycles'].preferences
         for kind in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'):
@@ -526,6 +529,8 @@ def pick_device(scene):
             return kind
     except (KeyError, AttributeError, RuntimeError) as exc:
         print(f'[VE] GPU probe failed: {exc}')
+    if not cpu_ok:
+        raise GpuError('Cycles found no usable GPU')
     scene.cycles.device = 'CPU'
     return 'CPU'
 
@@ -544,40 +549,59 @@ def set_denoiser(scene, device):
 
 
 MODES = {
-    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'samples': 24},
-    'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'samples': 24},
-    'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'samples': 64},
-    'preview': {'engine': 'CYCLES', 'w': 432, 'h': 768, 'samples': 16},
-    'smoke': {'engine': 'CYCLES', 'w': 216, 'h': 384, 'samples': 2},      # tests only
+    'draft': {'engine': 'WORKBENCH', 'w': 360, 'h': 640, 'out': (540, 960), 'step': 2, 'samples': 0},
+    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 12},
+    'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24},
+    'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 64},
+    'smoke': {'engine': 'WORKBENCH', 'w': 180, 'h': 320, 'out': (180, 320), 'step': 2, 'samples': 0},  # tests only
 }
 
+# the EEVEE switches that --stage bench turns on one at a time
+TURBO = {'raytracing': False, 'fill_shadows': False, 'transparent_shadows': False}
 
-def configure(scene, mode):
+
+def eevee_settings(scene, samples, raytracing=False, fill_shadows=False, transparent_shadows=False):
+    scene.eevee.taa_render_samples = samples
+    compat.set_if(scene.eevee, use_raytracing=raytracing, use_fast_gi=True, use_gtao=True,
+                  shadow_ray_count=1, shadow_step_count=4, use_shadows=True, use_soft_shadows=True)
+    for obj in scene.objects:
+        if obj.type == 'LIGHT' and obj.name.startswith(('fill_cool', 'rim')):
+            obj.data.use_shadow = fill_shadows
+    for mat in bpy.data.materials:
+        if 've_alpha' not in mat:
+            continue
+        glass = mat['ve_alpha'] < 1
+        compat.set_if(mat, use_transparent_shadow=transparent_shadows)
+        if glass and 'shadow_method' in mat.bl_rna.properties:      # legacy EEVEE (3.4 - 4.1)
+            compat.set_if(mat, blend_method='HASHED', shadow_method='NONE')
+
+
+def configure(scene, mode, cpu_ok=False):
     cfg = MODES[mode]
-    scene.render.resolution_x, scene.render.resolution_y = cfg['w'], cfg['h']
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = 'PNG'
-    scene.render.image_settings.color_mode = 'RGB'
-    scene.render.use_sequencer = False
+    r = scene.render
+    r.resolution_x, r.resolution_y, r.resolution_percentage = cfg['w'], cfg['h'], 100
+    compat.output_format(r, 'PNG')
+    r.use_sequencer = False
     device = 'GPU-raster'
+    compat.engine(scene, cfg['engine'])
     if cfg['engine'] == 'EEVEE':
-        names = [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
-        scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in names else 'BLENDER_EEVEE'
-        scene.eevee.taa_render_samples = cfg['samples']
-        for attr in ('use_gtao', 'use_raytracing'):
-            if hasattr(scene.eevee, attr):
-                setattr(scene.eevee, attr, True)
+        eevee_settings(scene, cfg['samples'], **TURBO)
+    elif cfg['engine'] == 'WORKBENCH':
+        shading = scene.display.shading
+        shading.light, shading.color_type = 'STUDIO', 'OBJECT'
+        compat.set_if(shading, show_cavity=True, show_shadows=False, background_type='VIEWPORT',
+                      background_color=srgb('#f3f0e9')[:3])
+        compat.try_enum(scene.display, 'render_aa', 'FXAA')
     else:
-        scene.render.engine = 'CYCLES'
-        device = pick_device(scene)
+        device = pick_device(scene, cpu_ok)
         scene.cycles.samples = cfg['samples']
         scene.cycles.use_adaptive_sampling = True
         scene.cycles.adaptive_threshold = 0.03
         scene.cycles.max_bounces = 6
         scene.cycles.transparent_max_bounces = 24
-        scene.render.use_persistent_data = True
+        r.use_persistent_data = True
         print(f'[VE] denoiser: {set_denoiser(scene, device)}')
-    print(f"[VE] mode={mode} engine={scene.render.engine} device={device} {cfg['w']}x{cfg['h']}")
+    print(f"[VE] mode={mode} engine={r.engine} device={device} {cfg['w']}x{cfg['h']}", flush=True)
     return device
 
 

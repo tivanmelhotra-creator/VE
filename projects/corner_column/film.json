@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "meta": {
+    "id": "corner_column",
+    "engine": "blender",
+    "fps": 24,
+    "size": [1080, 1920],
+    "duration": 101.09,
+    "narration": "assets/narration.mp3",
+    "disclaimer": "نمایش مفهومی؛ جایگزین محاسبات مهندس سازه نیست"
+  }
+}
