@@ -58,7 +58,8 @@ def test_sculta_parts_and_clearance_gate(tmp_path):
 @pytest.mark.skipif(not BLENDER, reason="Blender not installed")
 def test_blender_geometry_qa_and_exports(tmp_path):
     base = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P"]
-    subprocess.run(base + [str(SDK / "mograph/blender/test_scene.py"), "--", str(PROJECT)], check=True)
+    subprocess.run(base + [str(SDK / "mograph/blender/doctor_bpy.py"), "--", str(PROJECT), str(tmp_path / "l2.json")],
+                   check=True)
     subprocess.run(base + [str(SDK / "mograph/blender/pipeline.py"), "--", "--project", str(PROJECT),
                            "--out", str(tmp_path), "--mode", "smoke", "--frames", "1-4"], check=True)
     subprocess.run(base + [str(SDK / "mograph/blender/pipeline.py"), "--", "--project", str(PROJECT),

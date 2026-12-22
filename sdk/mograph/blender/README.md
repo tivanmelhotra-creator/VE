@@ -25,7 +25,10 @@ A project is a folder with `film.json` (`meta`: id, fps, duration, narration), `
 - Encoding never renders. Old frames are renamed by `--fresh`, never deleted.
 - Cycles needs a GPU; CPU only with `--cpu-ok`.
 - Blender 3.4 - 5.x; version differences live only in `compat.py`.
-- QA without rendering: `blender -b --factory-startup --python-exit-code 1 -P test_scene.py -- DIR --sweep`
+- Compiled films (`film.json` with shots): camera, timing and motion are data; `scene.py` only provides
+  `build_world(ctx)`. CLI (with `PYTHONPATH=sdk`): `python3 -m mograph.film compile|doctor|sheet|render|package DIR`.
+- QA: `python3 -m mograph.film doctor DIR` (L1 data, L2 geometry, L3 draft pixels). Skipped checks are listed
+  as SKIPPED, never counted as passed. Set `BLENDER_BIN`, or `VE_BPY_PYTHON` to a Python with `bpy`.
 - Windows ZIP: `python3 package_windows.py --project DIR [--out out/name.zip] [--with-narration]` (needs Pillow).
 - Tests: `pytest sdk/tests/film` (set `BLENDER_BIN`, or use a Python with `bpy`);
   `Invoke-Pester sdk/tests/film/launcher.Tests.ps1`.

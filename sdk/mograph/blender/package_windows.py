@@ -13,10 +13,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WINDOWS = HERE / 'windows'
-MODULES = ('__init__.py', 'compat.py', 'lib.py', 'speed.py', 'encode.py', 'plates.py', 'pipeline.py')
+MODULES = ('__init__.py', 'compat.py', 'lib.py', 'speed.py', 'encode.py', 'plates.py', 'pipeline.py', 'adapter.py')
+FILM = HERE.parent / 'film'
 AUDIO = ('.mp3', '.wav', '.m4a', '.ogg')
-sys.path.insert(0, str(HERE))
-import plates  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))
+from mograph.film import compiler, plates  # noqa: E402
 
 
 def crlf(path):
@@ -47,6 +48,13 @@ def build(project, out=None, with_narration=False):
         z.writestr(top + 'mograph/__init__.py', '')
         for name in MODULES:
             z.write(HERE / name, top + 'mograph/blender/' + name)
+        for f in sorted([*FILM.glob('*.py'), *FILM.glob('*.json')]):
+            z.write(f, top + 'mograph/film/' + f.name)
+        if compiler.is_film(compiler.read(project)):
+            compiler.compile_project(project)          # the PC has no Pillow: ship the film and its text ready
+            build_dir = project / 'build'
+            for f in [build_dir / 'film.compiled.json', *sorted((build_dir / 'plates').iterdir())]:
+                z.write(f, top + 'project/' + f.relative_to(project).as_posix())
         for name in ('film.json', 'scene.py'):
             z.write(project / name, top + 'project/' + name)
         for f in sorted(assets.rglob('*')):

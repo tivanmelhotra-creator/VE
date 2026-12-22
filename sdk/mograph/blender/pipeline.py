@@ -16,6 +16,7 @@ import shutil
 import sys
 import time
 import traceback
+import types
 from pathlib import Path
 
 import bpy
@@ -55,6 +56,23 @@ def load_scene_module(project):
     return module
 
 
+def compiled(project):
+    """True for a film whose camera, timing and motion live in film.json (scene.py only builds the world)."""
+    return bool(read_json(project / 'film.json').get('shots'))
+
+
+def plates_of(project):
+    """Text plates of a compiled film; rebuilt when stale.  Never encodes a film without its text."""
+    from mograph.film import compiler
+    if not compiler.plates_current(project):
+        try:
+            compiler.compile_project(project)
+        except Exception as exc:
+            raise Fail('E_ENCODE', f'the text plates cannot be built: {exc}',
+                       'run: python3 -m mograph.film compile <project> (needs Pillow with libraqm)') from exc
+    return project / 'build' / 'plates'
+
+
 def _digest(files, extra=''):
     digest = hashlib.sha256(extra.encode())
     for f in files:
@@ -68,8 +86,11 @@ def _digest(files, extra=''):
 def render_parts(project, meta, mode):
     """What the frames depend on, split so a mismatch can be explained."""
     cfg = L.MODES[mode]
+    film = []
+    if compiled(project):
+        film = [project / 'film.json', *sorted((ROOT / 'mograph/film').glob('*.py')), HERE / 'adapter.py']
     return {
-        'scene': _digest([project / 'scene.py', *sorted((project / 'assets/parts').glob('*.glb'))],
+        'scene': _digest([project / 'scene.py', *film, *sorted((project / 'assets/parts').glob('*.glb'))],
                          f"{meta['fps']}/{meta['duration']}"),
         'engine code': _digest([HERE / 'lib.py', HERE / 'speed.py', HERE / 'compat.py']),
         'settings': json.dumps(cfg, sort_keys=True),
@@ -78,7 +99,8 @@ def render_parts(project, meta, mode):
 
 
 def overlay_key(project, audio):
-    files = sorted(f for d in ('overlays', 'plates') for f in (project / 'assets' / d).glob('*') if f.is_file())
+    folders = [project / 'assets/overlays', project / 'assets/plates', project / 'build/plates']
+    files = sorted(f for d in folders for f in d.glob('*') if f.is_file())
     return _digest(files + ([audio] if audio else []), 'audio' if audio else 'silent')
 
 
@@ -216,8 +238,16 @@ class Job:
 # ------------------------------------------------------------------ stages
 def build_scene(job):
     print('[VE] building scene ...', flush=True)
-    module = load_scene_module(job.project)
-    scene = module.build(job.project)
+    if compiled(job.project):
+        from mograph.blender import adapter
+        scene, _, data = adapter.build(job.project)
+        render = data['render']
+        module = types.SimpleNamespace(
+            BEATS=[tuple(b) for b in data['beats']], FBX_TIME=data['meta'].get('fbx_time', 0.0),
+            QA_FRAMES=[(s['id'], (s['f0'] + s['f1']) // 2 / render['fps']) for s in render['shots']])
+    else:
+        module = load_scene_module(job.project)
+        scene = module.build(job.project)
     if scene.frame_end != job.total:
         raise Fail('E_INPUT', f'scene.py ends at frame {scene.frame_end}, film.json gives {job.total}',
                    'make meta.duration match the scene')
@@ -312,7 +342,7 @@ def do_encode(job):
     if audio is None:
         print('[VE] WARNING: no narration, encoding a SILENT video', flush=True)
     assets = job.project / 'assets'
-    plates_dir = assets / 'plates'
+    plates_dir = plates_of(job.project) if compiled(job.project) else assets / 'plates'
     if not (plates_dir / 'plates.json').exists():
         plates_dir = None
         if (assets / 'overlays/overlays.json').exists():
@@ -335,6 +365,8 @@ def do_encode(job):
 def stills(job):
     module, scene = build_scene(job)
     prepare_render(job, scene)
+    if job.args.size:
+        scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in job.args.size.split('x'))
     if job.args.stills == 'qa':
         times = [t for _, t in module.QA_FRAMES]
     else:
@@ -477,6 +509,7 @@ def parse(argv):
     ap.add_argument('--keep-stale', action='store_true', help='reuse frames although the scene changed')
     ap.add_argument('--frames', help='A-B frame range')
     ap.add_argument('--stills', help='comma separated seconds, or "qa"')
+    ap.add_argument('--size', help='WxH of --stills')
     ap.add_argument('--audio', help='narration file, or "none"')
     ap.add_argument('--audio-ok', action='store_true', help='accept a length mismatch')
     ap.add_argument('--cpu-ok', action='store_true', help='allow slow CPU rendering in Cycles')
