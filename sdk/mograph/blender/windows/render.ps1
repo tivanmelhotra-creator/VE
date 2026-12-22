@@ -423,19 +423,27 @@ function Get-Estimate($Probe, [string]$Name) {
     return 'about {0} min' -f [Math]::Max(1, [int][Math]::Ceiling([double]$minutes))
 }
 
-function Select-Mode($DraftProbe) {
+function Select-Mode($DraftProbe, [switch]$AllowQuit) {
     $default = 'draft'
     if ($DraftProbe.state -eq 'complete') { $default = 'turbo' }
     $key = @{ fast = '1'; final = '2'; turbo = '3'; draft = '4' }
-    $names = @{ '1' = 'fast'; '2' = 'final'; '3' = 'turbo'; '4' = 'draft' }
+    $names = @{ '1' = 'fast'; '2' = 'final'; '3' = 'turbo'; '4' = 'draft'; 'Q' = 'quit' }
+    $promptLine = if ($AllowQuit) {
+        "  Q) Quit`nPress 1, 2, 3, 4 or Q:"
+    } else {
+        "Press 1, 2, 3 or 4. Starting '$default' automatically in 15 seconds..."
+    }
     $text = @"
 
   1) Fast    720p   Cycles, needs a good GPU         ($(Get-Estimate $DraftProbe 'fast'))
   2) Final   1080p  Cycles, best quality, slowest    ($(Get-Estimate $DraftProbe 'final'))
   3) Turbo   720p   EEVEE, much faster               ($(Get-Estimate $DraftProbe 'turbo'))
   4) Draft   540p   quick check of motion and text   ($(Get-Estimate $DraftProbe 'draft'))
-Press 1, 2, 3 or 4. Starting '$default' automatically in 15 seconds...
+$promptLine
 "@
+    if ($AllowQuit) {
+        return $names[(Read-Choice $text @('1', '2', '3', '4', 'Q') 'Q' 0)]
+    }
     return $names[(Read-Choice $text @('1', '2', '3', '4') $key[$default] 15)]
 }
 
@@ -582,7 +590,9 @@ function Invoke-Main {
             else { $done = Invoke-Film $info.Exe $chosen $plan $audioArgs }
             if ($done.Code -ne 0) { Say "Log file: $($script:LogPath)"; return 1 }
             if ($done.Mode -eq 'draft' -and (Test-Interactive) -and -not $Mode) {
-                if ((Read-Choice 'Draft is ready. Render Turbo now? [Y/N]' @('Y', 'N') 'N' 0) -eq 'Y') { $chosen = 'turbo'; continue }
+                Say 'Draft is ready. Choose the next render mode (or Q to quit):'
+                $next = Select-Mode (Invoke-Probe $info.Exe 'draft' $audioArgs) -AllowQuit
+                if ($next -ne 'quit') { $chosen = $next; continue }
             }
             Say "DONE. Output folder: $(Join-Path $Out $script:Id)"
             if (-not $NoOpen) { try { Invoke-Item -LiteralPath (Join-Path $Out $script:Id) } catch { } }
