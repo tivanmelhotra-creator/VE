@@ -510,6 +510,8 @@ def eevee_settings(scene, samples, raytracing=False, fill_shadows=False, transpa
             continue
         glass = mat['ve_alpha'] < 1
         compat.set_if(mat, use_transparent_shadow=transparent_shadows)
+        if glass:                                                   # dithered glass crawls at low sample counts
+            compat.set_if(mat, surface_render_method='BLENDED')
         if glass and 'shadow_method' in mat.bl_rna.properties:      # legacy EEVEE (3.4 - 4.1)
             compat.set_if(mat, blend_method='HASHED', shadow_method='NONE')
 
