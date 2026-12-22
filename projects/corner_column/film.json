@@ -346,7 +346,7 @@
   {"at": 24.85, "verb": "draw", "node": "flow_down", "dur": 1.4},
   {"at": 25.05, "verb": "pulse", "node": "pulse_edge", "hz": 1.25, "lo": 0.02, "hi": 0.45, "dur": 2.95},
   {"at": "@torsion", "verb": "deflect", "node": "sag", "to": 0.15, "dur": 0},
-  {"at": "@torsion", "verb": "twist", "node": "storey", "amp": 5.2, "bias": 3.0, "omega": 4.6, "cr": [-2.7, 2.3], "count": 5, "dur": 17.25},
+  {"at": "@torsion", "verb": "twist", "node": "storey", "amp": 3.5, "bias": 3.0, "omega": 0.9, "cr": [-2.7, 2.3], "count": 5, "dur": 17.25},
   {"at": 0, "verb": "hide", "node": "pins"},
   {"at": "@torsion+3", "verb": "show", "node": "pins"},
   {"at": 36.5, "verb": "draw", "node": "torsion_arc", "dur": 1.7},
