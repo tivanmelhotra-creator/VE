@@ -2,14 +2,14 @@
 import difflib
 import re
 
-from . import camera, cues, timing
+from . import blocks, camera, cues, timing
 
 KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
          'annotations'),
-    'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time'),
+    'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
     'style': ('preset', 'accent'),
-    'world': ('module', 'nodes'),
+    'world': ('module', 'nodes', 'blocks'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
     'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide'),
@@ -69,7 +69,10 @@ def validate(film):
                     found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
             if item.get('tone', 'ink') not in TONES:
                 found.append(problem(f'{where}.tone', 'unknown tone', f'use one of {", ".join(TONES)}'))
-    targets = film.get('targets', {})
+    block_problems = blocks.validate_blocks(film)
+    found.extend(block_problems)
+    derived_targets = blocks.expand_world_blocks(film)[0] if not block_problems else {}
+    targets = {**derived_targets, **film.get('targets', {})}
     for i, shot in enumerate(film.get('shots', [])):
         where = f'shots[{i}]'
         if shot.get('grammar') not in camera.GRAMMAR:

@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import camera, cues, layout, plates, schema, timing
+from . import blocks, camera, cues, layout, plates, schema, timing
 
 VERSION = 1
 HERE = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ def is_film(film):
 def source_key(project):
     digest = hashlib.sha256(str(VERSION).encode())
     for path in [Path(project) / 'film.json', Path(project) / 'timing.json',
-                 *(HERE / n for n in ('camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py'))]:
+                 *(HERE / n for n in ('blocks.py', 'camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py'))]:
         if path.is_file():
             digest.update(path.read_bytes().replace(b'\r\n', b'\n'))
     return digest.hexdigest()[:16]
@@ -38,6 +38,9 @@ class Film:
         self.film, problems = schema.times(film, words)
         if problems:
             raise CompileError(problems)
+        derived, self.blocks = blocks.expand_world_blocks(self.film)
+        if derived:
+            self.film = dict(self.film, targets={**derived, **self.film.get('targets', {})})
         meta = self.film['meta']
         self.fps = meta['fps']
         self.total = timing.frame_count(meta['duration'], self.fps)
@@ -92,17 +95,19 @@ class Film:
             centres.append((centre, radius))
             shots.append({'id': s['id'], 'grammar': s['grammar'], 'class': s['class'], 'f0': s['f0'], 'f1': s['f1'],
                           'points': [list(p) for p in s['points']], 'centre': list(centre), 'radius': radius})
-        rows = []
+        rows, rows_yup = [], []
         for f, pose in enumerate(self.poses):
             shot = next((i for i, s in enumerate(self.shots) if s['f0'] <= f < s['f1']), len(self.shots) - 1)
             centre, radius = centres[shot]
             near, far = camera.clip(pose, max(radius, 8.0 if abs(centre[0]) < 30 else 3.5), centre)
             rows.append([round(v, 6) for v in (*pose.loc, *pose.quat, pose.lens, near, far)])
+            loc_y, quat_y = camera.pose_yup(pose)
+            rows_yup.append([round(v, 6) for v in (*loc_y, *quat_y, pose.lens, near, far)])
         tracks = {node: {ch: cues.sparse(d) for ch, d in chans.items()} for node, chans in self.channels.items()}
         meta = self.film['meta']
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
-                'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows,
+                'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,
                            'channels': tracks, 'shots': shots, 'module': self.film.get('world', {}).get('module',
                                                                                                     'scene.py')}}
 

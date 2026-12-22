@@ -1,215 +1,247 @@
 {
- "type": "object",
- "additionalProperties": false,
- "properties": {
-  "schema": {
-   "const": 1
-  },
-  "meta": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "id": {
-     "type": "string",
-     "pattern": "^[a-z][a-z0-9_]{2,40}$"
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1
     },
-    "title": {},
-    "engine": {
-     "enum": [
-      "blender",
-      "three"
-     ]
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{2,40}$"
+        },
+        "title": {},
+        "engine": {
+          "enum": [
+            "blender",
+            "three"
+          ]
+        },
+        "fps": {},
+        "size": {},
+        "duration": {},
+        "narration": {},
+        "disclaimer": {},
+        "fbx_time": {},
+        "template": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "engine",
+        "fps",
+        "duration"
+      ]
     },
-    "fps": {},
-    "size": {},
-    "duration": {},
-    "narration": {},
-    "disclaimer": {},
-    "fbx_time": {}
-   },
-   "required": [
-    "id",
-    "engine",
-    "fps",
-    "duration"
-   ]
-  },
-  "style": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "preset": {},
-    "accent": {}
-   }
-  },
-  "world": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "module": {},
-    "nodes": {}
-   }
-  },
-  "targets": {
-   "type": "object",
-   "additionalProperties": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "nodes": {},
-     "boxes": {},
-     "points": {}
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {},
+        "accent": {}
+      }
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "module": {},
+        "nodes": {},
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "at": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "params": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "targets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {},
+          "boxes": {},
+          "points": {}
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {},
+          "t0": {},
+          "t1": {},
+          "title": {},
+          "tone": {},
+          "claim": {}
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {},
+          "t0": {},
+          "t1": {},
+          "grammar": {
+            "enum": [
+              "ab_pair",
+              "anchor_detail",
+              "beam_torsion",
+              "bolt_macro",
+              "brace_reveal",
+              "cage_overview",
+              "column_push",
+              "corner_stress",
+              "crack",
+              "creep_head",
+              "cutaway_frame",
+              "fix_detail",
+              "free_corner",
+              "gusset_macro",
+              "hero_low",
+              "jacket_pair",
+              "load_path",
+              "low_hero",
+              "orbit_wide",
+              "plan_top",
+              "pull_out",
+              "quake_low",
+              "rebar_sweep",
+              "sag_closeup",
+              "slip_macro",
+              "torsion_3q"
+            ]
+          },
+          "target": {},
+          "boxes": {},
+          "slide": {},
+          "az": {},
+          "el": {},
+          "lens": {},
+          "hide": {}
+        }
+      }
+    },
+    "cues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "verb",
+          "node"
+        ],
+        "properties": {
+          "verb": {
+            "enum": [
+              "assemble",
+              "creep",
+              "deflect",
+              "draw",
+              "extract",
+              "ghost",
+              "hide",
+              "pulse",
+              "show",
+              "twist"
+            ]
+          }
+        }
+      }
+    },
+    "subs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "t0": {},
+          "t1": {},
+          "text": {}
+        }
+      }
+    },
+    "chips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "t0": {},
+          "t1": {},
+          "text": {},
+          "tone": {},
+          "anchor": {},
+          "pos": {}
+        }
+      }
+    },
+    "titles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "t0": {},
+          "t1": {},
+          "text": {},
+          "tone": {}
+        }
+      }
+    },
+    "annotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lines": {},
+          "radius": {},
+          "t": {}
+        }
+      }
     }
-   }
   },
-  "beats": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "id": {},
-     "t0": {},
-     "t1": {},
-     "title": {},
-     "tone": {},
-     "claim": {}
-    }
-   }
-  },
-  "shots": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "id": {},
-     "t0": {},
-     "t1": {},
-     "grammar": {
-      "enum": [
-       "ab_pair",
-       "anchor_detail",
-       "beam_torsion",
-       "bolt_macro",
-       "brace_reveal",
-       "cage_overview",
-       "column_push",
-       "corner_stress",
-       "crack",
-       "creep_head",
-       "cutaway_frame",
-       "fix_detail",
-       "free_corner",
-       "gusset_macro",
-       "hero_low",
-       "jacket_pair",
-       "load_path",
-       "low_hero",
-       "orbit_wide",
-       "plan_top",
-       "pull_out",
-       "quake_low",
-       "rebar_sweep",
-       "sag_closeup",
-       "slip_macro",
-       "torsion_3q"
-      ]
-     },
-     "target": {},
-     "boxes": {},
-     "slide": {},
-     "az": {},
-     "el": {},
-     "lens": {},
-     "hide": {}
-    }
-   }
-  },
-  "cues": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "required": [
-     "at",
-     "verb",
-     "node"
-    ],
-    "properties": {
-     "verb": {
-      "enum": [
-       "assemble",
-       "creep",
-       "deflect",
-       "draw",
-       "extract",
-       "ghost",
-       "hide",
-       "pulse",
-       "show",
-       "twist"
-      ]
-     }
-    }
-   }
-  },
-  "subs": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "t0": {},
-     "t1": {},
-     "text": {}
-    }
-   }
-  },
-  "chips": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "t0": {},
-     "t1": {},
-     "text": {},
-     "tone": {},
-     "anchor": {},
-     "pos": {}
-    }
-   }
-  },
-  "titles": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "t0": {},
-     "t1": {},
-     "text": {},
-     "tone": {}
-    }
-   }
-  },
-  "annotations": {
-   "type": "object",
-   "additionalProperties": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "lines": {},
-     "radius": {},
-     "t": {}
-    }
-   }
-  }
- },
- "required": [
-  "schema",
-  "meta"
- ],
- "$schema": "https://json-schema.org/draft/2020-12/schema",
- "title": "VE film.json v1"
+  "required": [
+    "schema",
+    "meta"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VE film.json v1"
 }

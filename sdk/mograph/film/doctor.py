@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 SDK = HERE.parents[1]
 FLOOR_Z = -0.46
 CHECKS = {
-    1: ('K01', 'T01', 'T02', 'T03', 'T04', 'C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10',
+    1: ('K01', 'K02', 'T01', 'T02', 'T03', 'T04', 'C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10',
         'O01', 'O02', 'O03', 'O04', 'O05', 'A01', 'A02'),
     2: ('G01', 'G02', 'G03', 'G04', 'G05', 'G06', 'G07', 'G08', 'M01', 'M02', 'P01'),
     3: ('R01', 'R02', 'R03', 'R04'),
@@ -215,7 +215,22 @@ def check_activity(rep, solved):
                     round((f0 - end) / fps, 2), '<= 2.5 s')
         end = max(end, f1)
 
-def level1(rep, film, words=None):
+TEMPLATE_TITLE = 'مهاربند کنسول'
+
+def check_template_guard(rep, film, project=None):
+    rep.ran.add('K02')
+    meta = film.get('meta') or {}
+    is_tpl_dir = project is not None and Path(project).name == '_template'
+    if is_tpl_dir:
+        return
+    if meta.get('template') is True:
+        rep.add('K02', 'meta.template', 'project still carries template: true',
+                'remove "template": true from meta in film.json')
+    if meta.get('title') == TEMPLATE_TITLE:
+        rep.add('K02', 'meta.title', 'project still uses the template title',
+                'replace meta.title with your own film title')
+
+def level1(rep, film, words=None, project=None):
     """Returns the solved film, or None when the data cannot be solved."""
     meta = film.get('meta') or {}
     if meta.get('engine') not in ('blender', 'three'):
@@ -229,6 +244,7 @@ def level1(rep, film, words=None):
             rep.add('SCHEMA', p['where'], p['message'], p['fix'])
         return None
     rep.ran.update(CHECKS[1])
+    check_template_guard(rep, film, project)
     check_timing(rep, solved)
     check_cinematography(rep, solved)
     check_text(rep, solved)
@@ -428,7 +444,7 @@ def run(project, level=3, work=None, frames_out=None):
     work = Path(work or temp.name)
     work.mkdir(parents=True, exist_ok=True)
     try:
-        solved = level1(rep, film, words)
+        solved = level1(rep, film, words, project)
         for n in (2, 3):
             if n > level:
                 for check in CHECKS[n]:

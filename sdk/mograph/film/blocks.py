@@ -1,0 +1,562 @@
+"""Engine-neutral Block registry for VE compiled films (version 1).
+
+Every block declares:
+  - typed, bounded parameters with defaults and units
+  - pure anchors(params) -> {name: (x, y, z)} in Z-up metres (local to block `at`)
+  - pure bounds(params)  -> ((x0, y0, z0), (x1, y1, z1)) in Z-up metres (local to block `at`)
+  - tags: sub-part suffixes cues may address as "<block_id>.<tag>"
+  - channels: subset of CHANNELS animatable on this block
+
+No bpy or Three.js imports: used by schema, compiler, camera, doctor, parity tests, and SKILLS/02-blocks.md.
+"""
+from dataclasses import dataclass
+from typing import Any, Callable
+import math
+
+Vec3 = tuple[float, float, float]
+Box = tuple[Vec3, Vec3]
+
+CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag')
+
+
+@dataclass(frozen=True)
+class Param:
+    type: str                  # 'int', 'float', 'bool', 'str', 'vec2', 'vec3', 'list'
+    default: Any
+    min: float | None = None
+    max: float | None = None
+    unit: str = ''
+    help: str = ''
+    choices: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Block:
+    name: str
+    params: dict[str, Param]
+    anchors: Callable[[dict], dict[str, Vec3]]
+    bounds: Callable[[dict], Box]
+    tags: tuple[str, ...]
+    channels: tuple[str, ...]
+    summary: str = ''
+
+
+def _vadd(a: Vec3, b: Vec3) -> Vec3:
+    return (round(a[0] + b[0], 5), round(a[1] + b[1], 5), round(a[2] + b[2], 5))
+
+
+def _corner_signs(code: str) -> tuple[int, int]:
+    sx = 1 if '+x' in code else -1
+    sy = 1 if '+y' in code else -1
+    return sx, sy
+
+
+# ------------------------------------------------------------------ 14 v1 blocks
+def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
+    gx = p['grid_x']
+    gy = p['grid_y']
+    h = p['storeys'] * p['storey_h']
+    sx, sy = _corner_signs(p['free_corner'])
+    fc_x = max(gx) if sx > 0 else min(gx)
+    fc_y = max(gy) if sy > 0 else min(gy)
+    cx = (min(gx) + max(gx)) / 2
+    cy = (min(gy) + max(gy)) / 2
+    # Centre of rigidity shifts opposite the removed corner column
+    cr_x = cx - sx * (max(gx) - min(gx)) * 0.24
+    cr_y = cy - sy * (max(gy) - min(gy)) * 0.24
+    return {
+        'free_corner': (fc_x, fc_y, h * 0.5),
+        'cr': (cr_x, cr_y, h + 0.35),
+        'cm': (cx, cy, h + 0.35),
+        'roof': (cx, cy, h),
+    }
+
+
+def _rc_building_bounds(p: dict) -> Box:
+    gx, gy = p['grid_x'], p['grid_y']
+    h = p['storeys'] * p['storey_h'] + (1.2 if p['roof'] else 0.25)
+    pad = 0.35
+    return ((min(gx) - pad, min(gy) - pad, 0.0), (max(gx) + pad, max(gy) + pad, h))
+
+
+def _wall_opening_anchors(p: dict) -> dict[str, Vec3]:
+    w, h = p['size']
+    ox, oz, ow, oh = p['opening']
+    return {'center': (0.0, 0.0, h / 2), 'opening': (ox, 0.0, oz + oh / 2)}
+
+
+def _wall_opening_bounds(p: dict) -> Box:
+    w, h = p['size']
+    t = p['thickness']
+    return ((-w / 2, -t / 2, 0.0), (w / 2, t / 2, h))
+
+
+def _penthouse_anchors(p: dict) -> dict[str, Vec3]:
+    w, d, h = p['size']
+    return {'center': (0.0, 0.0, h / 2), 'window': (0.0, -d / 2, h * 0.55)}
+
+
+def _penthouse_bounds(p: dict) -> Box:
+    w, d, h = p['size']
+    return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+
+
+def _rebar_cage_anchors(p: dict) -> dict[str, Vec3]:
+    a, b = p['a'], p['b']
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+    return {'start': tuple(a), 'mid': mid, 'end': tuple(b)}
+
+
+def _rebar_cage_bounds(p: dict) -> Box:
+    a, b = p['a'], p['b']
+    sw, sh = p['section']
+    pad_xy, pad_z = sw / 2 + 0.05, sh / 2 + 0.05
+    return (
+        (min(a[0], b[0]) - pad_xy, min(a[1], b[1]) - pad_xy, min(a[2], b[2]) - pad_z),
+        (max(a[0], b[0]) + pad_xy, max(a[1], b[1]) + pad_xy, max(a[2], b[2]) + pad_z),
+    )
+
+
+def _anchor_bars_anchors(p: dict) -> dict[str, Vec3]:
+    pts = p['path']
+    mid = pts[len(pts) // 2]
+    return {'start': tuple(pts[0]), 'mid': tuple(mid), 'end': tuple(pts[-1])}
+
+
+def _anchor_bars_bounds(p: dict) -> Box:
+    pts = p['path']
+    r = p['radius'] + 0.08
+    xs, ys, zs = [q[0] for q in pts], [q[1] for q in pts], [q[2] for q in pts]
+    return ((min(xs) - r, min(ys) - r, min(zs) - r), (max(xs) + r, max(ys) + r, max(zs) + r))
+
+
+def _steel_jacket_anchors(p: dict) -> dict[str, Vec3]:
+    c = p['column']
+    h = p['height']
+    return {'base': (c[0], c[1], c[2]), 'mid': (c[0], c[1], c[2] + h / 2), 'top': (c[0], c[1], c[2] + h)}
+
+
+def _steel_jacket_bounds(p: dict) -> Box:
+    c = p['column']
+    h = p['height']
+    r = 0.32
+    return ((c[0] - r, c[1] - r, c[2]), (c[0] + r, c[1] + r, c[2] + h))
+
+
+def _x_brace_anchors(p: dict) -> dict[str, Vec3]:
+    a, b = p['bay']
+    z0 = p['z0']
+    z1 = z0 + p['storeys'] * p['storey_h']
+    mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    return {'base': (mx, my, z0), 'mid': (mx, my, (z0 + z1) / 2), 'top': (mx, my, z1)}
+
+
+def _x_brace_bounds(p: dict) -> Box:
+    a, b = p['bay']
+    z0 = p['z0']
+    z1 = z0 + p['storeys'] * p['storey_h']
+    pad = 0.18
+    return (
+        (min(a[0], b[0]) - pad, min(a[1], b[1]) - pad, z0),
+        (max(a[0], b[0]) + pad, max(a[1], b[1]) + pad, z1),
+    )
+
+
+def _glazing_head_anchors(p: dict) -> dict[str, Vec3]:
+    w = p['width']
+    return {'head': (0.0, 0.0, 1.35), 'pane': (0.0, 0.0, 0.65), 'center': (0.0, 0.0, 0.85)}
+
+
+def _glazing_head_bounds(p: dict) -> Box:
+    w = p['width']
+    return ((-w / 2 - 0.15, -0.35, 0.0), (w / 2 + 0.15, 0.35, 1.65))
+
+
+def _force_arrow_anchors(p: dict) -> dict[str, Vec3]:
+    a, b = tuple(p['a']), tuple(p['b'])
+    return {'tail': a, 'tip': b, 'mid': ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)}
+
+
+def _force_arrow_bounds(p: dict) -> Box:
+    a, b = p['a'], p['b']
+    pad = 0.18
+    return (
+        (min(a[0], b[0]) - pad, min(a[1], b[1]) - pad, min(a[2], b[2]) - pad),
+        (max(a[0], b[0]) + pad, max(a[1], b[1]) + pad, max(a[2], b[2]) + pad),
+    )
+
+
+def _moment_ring_anchors(p: dict) -> dict[str, Vec3]:
+    c = tuple(p['centre'])
+    return {'centre': c}
+
+
+def _moment_ring_bounds(p: dict) -> Box:
+    c, r = p['centre'], p['radius'] + 0.08
+    return ((c[0] - r, c[1] - r, c[2] - r), (c[0] + r, c[1] + r, c[2] + r))
+
+
+def _arc_ribbon_anchors(p: dict) -> dict[str, Vec3]:
+    c, r = p['centre'], p['radius']
+    a1 = math.radians(p['a1'])
+    tip = (c[0] + r * math.cos(a1), c[1] + r * math.sin(a1), c[2])
+    return {'centre': tuple(c), 'tip': tip}
+
+
+def _arc_ribbon_bounds(p: dict) -> Box:
+    c, r = p['centre'], p['radius'] + 0.12
+    return ((c[0] - r, c[1] - r, c[2] - 0.15), (c[0] + r, c[1] + r, c[2] + 0.15))
+
+
+def _map_pin_anchors(p: dict) -> dict[str, Vec3]:
+    x, y, z = p['at']
+    return {'head': (x, y, z), 'foot': (x, y, p['foot_z'])}
+
+
+def _map_pin_bounds(p: dict) -> Box:
+    x, y, z = p['at']
+    fz = p['foot_z']
+    r = 0.22
+    return ((x - r, y - r, min(z, fz)), (x + r, y + r, max(z, fz) + r))
+
+
+def _plinth_anchors(p: dict) -> dict[str, Vec3]:
+    return {'top': (0.0, 0.0, 0.0), 'base': (0.0, 0.0, -p['height'])}
+
+
+def _plinth_bounds(p: dict) -> Box:
+    w, d = p['size']
+    return ((-w / 2, -d / 2, -p['height']), (w / 2, d / 2, 0.0))
+
+
+def _ground_anchors(p: dict) -> dict[str, Vec3]:
+    return {'center': (0.0, 0.0, p['z'])}
+
+
+def _ground_bounds(p: dict) -> Box:
+    s = p['size']
+    return ((-s / 2, -s / 2, p['z'] - 0.05), (s / 2, s / 2, p['z']))
+
+
+REGISTRY: dict[str, Block] = {
+    b.name: b for b in (
+        Block(
+            name='rc_building',
+            summary='Multi-storey reinforced-concrete frame with optional facade, roof, and free corner',
+            params={
+                'storeys': Param('int', 5, 1, 12, 'fl', 'Number of storeys'),
+                'storey_h': Param('float', 1.7, 1.2, 4.0, 'm', 'Storey-to-storey height'),
+                'grid_x': Param('list', [-3.6, 0.0, 3.6], help='Column X grid lines (m)'),
+                'grid_y': Param('list', [-3.2, 0.0, 3.2], help='Column Y grid lines (m)'),
+                'free_corner': Param('str', '+x-y', choices=('+x-y', '-x-y', '+x+y', '-x+y'),
+                                     help='Corner column tagged as corner_col'),
+                'facade': Param('bool', True, help='Include exterior facade and glazing'),
+                'roof': Param('bool', True, help='Include parapet roof'),
+            },
+            anchors=_rc_building_anchors,
+            bounds=_rc_building_bounds,
+            tags=('corner_col', 'edge_col', 'inner_col', 'col', 'slab', 'corner_slab', 'beam',
+                  'corner_beam', 'facade', 'corner_glass', 'interior', 'roof', 'core'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'sag'),
+        ),
+        Block(
+            name='wall_opening',
+            summary='Wall panel with recessed window, door, or void opening',
+            params={
+                'size': Param('vec2', [3.6, 1.7], help='Wall width and height (m)'),
+                'thickness': Param('float', 0.20, 0.08, 0.6, 'm', 'Wall thickness'),
+                'opening': Param('list', [0.0, 0.4, 1.6, 1.0], help='Opening [x, z, w, h] (m)'),
+                'fill': Param('str', 'glass', choices=('glass', 'door', 'void'), help='Opening fill'),
+                'recess': Param('float', 0.06, 0.01, 0.2, 'm', 'Frame recess depth'),
+                'frame': Param('float', 0.05, 0.02, 0.15, 'm', 'Frame member width'),
+            },
+            anchors=_wall_opening_anchors,
+            bounds=_wall_opening_bounds,
+            tags=('wall', 'frame', 'glass'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'sag'),
+        ),
+        Block(
+            name='penthouse',
+            summary='Rooftop penthouse enclosure built from four wall_opening panels',
+            params={
+                'size': Param('vec3', [3.2, 2.6, 1.6], help='Width, depth, height (m)'),
+                'door': Param('bool', True, help='Include access door opening'),
+                'window': Param('bool', True, help='Include front recessed window'),
+            },
+            anchors=_penthouse_anchors,
+            bounds=_penthouse_bounds,
+            tags=('wall', 'frame', 'glass', 'roof'),
+            channels=('visible', 'ghost', 'blink', 'loc'),
+        ),
+        Block(
+            name='rebar_cage',
+            summary='Reinforcing bar cage with top/bottom longitudinal bars and closed stirrups',
+            params={
+                'a': Param('vec3', [0.0, -3.2, 1.7], help='Start point (m)'),
+                'b': Param('vec3', [3.6, -3.2, 1.7], help='End point (m)'),
+                'section': Param('vec2', [0.33, 0.47], help='Cage width and depth (m)'),
+                'top': Param('int', 4, 2, 8, '', 'Top longitudinal bars'),
+                'bottom': Param('int', 3, 2, 8, '', 'Bottom longitudinal bars'),
+                'stirrup_step': Param('float', 0.26, 0.10, 0.60, 'm', 'Stirrup spacing'),
+            },
+            anchors=_rebar_cage_anchors,
+            bounds=_rebar_cage_bounds,
+            tags=('bars', 'stirrups'),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='anchor_bars',
+            summary='Continuous hooked/back-span anchorage bars along a polyline path',
+            params={
+                'path': Param('list', [[-3.6, -3.2, 1.9], [0.0, -3.2, 1.9], [3.6, -3.2, 1.9]],
+                              help='Polyline points [[x,y,z], ...] (m)'),
+                'count': Param('int', 2, 1, 6, '', 'Parallel bar count'),
+                'radius': Param('float', 0.055, 0.015, 0.12, 'm', 'Bar radius'),
+            },
+            anchors=_anchor_bars_anchors,
+            bounds=_anchor_bars_bounds,
+            tags=('bar',),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='steel_jacket',
+            summary='Steel column strengthening jacket (L-angles, batten straps, bolts, base plate)',
+            params={
+                'column': Param('vec3', [0.0, -3.2, 0.0], help='Column base [x, y, z] (m)'),
+                'height': Param('float', 3.4, 1.0, 12.0, 'm', 'Jacket height'),
+                'battens': Param('int', 4, 2, 12, '', 'Number of batten strap rings'),
+            },
+            anchors=_steel_jacket_anchors,
+            bounds=_steel_jacket_bounds,
+            tags=('angles', 'battens', 'bolts', 'base'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'scale'),
+        ),
+        Block(
+            name='x_brace',
+            summary='Steel X-bracing bay with diagonals, posts, and gusset plates',
+            params={
+                'bay': Param('list', [[-3.6, -3.2], [-3.6, 0.0]], help='Bay end columns [[x0,y0], [x1,y1]] (m)'),
+                'z0': Param('float', 0.0, -2.0, 20.0, 'm', 'Base elevation'),
+                'storeys': Param('int', 2, 1, 10, 'fl', 'Number of braced storeys'),
+                'storey_h': Param('float', 1.7, 1.2, 4.0, 'm', 'Storey height'),
+                'gusset': Param('bool', True, help='Include corner gusset plates'),
+            },
+            anchors=_x_brace_anchors,
+            bounds=_x_brace_bounds,
+            tags=('bars', 'gussets', 'posts'),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='glazing_head',
+            summary='Glazing head-track detail comparing rigid vs sliding slip-joint head',
+            params={
+                'mode': Param('str', 'sliding', choices=('rigid', 'sliding'), help='Head connection type'),
+                'width': Param('float', 2.5, 1.0, 5.0, 'm', 'Frame width'),
+            },
+            anchors=_glazing_head_anchors,
+            bounds=_glazing_head_bounds,
+            tags=('slab', 'track', 'pane', 'strip', 'cracks'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
+        ),
+        Block(
+            name='force_arrow',
+            summary='3D structural force / load / reaction arrow with role colour',
+            params={
+                'a': Param('vec3', [3.6, -3.2, 4.5], help='Tail point [x, y, z] (m)'),
+                'b': Param('vec3', [3.6, -3.2, 2.2], help='Tip point [x, y, z] (m)'),
+                'role': Param('str', 'compression',
+                              choices=('tension', 'compression', 'uplift', 'restraint', 'load'),
+                              help='Structural colour role'),
+                'form': Param('str', 'round', choices=('round', 'flat'), help='Arrow cross-section'),
+            },
+            anchors=_force_arrow_anchors,
+            bounds=_force_arrow_bounds,
+            tags=('stem', 'tip'),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='moment_ring',
+            summary='Curved bending-moment or torsion indicator ring around an axis',
+            params={
+                'centre': Param('vec3', [0.0, 0.0, 2.0], help='Ring centre [x, y, z] (m)'),
+                'axis': Param('str', 'x', choices=('x', 'y', 'z'), help='Normal axis'),
+                'radius': Param('float', 0.46, 0.15, 2.5, 'm', 'Ring radius'),
+            },
+            anchors=_moment_ring_anchors,
+            bounds=_moment_ring_bounds,
+            tags=('ring',),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='arc_ribbon',
+            summary='Offset circular arc ribbon with arrowhead for rotation/torsion diagrams',
+            params={
+                'centre': Param('vec3', [-1.5, 1.5, 9.0], help='Arc centre [x, y, z] (m)'),
+                'radius': Param('float', 3.4, 0.5, 12.0, 'm', 'Arc radius'),
+                'a0': Param('float', -45.0, -360.0, 360.0, 'deg', 'Start angle'),
+                'a1': Param('float', 35.0, -360.0, 360.0, 'deg', 'End angle'),
+            },
+            anchors=_arc_ribbon_anchors,
+            bounds=_arc_ribbon_bounds,
+            tags=('body', 'head'),
+            channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        ),
+        Block(
+            name='map_pin',
+            summary='Floating pin with vertical stem and spherical head (e.g. CR / CM)',
+            params={
+                'at': Param('vec3', [0.0, 0.0, 9.6], help='Pin head position [x, y, z] (m)'),
+                'foot_z': Param('float', 8.5, -5.0, 50.0, 'm', 'Stem base Z'),
+                'role': Param('str', 'restraint',
+                              choices=('tension', 'compression', 'uplift', 'restraint', 'load'),
+                              help='Pin colour role'),
+            },
+            anchors=_map_pin_anchors,
+            bounds=_map_pin_bounds,
+            tags=('stem', 'ball'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'scale'),
+        ),
+        Block(
+            name='plinth',
+            summary='Architectural diorama plinth beneath the structure',
+            params={
+                'size': Param('vec2', [10.0, 9.0], help='Plinth width and depth (m)'),
+                'height': Param('float', 0.46, 0.1, 2.0, 'm', 'Plinth thickness'),
+            },
+            anchors=_plinth_anchors,
+            bounds=_plinth_bounds,
+            tags=('base',),
+            channels=('visible', 'ghost'),
+        ),
+        Block(
+            name='ground',
+            summary='Seamless studio ground plane',
+            params={
+                'size': Param('float', 260.0, 20.0, 1000.0, 'm', 'Plane diameter'),
+                'z': Param('float', -0.46, -5.0, 5.0, 'm', 'Ground elevation'),
+            },
+            anchors=_ground_anchors,
+            bounds=_ground_bounds,
+            tags=('base',),
+            channels=('visible',),
+        ),
+    )
+}
+
+
+def resolve_params(kind: str, raw: dict | None = None) -> dict:
+    """Fill defaults for a block type; does not mutate raw."""
+    spec = REGISTRY[kind]
+    out = {k: p.default for k, p in spec.params.items()}
+    if raw:
+        out.update(raw)
+    return out
+
+
+def validate_blocks(film: dict) -> list[dict]:
+    """Validate world.blocks entries, returning schema-style problem dicts."""
+    import difflib
+    problems = []
+    seen = set()
+    for i, entry in enumerate(film.get('world', {}).get('blocks', []) or []):
+        where = f'world.blocks[{i}]'
+        if not isinstance(entry, dict):
+            problems.append({'where': where, 'message': 'block must be an object',
+                             'fix': 'use {"id": "...", "type": "...", "params": {...}}'})
+            continue
+        bid = entry.get('id')
+        kind = entry.get('type')
+        if not isinstance(bid, str) or not bid:
+            problems.append({'where': f'{where}.id', 'message': 'block id is missing',
+                             'fix': 'set a unique block id like "tower"'})
+        elif bid in seen:
+            problems.append({'where': f'{where}.id', 'message': f'duplicate block id "{bid}"',
+                             'fix': 'give every block a unique id'})
+        else:
+            seen.add(bid)
+        if kind not in REGISTRY:
+            near = difflib.get_close_matches(str(kind), list(REGISTRY), 1, 0.0)
+            hint = f'use "{near[0]}"' if near else f'choose from {", ".join(sorted(REGISTRY))}'
+            problems.append({'where': f'{where}.type', 'message': f'unknown block type {kind!r}', 'fix': hint})
+            continue
+        spec = REGISTRY[kind]
+        at = entry.get('at', [0.0, 0.0, 0.0])
+        if not (isinstance(at, (list, tuple)) and len(at) == 3 and all(isinstance(v, (int, float)) for v in at)):
+            problems.append({'where': f'{where}.at', 'message': 'at must be [x, y, z]',
+                             'fix': 'set at to a 3-number list in metres'})
+        for k, v in (entry.get('params') or {}).items():
+            if k not in spec.params:
+                near = difflib.get_close_matches(k, list(spec.params), 1, 0.0)
+                hint = f'rename to "{near[0]}" or delete it' if near else 'delete unknown parameter'
+                problems.append({'where': f'{where}.params.{k}',
+                                 'message': f'unknown param "{k}" for {kind}', 'fix': hint})
+                continue
+            ps = spec.params[k]
+            if ps.type in ('int', 'float'):
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be a number',
+                                     'fix': f'use default {ps.default}'})
+                else:
+                    if ps.min is not None and v < ps.min:
+                        problems.append({'where': f'{where}.params.{k}',
+                                         'message': f'{k}={v} below min {ps.min}', 'fix': f'set {k} >= {ps.min}'})
+                    if ps.max is not None and v > ps.max:
+                        problems.append({'where': f'{where}.params.{k}',
+                                         'message': f'{k}={v} above max {ps.max}', 'fix': f'set {k} <= {ps.max}'})
+            elif ps.type == 'bool' and not isinstance(v, bool):
+                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be true or false',
+                                 'fix': f'set {k} to {str(ps.default).lower()}'})
+            elif ps.type == 'str':
+                if not isinstance(v, str) or (ps.choices and v not in ps.choices):
+                    problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}={v!r}',
+                                     'fix': f'use one of {", ".join(ps.choices)}'})
+            elif ps.type == 'vec2' and not (isinstance(v, (list, tuple)) and len(v) == 2):
+                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y]',
+                                 'fix': f'use {ps.default}'})
+            elif ps.type == 'vec3' and not (isinstance(v, (list, tuple)) and len(v) == 3):
+                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y, z]',
+                                 'fix': f'use {ps.default}'})
+    return problems
+
+
+def expand_world_blocks(film: dict) -> tuple[dict, list[dict]]:
+    """Compute world-space bounds and anchors for all world.blocks.
+
+    Returns (derived_targets, resolved_blocks).
+    Each block produces target `<id>` (boxes=[bounds]) and `<id>.<anchor>` (points=[anchor_xyz]).
+    """
+    derived: dict[str, dict] = {}
+    resolved: list[dict] = []
+    for entry in film.get('world', {}).get('blocks', []) or []:
+        bid, kind = entry['id'], entry['type']
+        spec = REGISTRY[kind]
+        at = tuple(float(v) for v in entry.get('at', (0.0, 0.0, 0.0)))
+        params = resolve_params(kind, entry.get('params'))
+        lo, hi = spec.bounds(params)
+        wbox = [list(_vadd(lo, at)), list(_vadd(hi, at))]
+        wanchors = {aname: list(_vadd(pt, at)) for aname, pt in spec.anchors(params).items()}
+        derived[bid] = {'boxes': [wbox]}
+        for aname, pt in wanchors.items():
+            derived[f'{bid}.{aname}'] = {'points': [pt]}
+        resolved.append({
+            'id': bid,
+            'type': kind,
+            'at': list(at),
+            'params': params,
+            'bounds': wbox,
+            'anchors': wanchors,
+            'tags': list(spec.tags),
+        })
+    return derived, resolved
+
+
+def markdown_table() -> str:
+    """Generate the Markdown block table for SKILLS/02-blocks.md directly from REGISTRY."""
+    rows = ['| Block | Key params (default) | Tags | Anchors |', '|---|---|---|---|']
+    for name, b in REGISTRY.items():
+        p_str = ', '.join(f'`{k}`={p.default}' for k, p in list(b.params.items())[:4])
+        t_str = ' '.join(f'`{t}`' for t in b.tags[:5]) + (' …' if len(b.tags) > 5 else '')
+        sample_anchors = list(b.anchors(resolve_params(name)).keys())
+        a_str = ' '.join(f'`{a}`' for a in sample_anchors)
+        rows.append(f'| `{name}` | {p_str} | {t_str} | {a_str} |')
+    return '\n'.join(rows)

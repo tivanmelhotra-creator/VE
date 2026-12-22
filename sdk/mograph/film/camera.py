@@ -200,3 +200,11 @@ def bake(film, shots=None):
         if poses[f] is None:
             poses[f] = poses[f - 1] if f else shot_pose(shots[0], shots[0]['f0'])
     return poses
+
+def z2y(v):
+    """Rotate a Blender Z-up vector by -90 deg around X into Three.js Y-up: (x, y, z) -> (x, z, -y)."""
+    return (v[0], v[2], -v[1])
+
+def pose_yup(pose):
+    """Numerical Z-up -> Three.js Y-up camera pose: (loc_y, quat_wxyz_y)."""
+    return z2y(pose.loc), quaternion(z2y(pose.right), z2y(pose.up), z2y(pose.fwd))
