@@ -85,11 +85,14 @@ def ffmpeg_encode(exe, codec, frames_dir, numbers, plates_dir, audio, output, si
             listing += [f'file f{n:05d}.png', f'duration {1 / fps:.7f}']
         (frames_dir / 'frames.ffconcat').write_text('\n'.join(listing) + '\n', encoding='ascii')
         cmd += ['-f', 'concat', '-safe', '0', '-i', 'frames.ffconcat']
-    base = f'[0:v]scale={w}:{h}:flags=bilinear,format=gbrp[b]'
+    # concat rounds image timestamps to 1/25 s, so both inputs are re-stamped by frame count
+    base = f'[0:v]settb=1/{fps},setpts=N,scale={w}:{h}:flags=bilinear,format=gbrp[b]'
     graph = f'{base};[b]'
     if plates_dir:
         cmd += ['-f', 'concat', '-safe', '0', '-i', str(plates_dir / 'plates.ffconcat')]
-        graph = (f'[1:v]fps={fps},scale={w}:{h}:flags=lanczos,format=rgba[o];{base};'
+        # plates are cut on timeline frames: expand to that rate, then keep the frames that were rendered
+        graph = (f"[1:v]fps={fps * step},select='not(mod(n,{step}))',settb=1/{fps},setpts=N,"
+                 f'scale={w}:{h}:flags=lanczos,format=rgba[o];{base};'
                  f'[b][o]overlay=0:0:eof_action=repeat:format=gbrp,')
     graph += ('scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,'
               'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]')
@@ -104,7 +107,7 @@ def ffmpeg_encode(exe, codec, frames_dir, numbers, plates_dir, audio, output, si
     else:
         cmd += ['-c:v', codec, '-preset', 'p5', '-cq', '19']
     cmd += ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-r', str(fps),
-            '-t', f'{len(numbers) / fps:.6f}', '-movflags', '+faststart', str(output)]
+            '-frames:v', str(len(numbers)), '-t', f'{len(numbers) / fps:.6f}', '-movflags', '+faststart', str(output)]
     report = Progress('encode', len(numbers))
     errors = output.with_suffix('.ffmpeg.txt')
     with open(errors, 'w', encoding='utf-8') as err:
