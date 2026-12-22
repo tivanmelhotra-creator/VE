@@ -111,6 +111,8 @@ def batch_static(scene):
         keeper.modifiers.clear()
         keeper.data = mesh
         keeper.matrix_parent_inverse = Matrix()
+        if 'tex_off' in keeper:                  # the joined mesh is in parent space now
+            keeper['tex_off'] = tuple(keeper.parent.matrix_world.translation) if keeper.parent else (0.0, 0.0, 0.0)
         keeper.location, keeper.rotation_euler, keeper.scale = (0, 0, 0), (0, 0, 0), (1, 1, 1)
         for obj in members[1:]:
             bpy.data.objects.remove(obj)

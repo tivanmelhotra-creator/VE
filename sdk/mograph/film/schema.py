@@ -1,0 +1,147 @@
+"""film.json (schema 1) validation: every problem comes with a fix hint.  film.schema.json mirrors this."""
+import difflib
+import re
+
+from . import camera, cues, timing
+
+KEYS = {
+    '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
+         'annotations'),
+    'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time'),
+    'style': ('preset', 'accent'),
+    'world': ('module', 'nodes'),
+    'targets': ('nodes', 'boxes', 'points'),
+    'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
+    'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide'),
+    'subs': ('t0', 't1', 'text'),
+    'titles': ('t0', 't1', 'text', 'tone'),
+    'chips': ('t0', 't1', 'text', 'tone', 'anchor', 'pos'),
+    'annotations': ('lines', 'radius', 't'),
+}
+TONES = ('ink', 'red', 'teal', 'blue', 'amber')
+FORBIDDEN = ('keyframe_insert', 'cameras.new', 'bpy.app.version')
+
+def problem(where, message, fix):
+    return {'where': where, 'message': message, 'fix': fix}
+
+def unknown(found, data, section, where):
+    allowed = KEYS[section]
+    for key in data:
+        if key not in allowed:
+            near = difflib.get_close_matches(key, allowed, 1, 0.0)
+            found.append(problem(f'{where}.{key}'.lstrip('.'), f'unknown key "{key}"',
+                                 f'rename it to "{near[0]}" or delete it'))
+
+def validate(film):
+    """List of problems; empty means the film can be compiled."""
+    found = []
+    if not isinstance(film, dict):
+        return [problem('', 'film.json must hold an object', 'see film.schema.json')]
+    unknown(found, film, '', '')
+    if film.get('schema') != 1:
+        found.append(problem('schema', 'schema must be 1', 'add "schema": 1'))
+    meta = film.get('meta')
+    if not isinstance(meta, dict):
+        return found + [problem('meta', 'meta is missing', 'add meta with id, engine, fps, duration')]
+    unknown(found, meta, 'meta', 'meta')
+    if not re.match(r'^[a-z][a-z0-9_]{2,40}$', str(meta.get('id', ''))):
+        found.append(problem('meta.id', f'bad id {meta.get("id")!r}', 'use ^[a-z][a-z0-9_]{2,40}$'))
+    if meta.get('engine') not in ('blender', 'three'):
+        found.append(problem('meta.engine', 'engine is required', 'set meta.engine to "blender" or "three"'))
+    for key in ('fps', 'duration'):
+        if not isinstance(meta.get(key), (int, float)) or meta.get(key, 0) <= 0:
+            found.append(problem(f'meta.{key}', f'{key} must be a positive number', f'set meta.{key}'))
+    for section in ('style', 'world'):
+        if section in film:
+            unknown(found, film[section], section, section)
+    for name, target in film.get('targets', {}).items():
+        unknown(found, target, 'targets', f'targets.{name}')
+    for name, item in film.get('annotations', {}).items():
+        unknown(found, item, 'annotations', f'annotations.{name}')
+    for section in ('beats', 'shots', 'subs', 'titles', 'chips'):
+        for i, item in enumerate(film.get(section, [])):
+            where = f'{section}[{i}]'
+            unknown(found, item, section, where)
+            required = {'beats': ('id', 't0', 't1'), 'shots': ('id', 't0', 't1', 'grammar')}.get(
+                section, ('t0', 't1', 'text'))
+            for key in required:
+                if key not in item:
+                    found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
+            if item.get('tone', 'ink') not in TONES:
+                found.append(problem(f'{where}.tone', 'unknown tone', f'use one of {", ".join(TONES)}'))
+    targets = film.get('targets', {})
+    for i, shot in enumerate(film.get('shots', [])):
+        where = f'shots[{i}]'
+        if shot.get('grammar') not in camera.GRAMMAR:
+            near = difflib.get_close_matches(str(shot.get('grammar')), list(camera.GRAMMAR), 1, 0.0)
+            found.append(problem(f'{where}.grammar', f'unknown grammar {shot.get("grammar")!r}', f'use "{near[0]}"'))
+        subjects = [k for k in ('target', 'boxes', 'slide') if k in shot]
+        if len(subjects) != 1:
+            found.append(problem(where, f'needs exactly one of target/boxes/slide, has {subjects}',
+                                 'keep one subject'))
+        names = shot.get('target', [])
+        for name in [names] if isinstance(names, str) else names:
+            if name not in targets:
+                found.append(problem(f'{where}.target', f'no target "{name}"', f'add targets.{name}'))
+        for key in ('el',):
+            if key in shot and max(shot[key]) > camera.MAX_ELEVATION:
+                found.append(problem(f'{where}.el', 'elevation above 82', 'use at most 82 degrees'))
+    for i, cue in enumerate(film.get('cues', [])):
+        where = f'cues[{i}]'
+        verb = cue.get('verb')
+        if verb not in cues.VERBS:
+            near = difflib.get_close_matches(str(verb), list(cues.VERBS), 1, 0.0)
+            found.append(problem(f'{where}.verb', f'unknown verb {verb!r}', f'use "{near[0]}"'))
+            continue
+        allowed = cues.COMMON + cues.VERBS[verb][0]
+        for key in cue:
+            if key not in allowed:
+                near = difflib.get_close_matches(key, allowed, 1, 0.0)
+                found.append(problem(f'{where}.{key}', f'unknown key "{key}" for {verb}', f'use "{near[0]}"'))
+        for key in ('at', 'node'):
+            if key not in cue:
+                found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
+    for i, chip in enumerate(film.get('chips', [])):
+        if 'anchor' in chip and chip['anchor'] not in targets:
+            found.append(problem(f'chips[{i}].anchor', f'no target "{chip["anchor"]}"',
+                                 f'add targets["{chip["anchor"]}"] with a point'))
+    return found
+
+def times(film, words=None):
+    """Copy of the film with every time value resolved to seconds; returns (film, problems)."""
+    found, beats = [], {}
+    out = dict(film)
+
+    def resolve(value, where):
+        try:
+            return timing.seconds(value, beats, words)
+        except (ValueError, TypeError) as exc:
+            found.append(problem(where, str(exc), 'fix the time value'))
+            return 0.0
+
+    resolved = []
+    for i, beat in enumerate(film.get('beats', [])):
+        item = dict(beat, t0=resolve(beat.get('t0'), f'beats[{i}].t0'))
+        beats[beat.get('id', str(i))] = (item['t0'], item['t0'])
+        item['t1'] = resolve(beat.get('t1'), f'beats[{i}].t1')
+        beats[beat.get('id', str(i))] = (item['t0'], item['t1'])
+        resolved.append(item)
+    out['beats'] = resolved
+    for section in ('shots', 'subs', 'titles', 'chips'):
+        if section in film:
+            out[section] = [dict(item, t0=resolve(item.get('t0'), f'{section}[{i}].t0'),
+                                 t1=resolve(item.get('t1'), f'{section}[{i}].t1'))
+                            for i, item in enumerate(film[section])]
+    out['cues'] = [dict(c, at=resolve(c.get('at'), f'cues[{i}].at')) for i, c in enumerate(film.get('cues', []))]
+    return out, found
+
+def lint_world(source):
+    """world.module may build geometry and register tags; it must not film, animate or branch on versions."""
+    found = []
+    for number, line in enumerate(source.splitlines(), 1):
+        code = line.split('#')[0]
+        for word in FORBIDDEN:
+            if word in code:
+                found.append(problem(f'world.module:{number}', f'{word} is not allowed in world.module',
+                                     'move it to film.json (shots/cues) or compat.py'))
+    return found

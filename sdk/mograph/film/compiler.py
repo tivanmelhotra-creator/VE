@@ -1,0 +1,140 @@
+"""film.json -> build/film.compiled.json (+ build/plates when Pillow is present)."""
+import hashlib
+import json
+from pathlib import Path
+
+from . import camera, cues, layout, plates, schema, timing
+
+VERSION = 1
+HERE = Path(__file__).resolve().parent
+
+class CompileError(ValueError):
+    def __init__(self, problems):
+        self.problems = problems
+        super().__init__('; '.join(f"{p['where']}: {p['message']} ({p['fix']})" for p in problems[:6]))
+
+def read(project):
+    return json.loads((Path(project) / 'film.json').read_text(encoding='utf-8'))
+
+def is_film(film):
+    """A compiled-pipeline film (as opposed to a meta-only project whose scene.py does everything)."""
+    return bool(film.get('shots'))
+
+def source_key(project):
+    digest = hashlib.sha256(str(VERSION).encode())
+    for path in [Path(project) / 'film.json', Path(project) / 'timing.json',
+                 *(HERE / n for n in ('camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py'))]:
+        if path.is_file():
+            digest.update(path.read_bytes().replace(b'\r\n', b'\n'))
+    return digest.hexdigest()[:16]
+
+class Film:
+    """Everything solved in memory; used by the compiler and the doctor."""
+
+    def __init__(self, film, words=None):
+        problems = schema.validate(film)
+        if problems:
+            raise CompileError(problems)
+        self.film, problems = schema.times(film, words)
+        if problems:
+            raise CompileError(problems)
+        meta = self.film['meta']
+        self.fps = meta['fps']
+        self.total = timing.frame_count(meta['duration'], self.fps)
+        self.shots = camera.resolve_shots(self.film)
+        self.poses = camera.bake(self.film, self.shots)
+        resolved = [dict(c, f0=self.frame(c['at'])) for c in self.film['cues']]
+        self.channels = cues.hide_in_shots(cues.bake(resolved, self.fps, self.total), self.shots, self.total)
+
+    def frame(self, t):
+        return max(0, min(self.total, timing.frame_of(t, self.fps)))
+
+    def titles(self):
+        if 'titles' in self.film:
+            return self.film['titles']
+        return [{'t0': b['t0'], 't1': b['t1'], 'text': b['title'], 'tone': b.get('tone', 'ink')}
+                for b in self.film['beats'] if b.get('title')]
+
+    def texts(self):
+        """Laid-out text: (items with rects and frames, chip findings).  Needs Pillow + libraqm."""
+        items = []
+        for kind, source in (('title', self.titles()), ('sub', self.film.get('subs', []))):
+            for i, t in enumerate(source):
+                items.append({'kind': kind, 'index': i, 'text': t['text'], 'tone': t.get('tone', 'ink'),
+                              'f0': self.frame(t['t0']), 'f1': self.frame(t['t1']),
+                              'rect': plates.rect(kind, t['text'])})
+        note = self.film['meta'].get('disclaimer')
+        if note:
+            items.append({'kind': 'note', 'index': 0, 'text': note, 'tone': 'ink', 'f0': 0, 'f1': self.total,
+                          'rect': plates.rect('note', note)})
+        chips = []
+        for i, c in enumerate(self.film.get('chips', [])):
+            _, w, h = plates.measure('chip', c['text'])
+            chips.append({'i': i, 'f0': self.frame(c['t0']), 'f1': self.frame(c['t1']), 'w': w, 'h': h,
+                          'anchor': c.get('anchor'), 'pos': c.get('pos')})
+        fixed = [(t['f0'], t['f1'], t['rect']) for t in items]
+        placed, findings = layout.place(self.film, self.shots, self.poses, self.channels, chips, fixed)
+        for p in placed:
+            chip = self.film['chips'][p['chip']]
+            r = p['rect']
+            items.append({'kind': 'chip', 'index': p['chip'], 'text': chip['text'], 'tone': chip.get('tone', 'ink'),
+                          'f0': p['f0'], 'f1': p['f1'], 'rect': r, 'shot': p['shot'],
+                          'centre': ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)})
+        return items, findings
+
+    def data(self, key=''):
+        """The engine-facing document."""
+        shots, centres = [], []
+        for s in self.shots:
+            centre, radius = camera.sphere(s['points'])
+            centres.append((centre, radius))
+            shots.append({'id': s['id'], 'grammar': s['grammar'], 'class': s['class'], 'f0': s['f0'], 'f1': s['f1'],
+                          'points': [list(p) for p in s['points']], 'centre': list(centre), 'radius': radius})
+        rows = []
+        for f, pose in enumerate(self.poses):
+            shot = next((i for i, s in enumerate(self.shots) if s['f0'] <= f < s['f1']), len(self.shots) - 1)
+            centre, radius = centres[shot]
+            near, far = camera.clip(pose, max(radius, 8.0 if abs(centre[0]) < 30 else 3.5), centre)
+            rows.append([round(v, 6) for v in (*pose.loc, *pose.quat, pose.lens, near, far)])
+        tracks = {node: {ch: cues.sparse(d) for ch, d in chans.items()} for node, chans in self.channels.items()}
+        meta = self.film['meta']
+        return {'version': VERSION, 'source': key, 'meta': meta,
+                'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
+                'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows,
+                           'channels': tracks, 'shots': shots, 'module': self.film.get('world', {}).get('module',
+                                                                                                    'scene.py')}}
+
+def compile_project(project, with_plates=True):
+    project = Path(project)
+    solved = Film(read(project), timing.load_words(project))
+    fast = [c for c in solved.film['cues'] if c['verb'] == 'pulse' and c.get('hz', 1.0) > 3]
+    if fast:
+        raise CompileError([{'where': 'cues', 'message': 'pulse above 3 Hz', 'fix': 'set hz to 3 or less'}])
+    build = project / 'build'
+    build.mkdir(exist_ok=True)
+    key = source_key(project)
+    data = solved.data(key)
+    if with_plates:
+        items, findings = solved.texts()
+        if findings:
+            raise CompileError([{'where': f"chips[{f['chip']}]", 'message': f['message'],
+                                 'fix': 'move the anchor or shorten the chip text'} for f in findings])
+        plates.render(items, build, solved.fps, solved.total)
+        (build / 'plates' / 'source.txt').write_text(key)
+    # round-trip through text so tuples and lists compare equal everywhere
+    text = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+    (build / 'film.compiled.json').write_text(text, encoding='utf-8')
+    return json.loads(text)
+
+def load(project):
+    """The compiled film, recompiled (without text) when film.json or the compiler changed."""
+    path = Path(project) / 'build' / 'film.compiled.json'
+    if path.is_file():
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if data.get('source') == source_key(project):
+            return data
+    return compile_project(project, with_plates=False)
+
+def plates_current(project):
+    stamp = Path(project) / 'build' / 'plates' / 'source.txt'
+    return stamp.is_file() and stamp.read_text() == source_key(project)

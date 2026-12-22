@@ -17,7 +17,8 @@ FPS = 24
 
 
 def frame(t):
-    return int(round(t * FPS)) + 1
+    """Blender frame of time t: floor(t * fps + 0.5) + 1, the same rule as mograph.film.timing."""
+    return int(math.floor(t * FPS + 0.5 + 1e-9)) + 1
 
 
 def reset():
@@ -57,11 +58,15 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     bsdf.inputs['Roughness'].default_value = rough
     bsdf.inputs['Metallic'].default_value = metal
     if noise or grain:
-        coord = nodes.new('ShaderNodeNewGeometry')
+        # object space + rest position (tex_off): the grain stays on the part when it moves
+        coord = nodes.new('ShaderNodeTexCoord')
+        rest = nodes.new('ShaderNodeVectorMath')
+        link(coord.outputs['Object'], rest.inputs[0])
+        link(_attr(nodes, 'tex_off').outputs['Vector'], rest.inputs[1])
         scale = nodes.new('ShaderNodeVectorMath')
         scale.operation = 'MULTIPLY'
         scale.inputs[1].default_value = grain or (1, 1, 1)
-        link(coord.outputs['Position'], scale.inputs[0])
+        link(rest.outputs[0], scale.inputs[0])
         tex = nodes.new('ShaderNodeTexNoise')
         tex.inputs['Scale'].default_value = noise_scale
         tex.inputs['Detail'].default_value = 6
@@ -162,7 +167,7 @@ def box(name, at, size, mat, parent=None, bevel=0.012):
 
 
 def sag_box(name, at, size, mat, field, parent=None, cuts=14):
-    """Subdivided slab/beam with a 'sag' shape key; field(x, y) -> vertical drop in world units."""
+    """Subdivided box with a 'sag' shape key; field(x, y, z) -> vertical drop in world units."""
     import bmesh
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1)
@@ -178,7 +183,7 @@ def sag_box(name, at, size, mat, field, parent=None, cuts=14):
     obj.shape_key_add(name='Basis')
     key = obj.shape_key_add(name='sag')
     for point in key.data:
-        point.co.z -= field(at[0] + point.co.x, at[1] + point.co.y)
+        point.co.z -= field(at[0] + point.co.x, at[1] + point.co.y, at[2] + point.co.z)
     return obj
 
 
@@ -350,124 +355,58 @@ def flat_arrow(name, start, end, width, thick, mat, parent=None):
     return link_object(obj, parent)
 
 
-def grow_faces(obj, t0, t1):
-    mod = obj.modifiers.new('grow', 'BUILD')
-    mod.frame_start = frame(t0)
-    mod.frame_duration = max(1, frame(t1) - frame(t0))
-    mod.use_random_order = False
-
-
-# ------------------------------------------------------------------ animation
-def key(obj, path, t, value=None, index=-1):
-    if value is not None:
-        if path.startswith('["'):
-            obj[path[2:-2]] = float(value)
-        else:
-            setattr(obj, path, value)
-    obj.keyframe_insert(path, frame=frame(t), index=index)
-
-
-def show(obj, t, visible):
-    """Hard visibility switch at time t."""
-    for path in ('hide_render', 'hide_viewport'):
-        setattr(obj, path, not visible)
-        obj.keyframe_insert(path, frame=frame(t))
-
-
-def prop(obj, name, t, value):
-    obj[name] = float(value)
-    obj.keyframe_insert(f'["{name}"]', frame=frame(t))
-
-
-def hold(obj, name, t0, t1, value):
-    prop(obj, name, t0, value)
-    prop(obj, name, t1 - 1 / FPS, value)
-
-
-def grow(curve_obj, t0, t1):
-    data = curve_obj.data
-    data.bevel_factor_end = 0.0
-    data.keyframe_insert('bevel_factor_end', frame=frame(t0))
-    data.bevel_factor_end = 1.0
-    data.keyframe_insert('bevel_factor_end', frame=frame(t1))
-
-
-def smooth(a, b, t):
-    u = max(0.0, min(1.0, (t - a) / (b - a)))
-    return u * u * (3 - 2 * u)
-
 
 # ------------------------------------------------------------------ camera
-SAFE = {'x': 0.93, 'low': 0.215, 'high': 0.835}   # normalised frame: subtitles below, title above
-LENS = 80.0
-
-
-def direction(azimuth, elevation):
-    a, e = math.radians(azimuth), math.radians(elevation)
-    return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
-
-
-def fit(points, azimuth, elevation, lens=LENS, aspect=9 / 16):
-    """Camera location/rotation that keeps every point inside the safe area of a 9:16 frame."""
-    back = direction(azimuth, elevation)
-    quat = (-back).to_track_quat('-Z', 'Y')
-    right, up, fwd = quat @ Vector((1, 0, 0)), quat @ Vector((0, 1, 0)), -back
-    tan_v = 18.0 / lens
-    tan_h = tan_v * aspect
-    band = SAFE['high'] - SAFE['low']          # half-height in NDC units is band / 2
-    kx, ky = tan_h * SAFE['x'], tan_v * band
-    pts = [Vector(p) for p in points]
-    centre = sum(pts, Vector()) / len(pts)
-    for _ in range(40):
-        rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
-        dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
-        hi = max(y / (dist + z) for _, y, z in rel)
-        lo = min(y / (dist + z) for _, y, z in rel)
-        right_ = max(x / (dist + z) for x, _, z in rel)
-        left_ = min(x / (dist + z) for x, _, z in rel)
-        centre += up * ((hi + lo) / 2 * dist) + right * ((right_ + left_) / 2 * dist)
-    rel = [((p - centre).dot(right), (p - centre).dot(up), (p - centre).dot(fwd)) for p in pts]
-    dist = max(max(abs(x) / kx, abs(y) / ky) - z for x, y, z in rel)
-    return centre + back * dist, quat.to_euler()
-
-
-def camera(name='VE_Camera', lens=LENS):
+def camera(name='VE_Camera', lens=80.0):
+    """A vertical-fit camera; its motion is baked by adapter.py from the compiled film."""
     data = bpy.data.cameras.new(name)
     data.lens = lens
     data.sensor_fit = 'VERTICAL'
     data.sensor_height = 36
     data.clip_end = 2000
-    data.shift_y = -((SAFE['high'] + SAFE['low']) / 2 - 0.5)
     obj = bpy.data.objects.new(name, data)
     link_object(obj)
     bpy.context.scene.camera = obj
     return obj
 
-
-def shot(cam, points, t0, t1, az, el, push=1.0):
-    """Slow cinematic orbit between two fitted poses; push>1 starts further away."""
-    steps = max(2, int((t1 - t0) * 2))
-    last = None
-    for i in range(steps + 1):
-        u = i / steps
-        e = u * u * (3 - 2 * u)
-        a = az[0] + (az[1] - az[0]) * e
-        h = el[0] + (el[1] - el[0]) * e
-        loc, rot = fit(points, a, h)
-        loc = loc - direction(a, h) * 0 + direction(a, h) * (push - 1) * (1 - e) * loc.length
-        if last:
-            rot.make_compatible(last)
-        last = rot
-        t = t0 + (t1 - 1 / FPS - t0) * u
-        key(cam, 'location', t, loc)
-        key(cam, 'rotation_euler', t, rot)
-
-
-def corners(lo, hi):
-    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
-
-
 # ------------------------------------------------------------------ studio
+def floor_material(backdrop):
+    """Lit floor near the subject, the backdrop colour far from it, so there is no horizon line.
+
+    'cyc_centre' is an Empty placed on the shot target and scaled by its radius: object coordinates
+    are therefore measured in target radii (0 at 1.5 radii, 1 at 5 radii)."""
+    centre = bpy.data.objects.get('cyc_centre') or empty('cyc_centre')
+    centre.scale = (8.0, 8.0, 8.0)
+    mat = bpy.data.materials.new('studio_floor')
+    mat.diffuse_color = srgb('#dbd8d2')
+    tree = compat.node_tree(mat)
+    nodes, link = tree.nodes, tree.links.new
+    bsdf = nodes['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = srgb('#dbd8d2')
+    bsdf.inputs['Roughness'].default_value = 1.0
+    coord = nodes.new('ShaderNodeTexCoord')
+    coord.object = centre
+    flat = nodes.new('ShaderNodeVectorMath')
+    flat.operation = 'MULTIPLY'
+    flat.inputs[1].default_value = (1, 1, 0)
+    link(coord.outputs['Object'], flat.inputs[0])
+    length = nodes.new('ShaderNodeVectorMath')
+    length.operation = 'LENGTH'
+    link(flat.outputs[0], length.inputs[0])
+    fade = nodes.new('ShaderNodeMapRange')
+    fade.interpolation_type = 'SMOOTHSTEP'
+    fade.inputs['From Min'].default_value = 1.5
+    fade.inputs['From Max'].default_value = 5.0
+    link(length.outputs['Value'], fade.inputs['Value'])
+    glow = nodes.new('ShaderNodeEmission')
+    glow.inputs['Color'].default_value = srgb(backdrop)
+    mix = nodes.new('ShaderNodeMixShader')
+    link(fade.outputs['Result'], mix.inputs['Fac'])
+    link(bsdf.outputs[0], mix.inputs[1])
+    link(glow.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], nodes['Material Output'].inputs['Surface'])
+    return mat
+
 def studio(backdrop='#f3f0e9', floor_z=-0.46):
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
@@ -498,8 +437,7 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
     sun('key_warm', 2.7, (1.0, 0.93, 0.84), (48, 0, -18), 9)
     sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
     sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
-    plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02),
-                material('studio_floor', '#dbd8d2', rough=1.0), bevel=0)
+    plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)
     scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     scene.view_settings.exposure = -0.04
