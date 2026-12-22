@@ -14,7 +14,7 @@ cd /home/user/webapp/sdk && python3 -m mograph.pro doctor --fix      # deps · b
 python3 -m mograph.motion resolve "<the user's sentence in Persian/English>"   # words → engine keys
 python3 -m mograph.pro style-bank --list                # v21: principles of every reference (study, never copy)
 ```
-`doctor` must end with `ALL GOOD ✓` (v14 9/9 · aefx 9/9 · aecomp 13/13 · motion 10/10 · pro 12/12 · three3d 8/8 · three_anim 7/7 · style_bank 3/3 · v22 15/15 = 86 tests).
+`doctor` must end with `ALL GOOD ✓` (v14 9/9 · aefx 9/9 · aecomp 13/13 · motion 12/12 · pro 12/12 · three3d 8/8 · three_anim 7/7 · style_bank 3/3 · v22 15/15 = 88 tests).
 Agents with MCP: `python3 -m mograph.mcp` (stdio) gives the same loop as tools with a warm renderer — `sdk/V22_GUIDE.md` §1.
 The tracking cache (normally 9 min of MODNet/MediaPipe) is restored in seconds from `work/input/raw.mp4.v14pack/`.
 
@@ -22,10 +22,10 @@ The tracking cache (normally 9 min of MODNet/MediaPipe) is restored in seconds f
 | material | engine | spec | read |
 |---|---|---|---|
 | real talking-head footage (the normal case) | `mograph.v14` | `projects/<p>/edit_*.json` | `sdk/V14_GUIDE.md` |
-| Persian structural / architecture video, no footage | `mograph.three_scene` + `pro render` | `meta.profile: technical_explainer`, `three_scene.shots` | [`sdk/THREE_SCENE_GUIDE.md`](sdk/THREE_SCENE_GUIDE.md) · demo `projects/structural/edit_cantilever_v2.json` |
+| Persian structural / architecture video, no footage | `mograph.three_scene` (v8) + `pro render` | `meta.profile: technical_explainer`, `three_scene.version: 8` | **READ FIRST:** [`sdk/skills/technical-3d-director/SKILL.md`](sdk/skills/technical-3d-director/SKILL.md) · [`sdk/TECHNICAL_DIRECTOR_PLAYBOOK.md`](sdk/TECHNICAL_DIRECTOR_PLAYBOOK.md) · [`sdk/THREE_SCENE_GUIDE.md`](sdk/THREE_SCENE_GUIDE.md) · demo `projects/structural/edit_arch_v7.json` |
 | pure vector / infographic, no footage | `mograph` (v5–v13) | `scene spec` | `sdk/00_START_HERE_AGENT_BOOTLOADER.md`, `sdk/SPEC_REFERENCE.md` |
 
-For technical scenes: `pro lint` → `pro scene-sheet` (renders projected callouts, raycast and subtitle gutter QA; inspect all beats) → `pro render`. Use `pro doctor --scene` after the optional Chromium setup. The footage-specific originality heuristics remain scoped to v14; scene authors still follow the no-copy policy.
+For technical scenes: `pro lint` → `pro scene-sheet` (renders projected callouts, raycast and subtitle gutter QA; inspect all beats) → `pro render`. Use `pro doctor --scene` after the optional Chromium setup (32/32 technical Node/SwiftShader tests, plus the Python technical checks). The footage-specific originality heuristics remain scoped to v14; scene authors still follow the no-copy policy.
 
 ## 2. Request → key (v14 edit.json)
 | the user says | key | LOOK first | guide |
