@@ -88,9 +88,9 @@ def render_parts(project, meta, mode):
     cfg = L.MODES[mode]
     film = []
     if compiled(project):
-        film = [project / 'film.json', *sorted((ROOT / 'mograph/film').glob('*.py')), HERE / 'adapter.py']
+        film = [project / 'film.json', *sorted((ROOT / 'mograph/film').glob('*.py')), HERE / 'adapter.py', HERE / 'blocks_bpy.py']
     return {
-        'scene': _digest([project / 'scene.py', *film, *sorted((project / 'assets/parts').glob('*.glb'))],
+        'scene': _digest([p for p in [project / 'scene.py', *film, *sorted((project / 'assets/parts').glob('*.glb'))] if p.is_file()],
                          f"{meta['fps']}/{meta['duration']}"),
         'engine code': _digest([HERE / 'lib.py', HERE / 'speed.py', HERE / 'compat.py']),
         'settings': json.dumps(cfg, sort_keys=True),
