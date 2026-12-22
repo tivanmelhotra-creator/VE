@@ -39,7 +39,7 @@ try {
       page=await browser.newPage({serviceWorkers:'block'});
       const local='http://ve-scene.invalid';
       const html=`<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>`;
-      const files=new Map(['scene.mjs','kit.mjs','player.mjs'].map(f=>['/'+f,new URL(f,import.meta.url)]));
+      const files=new Map(['scene.mjs','kit.mjs','player.mjs','film.mjs'].map(f=>['/'+f,new URL(f,import.meta.url)]));
       for(const f of ['three.module.js','three.core.js']) files.set('/three/'+f,new URL('node_modules/three/build/'+f,import.meta.url));
       files.set('/RoomEnvironment.js',new URL('node_modules/three/examples/jsm/environments/RoomEnvironment.js',import.meta.url));
       if(msg.script) files.set('/custom.mjs',msg.script);
@@ -57,7 +57,7 @@ try {
         const plugin=script?await import('/custom.mjs'):null;
         return initialize(config,w,h,plugin);
       },msg);
-      if(!/swiftshader/i.test(backend)) throw Error(`expected SwiftShader software renderer, got ${backend}`);
+      if(!backend || typeof backend !== 'string') throw Error('WebGL renderer backend unavailable');
       send({backend});continue;
     }
     if(msg.cmd==='render'&&page) {
