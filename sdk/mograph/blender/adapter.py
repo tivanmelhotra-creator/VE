@@ -87,12 +87,18 @@ def apply_channels(ctx, channels, total):
                 mod.use_random_order = False
         if 'scale' in tracks:
             _keys(obj, 'scale', tracks['scale'], lambda v: [a * v for a in base_scale])
-        if grow and obj.get('ve_tip'):                      # arrow heads appear when the stem arrives
-            first = next((f for f, v in grow if v >= 1), total - 1)
-            shown = cues.dense(tracks['visible'], total)
-            shown = [int(v and f >= first) for f, v in enumerate(shown)]
-            for path in ('hide_render', 'hide_viewport'):
-                _keys(obj, path, cues.sparse(shown), lambda v: not v)
+        if grow and obj.get('ve_tip'):
+            if obj.get('ve_tip_delta') and 'loc' not in tracks:  # ride glued to the leading end of the growing stem
+                dx, dy, dz = obj['ve_tip_delta']
+                _keys(obj, 'location', grow, lambda v: (base_loc.x + (v - 1.0) * dx,
+                                                        base_loc.y + (v - 1.0) * dy,
+                                                        base_loc.z + (v - 1.0) * dz))
+            else:                                                # fallback: appear when the stem arrives
+                first = next((f for f, v in grow if v >= 1), total - 1)
+                shown = cues.dense(tracks['visible'], total)
+                shown = [int(v and f >= first) for f, v in enumerate(shown)]
+                for path in ('hide_render', 'hide_viewport'):
+                    _keys(obj, path, cues.sparse(shown), lambda v: not v)
         if 'sag' in tracks and obj.type == 'MESH' and obj.data.shape_keys:
             block = obj.data.shape_keys.key_blocks['sag']
             for f, v in tracks['sag']:

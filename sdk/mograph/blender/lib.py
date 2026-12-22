@@ -233,6 +233,10 @@ def arrow(name, points, radius, mat, parent=None, head=3.6):
     stem = tube(name, [tuple(p) for p in body], radius, mat, parent)
     tip = cylinder(name + '_head', pts[-1] - direction * head_len, pts[-1], radius * head, mat,
                    parent, radius_end=0.001)
+    tip['ve_tip'] = 1
+    if len(body) == 2:
+        delta = body[-1] - body[0]
+        tip['ve_tip_delta'] = (float(delta.x), float(delta.y), float(delta.z))
     return stem, tip
 
 

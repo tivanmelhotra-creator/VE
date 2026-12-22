@@ -292,9 +292,9 @@ def _build_force_arrow(ctx, bid, at, p, mats):
     a, b = _vadd(at, p['a']), _vadd(at, p['b'])
     mat = mats['roles'][p['role']]
     if p['form'] == 'flat':
-        stem, tip = L.flat_arrow(f'{bid}_arr', a, b, 0.18, 0.05, mat)
-        ctx.add(stem, bid, f'{bid}.stem', annotation=True)
-        ctx.add(tip, bid, f'{bid}.tip', annotation=True)
+        arr = L.flat_arrow(f'{bid}_arr', a, b, 0.18, 0.05, mat)
+        arr['ve_grow_x'] = 1
+        ctx.add(arr, bid, f'{bid}.stem', f'{bid}.tip', annotation=True)
     else:
         stem, tip = L.arrow(f'{bid}_arr', [a, b], 0.065, mat)
         ctx.add(stem, bid, f'{bid}.stem', annotation=True)
