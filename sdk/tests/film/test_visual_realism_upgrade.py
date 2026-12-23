@@ -244,5 +244,59 @@ class TestVisualRealismAndArchLogic(unittest.TestCase):
         self.assertLess(window_y, backing_y, "south window must sit outside the dark backing box")
 
 
-if __name__ == "__main__":
+class TestMatchRefsRobustness(unittest.TestCase):
+    """Regressions found while testing match-refs on graded-backdrop references."""
+
+    @staticmethod
+    def _scene(pool=True, width=200):
+        from PIL import Image, ImageDraw
+        img = Image.new('RGB', (540, 960))
+        d = ImageDraw.Draw(img)
+        for y in range(960):                       # graded studio sky
+            v = 200 + y * 45 // 960
+            d.line([(0, y), (539, y)], fill=(v, v - 3, v - 11))
+        for x in (60, 480 - width):
+            d.rectangle([x, 350, x + width, 700], fill=(150, 142, 130))
+        if pool:
+            d.rectangle([230, 360, 310, 420], fill=(90, 190, 215))
+        return img
+
+    def test_graded_backdrop_is_not_part_of_the_subject(self):
+        from mograph.film import ref_diff
+        box = ref_diff._bbox(ref_diff._mask(self._scene()))
+        self.assertLess(abs(box[0] - 60), 8)
+        self.assertLess(abs(box[1] - 350), 8)
+        self.assertLess(abs(box[3] - 700), 8)
+
+    def test_missing_coloured_part_is_detected(self):
+        from mograph.film import ref_diff
+        ref = self._scene()
+        self.assertGreater(ref_diff.compare(ref, ref)['accents']['cool'], 0.99)
+        self.assertLess(ref_diff.compare(ref, self._scene(pool=False))['accents']['cool'], 0.5)
+
+    def test_proportions_are_not_stretched_away(self):
+        from mograph.film import ref_diff
+        tall = self._scene().resize((540, 620))
+        squashed = self._scene()
+        squashed.paste(tall, (0, 170))
+        self.assertLess(ref_diff.compare(self._scene(), squashed)['shape'], 0.85)
+
+    def test_fit_can_find_a_low_angle_view(self):
+        from mograph.film import ref_diff
+        shot = {'az': [0, 0], 'el': [10, 10], 'lens': 80}
+        fit = ref_diff.fit_camera(lambda s, az, el, lens: (az, el), shot, lambda row: -abs(row[1] + 28))
+        self.assertLess(abs(fit['el'] + 28), 3)
+
+    def test_inventory_cannot_be_trimmed_to_pass(self):
+        from mograph.film import ref_diff
+        features = [{'name': f'f{i}', 'weight': 2, 'critical': i == 0} for i in range(8)]
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / 'inventory.lock.json'
+            self.assertEqual(ref_diff.lock_inventory(lock, {'shots': {'S1': {'features': features}}}), {})
+            cut = [dict(features[0], critical=False)] + features[1:7]
+            problems = ref_diff.lock_inventory(lock, {'shots': {'S1': {'features': cut}}})['S1']
+            self.assertEqual(len(problems), 2)
+
+
+if __name__ == '__main__':
     unittest.main()

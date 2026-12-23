@@ -38,7 +38,14 @@ PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 3. `status`: `match`, `partial`, `missing`, or `ref_error`. `ref_error` is only for parts of the reference that are
    physically or architecturally illogical; say why in `note` and build the correct version. Limit: 10% of weight.
 4. Fix `world.blocks`, run again, re-judge. A changed render expires all verdicts.
-5. PASS = fidelity ≥ 90, every critical feature `match`, no ARCH errors, pixel score ≥ 65. STALLED = stop and show the user.
+5. PASS = fidelity ≥ 90, every critical feature `match`, no ARCH errors, pixel score ≥ 65, and every strong colour
+   family of the reference (red, warm, cool) found in the render. STALLED = stop and show the user.
+6. The feature list locks once it has 8 entries (`assets/refs/inventory.lock.json`): you may add features, never
+   remove them or lower their weight. Only the user may delete the lock.
+
+Matching notes: the fit also tries low-angle views (elevation down to -45°); hide the plinth in such a shot.
+For a close-up reference, give the shot a small target around that detail first. `rc_building.balcony_faces`
+limits balconies to the faces that have them in the reference.
 
 The pixel score only locates differences: a render missing a whole pool can still score about 90.
 A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).

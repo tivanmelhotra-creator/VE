@@ -188,9 +188,10 @@ def main(argv=None):
             explicit = {}
             if args.ref_map:
                 for item in args.ref_map.split(','):
-                    if '=' in item:
-                        k, v = item.split('=', 1)
-                        explicit[k.strip()] = Path(v.strip()).resolve()
+                    if '=' not in item:
+                        raise ValueError(f'--map: expected shot_id=path, got {item!r}')
+                    k, v = item.split('=', 1)
+                    explicit[k.strip()] = Path(v.strip()).resolve()
             if args.apply and not args.fit_camera:
                 raise ValueError('--apply needs --fit-camera')
             res = ref_diff.build_match_refs(

@@ -50,10 +50,10 @@ function makePalette(T) {
     ...opts,
   });
 
-  const concMaps = makeConcreteMaps(T, '#cfc6b5', { size: 256, repeat: [2, 2], seed: 11 });
-  const slabMaps = makeConcreteMaps(T, '#c3b9a7', { size: 256, repeat: [3, 3], seed: 23 });
-  const plinthMaps = makeConcreteMaps(T, '#bbb19f', { size: 256, repeat: [4, 4], seed: 31 });
-  const woodMaps = makeWoodDeckMaps(T, '#c99b6d', { size: 256, repeat: [3, 3], planks: 12, seed: 37 });
+  const concMaps = makeConcreteMaps(T, '#c1bbaf', { size: 256, repeat: [2, 2], seed: 11 });
+  const slabMaps = makeConcreteMaps(T, '#b7b0a3', { size: 256, repeat: [3, 3], seed: 23 });
+  const plinthMaps = makeConcreteMaps(T, '#b0aa9e', { size: 256, repeat: [4, 4], seed: 31 });
+  const woodMaps = makeWoodDeckMaps(T, '#b0906f', { size: 256, repeat: [3, 3], planks: 12, seed: 37 });
   const metalMaps = makeBrushedMetalMaps(T, { size: 128, repeat: [2, 2], seed: 53 });
   const waterMaps = makeWaterRippleMaps(T, { size: 256, repeat: [3, 1.5], seed: 71 });
   const causticsTex = makeCausticsTexture(T, { size: 256, repeat: [2, 1], cells: 7, seed: 97 });
@@ -158,6 +158,7 @@ function makePalette(T) {
       side: T.DoubleSide,
       depthWrite: false,
     }),
+    acrylic_rim: mat('#cfeaf0', 0.12, 0.05, 0.85),
     acrylic_edge: mat('#4dc3f0', 0.15, 0.05, 0.78, {
       emissive: new T.Color('#1da4e6'),
       emissiveIntensity: 0.45,
@@ -469,6 +470,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
       } else if (gh > 0.3) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
+        const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
         const winH = sh - slabT - 0.04;
         const winZ = zBot + winH / 2 + 0.01;
         const fT = 0.055; // frame bar thickness
@@ -520,8 +522,9 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const isCornerBay = (i === 0 || i === gx.length - 2);
               const isFreeC = Math.abs(yVal - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
               // Recessed balcony bays stop short of the corner so perpendicular panes do not cross.
-              const lo = useBalc && i === 0 ? 0.35 : 0, hi = useBalc && i === gx.length - 2 ? 0.35 : 0;
-              addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, useBalc && isCornerBay, isFreeC, signY);
+              const fb = useBalc && balcFaces.has(sideTag);
+              const lo = fb && i === 0 ? 0.35 : 0, hi = fb && i === gx.length - 2 ? 0.35 : 0;
+              addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, fb && isCornerBay, isFreeC, signY);
             }
           }
         }
@@ -533,8 +536,9 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const my = (gy[j] + gy[j + 1]) / 2;
               const isCornerBay = (j === 0 || j === gy.length - 2);
               const isFreeC = Math.abs(xVal - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
-              const lo = useBalc && j === 0 ? 0.35 : 0, hi = useBalc && j === gy.length - 2 ? 0.35 : 0;
-              addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, useBalc && isCornerBay, isFreeC, signX);
+              const fb = useBalc && balcFaces.has(sideTag);
+              const lo = fb && j === 0 ? 0.35 : 0, hi = fb && j === gy.length - 2 ? 0.35 : 0;
+              addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, fb && isCornerBay, isFreeC, signX);
             }
           }
         }
@@ -1095,6 +1099,23 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats) {
     ctx.add(makeBox(T, `${bid}_u_s`, vadd(at, [cx, -W / 2 + wt / 2, bt + inH / 2]), [eT, wt + 0.02, inH], edgeMat), bid, `${bid}.rim`);
   }
 
+  // Polished cast-acrylic edges: without them the clear walls vanish against a light backdrop
+  if (!hiEdge) {
+    const e = 0.045;
+    for (const sy of [-1, 1]) {
+      for (const [tag, y, z] of [['top_o', W / 2, H], ['top_i', W / 2 - wt, H], ['bot', W / 2, 0]]) {
+        const bar = makeBox(T, `${bid}_edge_${tag}_${sy}`, vadd(at, [0, sy * y, z]), [L, e, e], mats.acrylic_rim);
+        bar.castShadow = false;
+        ctx.add(bar, bid, `${bid}.rim`);
+      }
+      for (const sx of [-1, 1]) {
+        const post = makeBox(T, `${bid}_edge_post_${sx}_${sy}`, vadd(at, [sx * (L / 2), sy * (W / 2), H / 2]), [e, e, H], mats.acrylic_rim);
+        post.castShadow = false;
+        ctx.add(post, bid, `${bid}.rim`);
+      }
+    }
+  }
+
   // Translucent aqua water volume + rippled animated water surface
   const waterLen = cutaway ? L - 0.08 : L - 2 * wt - 0.04;
   const vol = makeBox(T, `${bid}_water_vol`, vadd(at, [0, 0, bt + waterH / 2]), [waterLen, inW - 0.02, waterH - 0.02], mats.water_volume);
@@ -1121,6 +1142,18 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats) {
   surf.receiveShadow = false;
   surf.userData.veAnimateUv = [0.035, 0.022];
   ctx.add(surf, bid, `${bid}.water`);
+
+  // Light network on the surface itself, the strongest water cue from above
+  const topMat = mats.caustics.clone();
+  topMat.map = topMat.map.clone();
+  topMat.map.repeat.set(Math.max(1, Math.round(waterLen / 3)), 1);
+  topMat.map.needsUpdate = true;
+  topMat.opacity = 0.28;
+  const top = new T.Mesh(new T.PlaneGeometry(waterLen, inW - 0.02), topMat);
+  top.name = `${bid}_caustics_surface`;
+  top.position.set(at[0], at[1], at[2] + bt + waterH + 0.07);
+  top.userData.veAnimateUv = [0.02, -0.015];
+  ctx.add(top, bid, `${bid}.caustics`);
 
   // Subtle Voronoi water caustics shimmering on the acrylic floor inside the pool
   const floorCaustMat = mats.caustics.clone();

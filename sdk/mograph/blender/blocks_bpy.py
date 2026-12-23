@@ -236,6 +236,7 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     ctx.add(gl, bid, f'{bid}.facade', f'{bid}.corner_glass', f'{bid}.s{s}', f'{bid}.{s}')
             elif gh > 0.3:
                 use_balc = p.get('balconies', True) and s > 0
+                balc_faces = {v.strip() for v in str(p.get('balcony_faces', 'n,s,e,w')).split(',')}
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
@@ -272,9 +273,10 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             mx = (gx[i] + gx[i + 1]) / 2
                             is_c = (i == 0 or i == len(gx) - 2)
                             is_fc = (abs(y_val - fc_y) < 1e-4) and (abs(gx[i] - fc_x) < 1e-4 or abs(gx[i + 1] - fc_x) < 1e-4)
-                            lo = 0.35 if use_balc and i == 0 else 0.0
-                            hi = 0.35 if use_balc and i == len(gx) - 2 else 0.0
-                            _add_bay(f'{stag}{s}_{i}', mx + (lo - hi) / 2, y_val, span - lo - hi, True, use_balc and is_c, is_fc, sign_y)
+                            fb = use_balc and stag in balc_faces
+                            lo = 0.35 if fb and i == 0 else 0.0
+                            hi = 0.35 if fb and i == len(gx) - 2 else 0.0
+                            _add_bay(f'{stag}{s}_{i}', mx + (lo - hi) / 2, y_val, span - lo - hi, True, fb and is_c, is_fc, sign_y)
                 for x_val, sign_x, stag in ((min(gx), -1, 'w'), (max(gx), 1, 'e')):
                     for j in range(len(gy) - 1):
                         span = (gy[j + 1] - gy[j]) - col_w - 0.01
@@ -282,9 +284,10 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             my = (gy[j] + gy[j + 1]) / 2
                             is_c = (j == 0 or j == len(gy) - 2)
                             is_fc = (abs(x_val - fc_x) < 1e-4) and (abs(gy[j] - fc_y) < 1e-4 or abs(gy[j + 1] - fc_y) < 1e-4)
-                            lo = 0.35 if use_balc and j == 0 else 0.0
-                            hi = 0.35 if use_balc and j == len(gy) - 2 else 0.0
-                            _add_bay(f'{stag}{s}_{j}', x_val, my + (lo - hi) / 2, span - lo - hi, False, use_balc and is_c, is_fc, sign_x)
+                            fb = use_balc and stag in balc_faces
+                            lo = 0.35 if fb and j == 0 else 0.0
+                            hi = 0.35 if fb and j == len(gy) - 2 else 0.0
+                            _add_bay(f'{stag}{s}_{j}', x_val, my + (lo - hi) / 2, span - lo - hi, False, fb and is_c, is_fc, sign_x)
                 # behind the deepest glazing plane, or the backing swallows the recessed windows
                 inset = 1.8 if use_balc else 1.15
                 in_w, in_d = max(0.4, sw - inset), max(0.4, sd - inset)

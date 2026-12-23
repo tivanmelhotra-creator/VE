@@ -33,6 +33,9 @@ MIN_FEATURES = 8
 GRID = (6, 8)                                   # columns, rows of the hotspot map
 WEIGHTS = {'shape': .30, 'structure': .25, 'detail': .20, 'color': .15, 'framing': .10}
 STALL_RUNS = 3
+MIN_ELEVATION = -45.0                           # references may look up at the subject
+ACCENTS = ('red', 'warm', 'cool')
+MIN_ACCENT_RECALL = 0.5
 
 
 # ------------------------------------------------------------------ pairing
@@ -98,6 +101,38 @@ def _fit(rgb, size):
     return canvas
 
 
+def _backdrop(rgb):
+    """Boolean map of the studio backdrop: smooth pixels that follow one soft gradient.
+
+    A single background colour fails on graded skies, so a low-order colour surface is grown from the
+    top edge (and the other smooth, light border pixels) and refitted a few times.
+    """
+    import numpy as np
+    from PIL import Image, ImageFilter
+    small = rgb.resize((270, max(1, round(270 * rgb.height / rgb.width))), Image.BILINEAR)
+    a = np.asarray(small.filter(ImageFilter.GaussianBlur(0.8)), dtype=np.float64)
+    h, w = a.shape[:2]
+    pad = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode='edge')
+    step = np.maximum.reduce([np.abs(a - n).max(axis=2) for n in
+                              (pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:])])
+    smooth = step <= 5.0
+    yy, xx = np.mgrid[0:h, 0:w]
+    x, y = xx / w - .5, yy / h - .5
+    basis = np.stack([np.ones_like(x), x, y, x * x, y * y, x * y], axis=2)
+    border = np.zeros((h, w), bool)
+    border[:4] = border[-4:] = border[:, :4] = border[:, -4:] = True
+    top = a[:4][smooth[:4]]
+    ref = np.median(top if len(top) > 20 else a[border], axis=0)
+    bg = border & smooth & (np.abs(a - ref).max(axis=2) <= 28)
+    for terms in (3, 6, 6, 6, 6):
+        if bg.sum() < 50:
+            return np.abs(np.asarray(rgb, dtype=np.float64) - ref).max(axis=2) <= 30
+        coef = np.linalg.lstsq(basis[bg][:, :terms], a[bg], rcond=None)[0]
+        bg = smooth & (np.abs(a - basis[..., :terms] @ coef).max(axis=2) <= 14)
+    big = Image.fromarray((bg * 255).astype('uint8')).resize(rgb.size, Image.NEAREST)
+    return np.asarray(big) > 127
+
+
 def _mask(rgb, mask_path=None):
     """Subject mask. A hand-made <ref>.mask.png (white = subject) wins over background keying."""
     import numpy as np
@@ -105,9 +140,8 @@ def _mask(rgb, mask_path=None):
     if mask_path and Path(mask_path).is_file():
         m = _fit(Image.open(mask_path).convert('RGB'), rgb.size).convert('L')
         return np.asarray(m) > 127
-    diff = np.abs(np.asarray(rgb, dtype=np.float32) - _background(rgb)).max(axis=2)
-    m = Image.fromarray(((diff > 30) * 255).astype('uint8'))
-    return np.asarray(m.filter(ImageFilter.MedianFilter(5))) > 127      # drops thin floor-grid lines
+    m = Image.fromarray((~_backdrop(rgb) * 255).astype('uint8'))
+    return np.asarray(m.filter(ImageFilter.MedianFilter(7))) > 127      # drops thin floor-grid lines
 
 
 def _bbox(mask):
@@ -119,13 +153,53 @@ def _bbox(mask):
 
 
 def _aligned(rgb, mask, size=(192, 256)):
-    """Subject cropped to its box, so shape and detail are compared independently of framing."""
+    """Subject cropped to its box and letterboxed, so framing is ignored but proportions are not."""
     import numpy as np
     from PIL import Image
     box = _bbox(mask)
-    crop = rgb.crop(box).resize(size, Image.BILINEAR)
-    m = Image.fromarray((mask * 255).astype('uint8')).crop(box).resize(size, Image.NEAREST)
-    return np.asarray(crop, dtype=np.float32), np.asarray(m) > 127
+    crop = rgb.crop(box)
+    m = Image.fromarray((mask * 255).astype('uint8')).crop(box)
+    k = min(size[0] / crop.width, size[1] / crop.height)
+    inner = (max(1, round(crop.width * k)), max(1, round(crop.height * k)))
+    at = ((size[0] - inner[0]) // 2, (size[1] - inner[1]) // 2)
+    canvas = Image.new('RGB', size, tuple(int(v) for v in _background(rgb)))
+    canvas.paste(crop.resize(inner, Image.BILINEAR), at)
+    mc = Image.new('L', size, 0)
+    mc.paste(m.resize(inner, Image.NEAREST), at)
+    return np.asarray(canvas, dtype=np.float32), np.asarray(mc) > 127
+
+
+def _accent_maps(a, mask):
+    """Saturated pixels of the subject by colour family (cracks/arrows, wood, water/steel accents)."""
+    import numpy as np
+    from PIL import Image
+    hsv = np.asarray(Image.fromarray(a.astype('uint8')).convert('HSV'), dtype=np.float32)
+    hue, sat = hsv[..., 0] * 360 / 256, hsv[..., 1] / 255
+    strong = mask & (sat > .25) & (a.max(axis=2) - a.min(axis=2) > 40)
+    return {'red': strong & ((hue < 14) | (hue > 340)) & (sat > .55),
+            'warm': strong & (hue >= 14) & (hue < 65),
+            'cool': strong & (hue >= 140) & (hue < 260)}
+
+
+def _accent_recall(a, am, b, bm, cell=16):
+    """Per colour family in the reference: share of its grid cells the render also colours nearby."""
+    import numpy as np
+
+    def grid(m):
+        h, w = m.shape
+        return m[:h // cell * cell, :w // cell * cell].reshape(h // cell, cell, w // cell, cell).mean((1, 3)) > .12
+
+    ref, ren = _accent_maps(a, am), _accent_maps(b, bm)
+    out = {}
+    for name in ACCENTS:
+        want, have = grid(ref[name]), grid(ren[name])
+        if want.sum() < 2:
+            continue
+        p = np.pad(have, 1)
+        near = np.logical_or.reduce([p[1 + dy:p.shape[0] - 1 + dy, 1 + dx:p.shape[1] - 1 + dx]
+                                     for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+        out[name] = round(float((want & near).sum() / want.sum()), 3)
+    return out
 
 
 def _lab(a):
@@ -193,7 +267,7 @@ def compare(ref_rgb, ren_rgb, ref_mask_path=None) -> dict:
     return {'score': round(100 * sum(WEIGHTS[k] * v for k, v in parts.items()), 1),
             **{k: round(v, 3) for k, v in parts.items()},
             'hotspots': sorted(cells, key=lambda c: -c['severity'])[:6],
-            'ref_box': br, 'render_box': bn}
+            'accents': _accent_recall(a, am, b, bm), 'ref_box': br, 'render_box': bn}
 
 
 # ------------------------------------------------------------------ camera fit
@@ -217,23 +291,27 @@ def fit_camera(render_row, shot, compare_row, az_span=180, progress=None):
             best = (s, az, el, lens)
 
     for az in range(-az_span, az_span, 20):
-        for el in (5, 18, 32, 48, 66):
+        for el in (-30, -15, 5, 18, 32, 48, 66):
             consider(az, el, best[3])
+        for el in (-30, -15):                  # worm's-eye views need a wide lens to stay above ground
+            consider(az, el, 24)
     for step in (8, 4, 2):
         _, az, el, lens = best
         for daz in (-step, 0, step):
             for de in (-step, 0, step):
-                consider(az + daz, max(0.0, min(camera.MAX_ELEVATION, el + de)), lens)
-    for lens in (50, 70, 85, 100, 135):
+                consider(az + daz, max(MIN_ELEVATION, min(camera.MAX_ELEVATION, el + de)), lens)
+    for lens in (20, 24, 35, 50, 70, 85, 100, 135):
         consider(best[1], best[2], lens)
     return {'az': round(best[1], 1), 'el': round(best[2], 1), 'lens': round(best[3], 1),
             'fitness': round(best[0], 4), 'tried': len(seen)}
 
 
 def _camera_row(compiled, shot, az, el, lens):
-    """A camera_yup row that frames the shot's subject from the given viewpoint."""
+    """A camera_yup row that frames the shot's subject from the given viewpoint (None if underground)."""
     points = [tuple(p) for p in shot['points']]
     pose = camera.solve(points, az, el, lens)
+    if el < 0 and pose.loc[2] < doctor.FLOOR_Z + 0.2:
+        return None
     centre, radius = camera.sphere(points)
     near, far = camera.clip(pose, max(radius, 8.0), centre)
     loc, quat = camera.pose_yup(pose)
@@ -253,7 +331,7 @@ def _apply_cameras(project: Path, fits: dict) -> None:
             a, b = raw.get(key, default)
             half = (b - a) / 2
             raw[key] = [round(fit[key] - half, 1), round(fit[key] + half, 1)]
-        raw['el'] = [max(0.0, min(camera.MAX_ELEVATION, v)) for v in raw['el']]
+        raw['el'] = [max(MIN_ELEVATION, min(camera.MAX_ELEVATION, v)) for v in raw['el']]
         raw['lens'] = fit['lens']
     path.write_text(json.dumps(film, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
@@ -311,6 +389,39 @@ def _load_checklist(path: Path, shot_ids) -> dict:
     if added:
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     return data
+
+
+def lock_inventory(path: Path, checklist: dict) -> dict[str, list[str]]:
+    """Once a shot has a full feature list it may grow, but not be trimmed or downgraded to pass."""
+    try:
+        lock = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        lock = {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f'{path} is not valid JSON: {exc}') from None
+    before = json.dumps(lock, sort_keys=True)
+    problems = {}
+    for sid, entry in checklist['shots'].items():
+        now = {str(f.get('name') or f.get('id') or '?'): f for f in entry.get('features') or []}
+        kept = lock.get(sid)
+        if kept is None and len(now) < MIN_FEATURES:
+            continue
+        kept = lock.setdefault(sid, {})
+        for name, old in kept.items():
+            f = now.get(name)
+            weight = f.get('weight', 1) if f else 0
+            if f is None:
+                problems.setdefault(sid, []).append(f'{name}: removed from the locked inventory')
+            elif (old['critical'] and not f.get('critical')) or (
+                    isinstance(weight, (int, float)) and weight < old['weight']):
+                problems.setdefault(sid, []).append(f'{name}: weight or critical flag lowered after locking')
+        for name, f in now.items():
+            weight = f.get('weight', 1)
+            if name not in kept and isinstance(weight, (int, float)):
+                kept[name] = {'weight': weight, 'critical': bool(f.get('critical'))}
+    if json.dumps(lock, sort_keys=True) != before:
+        path.write_text(json.dumps(lock, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+    return problems
 
 
 def _verdict(history: list[dict]) -> bool:
@@ -379,6 +490,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
                 ref_mask = mask_of(ref_path)
 
                 def fitness(row):
+                    if row is None:
+                        return -1.0
                     img = Image.open(io.BytesIO(worker.render_frame_png(mid[sid], row))).convert('RGB')
                     m = compare(small, img, ref_mask)
                     return .55 * m['shape'] + .30 * m['structure'] + .15 * m['detail']
@@ -393,6 +506,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
     checklist_path.parent.mkdir(parents=True, exist_ok=True)
     checklist = _load_checklist(checklist_path, [s['id'] for s, _ in pairs])
 
+    trimmed = lock_inventory(checklist_path.with_name('inventory.lock.json'), checklist)
+
     report_pairs, sheets = [], []
     with three_film.ThreeFilmWorker(compiled, size=size, assets_root=project) as worker:
         for shot, ref_path in pairs:
@@ -406,6 +521,7 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
             ref = open_ref(ref_path)
             metrics = compare(ref, ren, mask_of(ref_path))
             result = audit(checklist['shots'][sid], sha, max_excluded)
+            result['problems'] += trimmed.get(sid, [])
             sheet = _pair_sheet(ref, ren, metrics,
                                 f'{sid} f{mid[sid]} score={metrics["score"]} fidelity={result["fidelity"]} sha={sha}')
             sheet.save(out / f'pair_{sid}.jpg', quality=92)
@@ -431,6 +547,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
         if a['fidelity'] < min_fidelity:
             blockers.append(f'{sid}: feature fidelity {a["fidelity"]} < {min_fidelity:g}')
         blockers += [f'{sid}: critical feature not matched: {f["name"]} ({f["status"]})' for f in a['open'] if f['critical']]
+        blockers += [f'{sid}: {name} coloured parts of the reference are missing from the render '
+                     f'(found {v:.0%})' for name, v in m['accents'].items() if v < MIN_ACCENT_RECALL]
         if m['score'] < min_score:
             blockers.append(f'{sid}: pixel score {m["score"]} < {min_score:g}')
     blockers += [f'reference not used by any shot: {p.name}' for p in unused]

@@ -14,7 +14,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 
 | Block | Key params (default) | Tags | Anchors |
 |---|---|---|---|
-| `rc_building` | `storeys`=5, `storey_h`=1.7, `grid_x`=[-3.6, 0.0, 3.6], `grid_y`=[-3.2, 0.0, 3.2] | `corner_col` `edge_col` `inner_col` `col` `slab` … | `free_corner` `cr` `cm` `roof` |
+| `rc_building` | `balcony_faces`=n,s,e,w, `storeys`=5, `storey_h`=1.7, `grid_x`=[-3.6, 0.0, 3.6], `grid_y`=[-3.2, 0.0, 3.2] | `corner_col` `edge_col` `inner_col` `col` `slab` … | `free_corner` `cr` `cm` `roof` |
 | `wall_opening` | `size`=[3.6, 1.7], `thickness`=0.2, `opening`=[0.0, 0.4, 1.6, 1.0], `fill`=glass | `wall` `frame` `glass` | `center` `opening` |
 | `penthouse` | `size`=[3.2, 2.6, 1.6], `door`=True, `window`=True | `wall` `frame` `glass` `roof` | `center` `window` |
 | `rebar_cage` | `a`=[0.0, -3.2, 1.7], `b`=[3.6, -3.2, 1.7], `section`=[0.33, 0.47], `top`=4 | `bars` `stirrups` | `start` `mid` `end` |
