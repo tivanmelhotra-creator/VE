@@ -72,3 +72,6 @@ _runtime/
 # compiled films (regenerate: python3 -m mograph.film compile <project>)
 projects/*/build/
 sdk/tests/film/*/build/
+
+# fixture build cache
+sdk/tests/fixtures/*/build/
