@@ -318,6 +318,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
       const { RoomEnvironment } = await import('/RoomEnvironment.js');
       const pmrem = new T.PMREMGenerator(renderer);
       scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = lighting.environment_intensity ?? 0.72;
       pmrem.dispose();
     } catch {}
   }
@@ -327,7 +328,8 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   key.position.set(kp[0], kp[1], kp[2]);
   key.castShadow = !fastPreview;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.bias = -0.0004;
+  key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.02;
   scene.add(key);
   scene.add(key.target);
   scene.add(new T.HemisphereLight(
@@ -437,8 +439,21 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   }
 
   const camera = new T.PerspectiveCamera(25, w / h, 0.1, 2000);
-  if (postStyle.ao) {
-    const gMat = new T.ShadowMaterial({ opacity: 0.24 });
+  if (!options.paritySpheres) {
+    // Architectural maquette studio cyclorama floor: subtle grid + soft contact shadows
+    if (lighting.studio_grid !== false) {
+      try {
+        const { makeStudioGridTexture } = await import('./pbr_textures.mjs');
+        const gridTex = makeStudioGridTexture(T, lighting.background || '#f2efe7', '#ddd7ca', { size: 512, divisions: 28 });
+        const gridMat = new T.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false });
+        const gridPlane = new T.Mesh(new T.PlaneGeometry(110, 110), gridMat);
+        gridPlane.position.set(0, 0, -0.462);
+        gridPlane.renderOrder = -3;
+        world.add(gridPlane);
+      } catch {}
+    }
+    const shadowOpacity = postStyle.ao ? 0.24 : 0.16;
+    const gMat = new T.ShadowMaterial({ opacity: shadowOpacity });
     const gPlane = new T.Mesh(new T.PlaneGeometry(240, 240), gMat);
     gPlane.position.set(0, 0, -0.46);
     gPlane.receiveShadow = true;
@@ -450,12 +465,13 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 }
 
-export function renderFrame(f) {
+export function renderFrame(f, cameraRow = null) {
   if (!state) throw new Error('film.mjs: call initialize() before renderFrame()');
   const { T, renderer, scene, camera, key, compiled, w, h, objects } = state;
   const render = compiled.render;
   const idx = Math.max(0, Math.min(render.frames - 1, Math.round(f)));
-  const row = render.camera_yup[idx];
+  // cameraRow lets match-refs try viewpoints for one frame without recompiling the film.
+  const row = cameraRow || render.camera_yup[idx];
   const [lx, ly, lz, qw, qx, qy, qz, lens, near, far] = row;
 
   camera.position.set(lx, ly, lz);
@@ -470,9 +486,15 @@ export function renderFrame(f) {
   const pivots = render.pivots || {};
   const fps = render.fps || 24;
   for (const mixer of state.mixers || []) mixer.setTime(idx / fps);
+  const tSec = idx / fps;
   for (const obj of objects) {
     const vals = evaluateMerged(channels, obj.userData.veTags, idx);
     applyChannelsToObject(T, obj, vals, pivots);
+    if (obj.userData.veAnimateUv && obj.material) {
+      const [vx, vy] = obj.userData.veAnimateUv;
+      if (obj.material.map) obj.material.map.offset.set((tSec * vx) % 1, (tSec * vy) % 1);
+      if (obj.material.bumpMap) obj.material.bumpMap.offset.set((tSec * vx * 1.15) % 1, (tSec * vy * 0.85) % 1);
+    }
   }
 
   if (key && key.castShadow) {

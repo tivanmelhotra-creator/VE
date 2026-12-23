@@ -6,6 +6,14 @@
  * sub-tags (`${bid}.${tag}`, `${bid}.${tag}.${idx}`), so cues animate parts without hiding siblings.
  */
 
+import {
+  makeConcreteMaps,
+  makeWoodDeckMaps,
+  makeBrushedMetalMaps,
+  makeWaterRippleMaps,
+  makeCausticsTexture,
+} from './pbr_textures.mjs';
+
 export const ROLE_HEX = Object.freeze({
   tension: '#168ad5',
   compression: '#e6513b',
@@ -23,11 +31,12 @@ function cornerSigns(code) {
 }
 
 function makePalette(T) {
-  const mat = (hex, rough = 0.75, metal = 0.0, alpha = 1.0) => {
+  const mat = (hex, rough = 0.75, metal = 0.0, alpha = 1.0, extra = {}) => {
     const opts = {
       color: new T.Color(hex),
       roughness: rough,
       metalness: metal,
+      ...extra,
     };
     if (alpha < 0.999) {
       opts.transparent = true;
@@ -36,19 +45,166 @@ function makePalette(T) {
     }
     return new T.MeshStandardMaterial(opts);
   };
+  const phys = (hex, opts = {}) => new T.MeshPhysicalMaterial({
+    color: new T.Color(hex),
+    ...opts,
+  });
+
+  const concMaps = makeConcreteMaps(T, '#cfc6b5', { size: 256, repeat: [2, 2], seed: 11 });
+  const slabMaps = makeConcreteMaps(T, '#c3b9a7', { size: 256, repeat: [3, 3], seed: 23 });
+  const plinthMaps = makeConcreteMaps(T, '#bbb19f', { size: 256, repeat: [4, 4], seed: 31 });
+  const woodMaps = makeWoodDeckMaps(T, '#c99b6d', { size: 256, repeat: [3, 3], planks: 12, seed: 37 });
+  const metalMaps = makeBrushedMetalMaps(T, { size: 128, repeat: [2, 2], seed: 53 });
+  const waterMaps = makeWaterRippleMaps(T, { size: 256, repeat: [3, 1.5], seed: 71 });
+  const causticsTex = makeCausticsTexture(T, { size: 256, repeat: [2, 1], cells: 7, seed: 97 });
+
   const roles = {};
-  for (const [k, hx] of Object.entries(ROLE_HEX)) roles[k] = mat(hx, 0.42, 0.05);
+  for (const [k, hx] of Object.entries(ROLE_HEX)) {
+    roles[k] = mat(hx, 0.36, 0.08, 1.0, {
+      emissive: new T.Color(hx),
+      emissiveIntensity: 0.12,
+    });
+  }
+
   return {
-    concrete: mat('#d8d2c6', 0.78, 0.0),
-    slab: mat('#cbc4b6', 0.80, 0.0),
-    plinth: mat('#c4bdb0', 0.84, 0.0),
-    steel: mat('#2f4858', 0.35, 0.82),
-    rebar: mat('#4b5563', 0.38, 0.85),
-    frame: mat('#262b31', 0.40, 0.65),
-    glass: mat('#9bc4d8', 0.08, 0.05, 0.32),
-    wood: mat('#c29263', 0.62, 0.0),
-    accent: mat('#e6513b', 0.45, 0.05),
-    strip: mat('#008974', 0.55, 0.05),
+    concrete: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: concMaps.map,
+      bumpMap: concMaps.bumpMap,
+      bumpScale: 0.028,
+      roughnessMap: concMaps.roughnessMap,
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+    slab: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: slabMaps.map,
+      bumpMap: slabMaps.bumpMap,
+      bumpScale: 0.022,
+      roughnessMap: slabMaps.roughnessMap,
+      roughness: 0.96,
+      metalness: 0.0,
+    }),
+    plinth: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: plinthMaps.map,
+      bumpMap: plinthMaps.bumpMap,
+      bumpScale: 0.025,
+      roughnessMap: plinthMaps.roughnessMap,
+      roughness: 0.96,
+      metalness: 0.0,
+    }),
+    steel: new T.MeshStandardMaterial({
+      color: new T.Color('#6a7780'),
+      roughnessMap: metalMaps.roughnessMap,
+      bumpMap: metalMaps.bumpMap,
+      bumpScale: 0.008,
+      roughness: 0.42,
+      metalness: 0.84,
+    }),
+    rebar: new T.MeshStandardMaterial({
+      color: new T.Color('#4b5563'),
+      roughnessMap: metalMaps.roughnessMap,
+      roughness: 0.45,
+      metalness: 0.85,
+    }),
+    frame: new T.MeshStandardMaterial({
+      color: new T.Color('#252a30'),
+      roughnessMap: metalMaps.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.65,
+    }),
+    glass: phys('#2e4350', {
+      roughness: 0.06,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.78,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.45,
+      depthWrite: false,
+    }),
+    balcony_glass: phys('#7b96a3', {
+      roughness: 0.06,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.38,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 1.35,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+    interior_dark: mat('#2b2824', 0.94, 0.0),
+    wood: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: woodMaps.map,
+      bumpMap: woodMaps.bumpMap,
+      bumpScale: 0.032,
+      roughnessMap: woodMaps.roughnessMap,
+      roughness: 0.85,
+      metalness: 0.0,
+    }),
+    acrylic: phys('#d4f1fa', {
+      roughness: 0.03,
+      metalness: 0.02,
+      ior: 1.49,
+      reflectivity: 0.92,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      transparent: true,
+      opacity: 0.30,
+      envMapIntensity: 1.75,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+    acrylic_edge: mat('#4dc3f0', 0.15, 0.05, 0.78, {
+      emissive: new T.Color('#1da4e6'),
+      emissiveIntensity: 0.45,
+    }),
+    water: phys('#ffffff', {
+      map: waterMaps.map,
+      bumpMap: waterMaps.bumpMap,
+      bumpScale: 0.12,
+      roughness: 0.05,
+      metalness: 0.04,
+      ior: 1.333,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      transparent: true,
+      opacity: 0.68,
+      envMapIntensity: 1.6,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+    water_volume: phys('#2ea4c4', {
+      roughness: 0.08,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.48,
+      envMapIntensity: 1.35,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+    caustics: new T.MeshBasicMaterial({
+      map: causticsTex,
+      transparent: true,
+      opacity: 0.50,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+    neoprene: mat('#1f2328', 0.88, 0.05),
+    teal_steel: new T.MeshStandardMaterial({
+      color: new T.Color('#0a8a77'),
+      roughnessMap: metalMaps.roughnessMap,
+      bumpMap: metalMaps.bumpMap,
+      bumpScale: 0.008,
+      roughness: 0.36,
+      metalness: 0.52,
+    }),
+    accent: mat('#e6513b', 0.40, 0.05, 1.0, { emissive: new T.Color('#e6513b'), emissiveIntensity: 0.14 }),
+    strip: mat('#008974', 0.45, 0.05, 1.0, { emissive: new T.Color('#008974'), emissiveIntensity: 0.10 }),
     crack: mat('#1a1d21', 0.70, 0.0),
     roles,
   };
@@ -139,7 +295,87 @@ function buildGround(T, ctx, bid, at, p, mats) {
   }
 }
 
-function buildRcBuilding(T, ctx, bid, at, p, mats) {
+
+function blockWorldAabb(blk) {
+  const at = blk.at || [0, 0, 0];
+  const p = blk.params || {};
+  const t = blk.type;
+  if (t === 'acrylic_pool' || t === 'bridge_bearing' || t === 'penthouse') {
+    const [w, d, h] = p.size || [4, 3, 2.5];
+    return [at[0] - w / 2, at[0] + w / 2, at[1] - d / 2, at[1] + d / 2, at[2], at[2] + h];
+  }
+  if (t === 'primitive') {
+    const [w, d, h] = p.size || [1, 1, 1];
+    return [at[0] - w / 2, at[0] + w / 2, at[1] - d / 2, at[1] + d / 2, at[2], at[2] + h];
+  }
+  if (t === 'slab') {
+    const [w, d] = p.size || [6, 6];
+    const h = p.thickness || 0.25;
+    return [at[0] - w / 2, at[0] + w / 2, at[1] - d / 2, at[1] + d / 2, at[2], at[2] + h];
+  }
+  if (t === 'rc_building') {
+    const gx = p.grid_x || [0, 5];
+    const gy = p.grid_y || [0, 5];
+    const h = (p.storeys || 3) * (p.storey_h || 3.2) + (p.roof ? 1.2 : 0.25);
+    return [at[0] + Math.min(...gx) - 0.35, at[0] + Math.max(...gx) + 0.35, at[1] + Math.min(...gy) - 0.35, at[1] + Math.max(...gy) + 0.35, at[2], at[2] + h];
+  }
+  return null;
+}
+
+function subtractIntervals(start, end, cuts, minLen = 0.24) {
+  let segs = [[start, end]];
+  for (const [c0, c1] of cuts) {
+    const next = [];
+    for (const [a, b] of segs) {
+      if (c1 <= a || c0 >= b) {
+        next.push([a, b]);
+      } else {
+        if (c0 > a + 0.01) next.push([a, c0]);
+        if (c1 < b - 0.01) next.push([c1, b]);
+      }
+    }
+    segs = next;
+  }
+  return segs.filter(([a, b]) => (b - a) >= minLen);
+}
+
+function parseOpenSides(raw) {
+  const s = new Set();
+  for (const tok of String(raw || '').toLowerCase().split(/[\s,;]+/).filter(Boolean)) {
+    if (tok === 'n' || tok === '+y' || tok === 'north') s.add('n');
+    if (tok === 's' || tok === '-y' || tok === 'south') s.add('s');
+    if (tok === 'e' || tok === '+x' || tok === 'east') s.add('e');
+    if (tok === 'w' || tok === '-x' || tok === 'west') s.add('w');
+  }
+  return s;
+}
+
+function edgeCutsFromNeighbors(bid, at, axis, fixedCoord, zMin, zMax, allBlocks, pad = 0.16, typesOnly = null) {
+  const cuts = [];
+  for (const nb of allBlocks || []) {
+    if (!nb || nb.id === bid) continue;
+    if (typesOnly && !typesOnly.includes(nb.type)) continue;
+    if (['arrow', 'ground_plane', 'plinth', 'brace_x', 'seismic_waves', 'load_path'].includes(nb.type)) continue;
+    const box = blockWorldAabb(nb);
+    if (!box) continue;
+    const [bx0, bx1, by0, by1, bz0, bz1] = box;
+    if (bz1 < zMin || bz0 > zMax) continue;
+    if (axis === 'x') {
+      const wy = at[1] + fixedCoord;
+      if (wy >= by0 - pad && wy <= by1 + pad) {
+        cuts.push([bx0 - at[0] - pad, bx1 - at[0] + pad]);
+      }
+    } else {
+      const wx = at[0] + fixedCoord;
+      if (wx >= bx0 - pad && wx <= bx1 + pad) {
+        cuts.push([by0 - at[1] - pad, by1 - at[1] + pad]);
+      }
+    }
+  }
+  return cuts;
+}
+
+function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   const gx = p.grid_x;
   const gy = p.grid_y;
   const storeys = Math.round(p.storeys);
@@ -221,12 +457,94 @@ function buildRcBuilding(T, ctx, bid, at, p, mats) {
       }
     }
 
-    if (p.facade) {
-      const gz = zBot + sh * 0.45;
-      const gh = sh - slabT - beamH - 0.12;
-      if (gh > 0.3) {
-        const gl = makeBox(T, `${bid}_gl_s${s}`, vadd(at, [fcX - sx * 0.9, fcY - sy * 0.08, gz]), [1.4, 0.03, gh], mats.glass);
-        ctx.add(gl, bid, `${bid}.facade`, `${bid}.corner_glass`, ...sTags);
+    const facadeStyle = p.facade_style || 'architectural';
+    if (p.facade && facadeStyle !== 'skeleton') {
+      const gz = zBot + (sh - slabT) * 0.5;
+      const gh = sh - slabT - beamH - 0.06;
+      if (facadeStyle === 'minimal') {
+        if (gh > 0.3) {
+          const gl = makeBox(T, `${bid}_gl_s${s}`, vadd(at, [fcX - sx * 0.9, fcY - sy * 0.08, gz]), [1.4, 0.03, gh], mats.glass);
+          ctx.add(gl, bid, `${bid}.facade`, `${bid}.corner_glass`, ...sTags);
+        }
+      } else if (gh > 0.3) {
+        // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
+        const useBalc = p.balconies !== false && s > 0;
+        const winH = sh - slabT - 0.04;
+        const winZ = zBot + winH / 2 + 0.01;
+        const fT = 0.055; // frame bar thickness
+        const addBayWindow = (tagName, posX, posY, span, alongX, isBalc, isCorner, signOut) => {
+          const recess = isBalc ? 0.52 : 0.10;
+          const ox = alongX ? 0 : -signOut * recess;
+          const oy = alongX ? -signOut * recess : 0;
+          const gxPos = posX + ox;
+          const gyPos = posY + oy;
+          const extra = isCorner ? [`${bid}.corner_glass`] : [];
+          // Glazing pane
+          const paneSz = alongX ? [span - 0.08, 0.025, winH - 0.06] : [0.025, span - 0.08, winH - 0.06];
+          const pane = makeBox(T, `${bid}_win_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), paneSz, mats.glass);
+          pane.castShadow = false;
+          ctx.add(pane, bid, `${bid}.facade`, ...extra, ...sTags);
+          // Center vertical mullion + horizontal transom
+          const mSz = alongX ? [fT, 0.07, winH - 0.02] : [0.07, fT, winH - 0.02];
+          ctx.add(makeBox(T, `${bid}_mul_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          const trZ = s === 0 ? (zBot + winH * 0.72) : (zBot + winH * 0.34);
+          const tSz = alongX ? [span - 0.04, 0.065, fT * 0.85] : [0.065, span - 0.04, fT * 0.85];
+          ctx.add(makeBox(T, `${bid}_trn_${tagName}`, vadd(at, [gxPos, gyPos, trZ]), tSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          // Side jambs
+          for (const sideSign of [-1, 1]) {
+            const jx = alongX ? gxPos + sideSign * (span * 0.5 - fT * 0.6) : gxPos;
+            const jy = alongX ? gyPos : gyPos + sideSign * (span * 0.5 - fT * 0.6);
+            ctx.add(makeBox(T, `${bid}_jmb_${tagName}_${sideSign > 0 ? 'p' : 'n'}`, vadd(at, [jx, jy, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          }
+          // Balcony glass railing along outer edge
+          if (isBalc) {
+            const railH = Math.min(0.95, winH * 0.44);
+            const railZ = zBot + railH / 2 + 0.02;
+            const rx = alongX ? posX : posX + signOut * 0.02;
+            const ry = alongX ? posY + signOut * 0.02 : posY;
+            const rPaneSz = alongX ? [span - 0.06, 0.022, railH - 0.05] : [0.022, span - 0.06, railH - 0.05];
+            const rPane = makeBox(T, `${bid}_balg_${tagName}`, vadd(at, [rx, ry, railZ]), rPaneSz, mats.balcony_glass);
+            rPane.castShadow = false;
+            ctx.add(rPane, bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
+            const topBarSz = alongX ? [span - 0.04, 0.05, 0.04] : [0.05, span - 0.04, 0.04];
+            ctx.add(makeBox(T, `${bid}_balr_${tagName}`, vadd(at, [rx, ry, zBot + railH + 0.02]), topBarSz, mats.frame), bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
+          }
+        };
+
+        // Front/Back facades along X (at minY and maxY)
+        for (const [yVal, signY, sideTag] of [[minY, -1, 's'], [maxY, 1, 'n']]) {
+          for (let i = 0; i < gx.length - 1; i++) {
+            const span = (gx[i + 1] - gx[i]) - colW - 0.01;
+            if (span > 0.25) {
+              const mx = (gx[i] + gx[i + 1]) / 2;
+              const isCornerBay = (i === 0 || i === gx.length - 2);
+              const isFreeC = Math.abs(yVal - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
+              // Recessed balcony bays stop short of the corner so perpendicular panes do not cross.
+              const lo = useBalc && i === 0 ? 0.35 : 0, hi = useBalc && i === gx.length - 2 ? 0.35 : 0;
+              addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, useBalc && isCornerBay, isFreeC, signY);
+            }
+          }
+        }
+        // Left/Right facades along Y (at minX and maxX)
+        for (const [xVal, signX, sideTag] of [[minX, -1, 'w'], [maxX, 1, 'e']]) {
+          for (let j = 0; j < gy.length - 1; j++) {
+            const span = (gy[j + 1] - gy[j]) - colW - 0.01;
+            if (span > 0.25) {
+              const my = (gy[j] + gy[j + 1]) / 2;
+              const isCornerBay = (j === 0 || j === gy.length - 2);
+              const isFreeC = Math.abs(xVal - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
+              const lo = useBalc && j === 0 ? 0.35 : 0, hi = useBalc && j === gy.length - 2 ? 0.35 : 0;
+              addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, useBalc && isCornerBay, isFreeC, signX);
+            }
+          }
+        }
+        // Dark interior room backing box so glazing has realistic architectural depth
+        // The backing must sit behind the deepest glazing plane, or it swallows the recessed windows.
+        const inset = useBalc ? 1.8 : 1.15;
+        const inW = Math.max(0.4, sw - inset);
+        const inD = Math.max(0.4, sd - inset);
+        const backing = makeBox(T, `${bid}_back_s${s}`, vadd(at, [cx, cy, zBot + colH / 2 + 0.004]), [inW, inD, colH - 0.04], mats.interior_dark);
+        ctx.add(backing, bid, `${bid}.interior`, ...sTags);
       }
     }
 
@@ -240,16 +558,67 @@ function buildRcBuilding(T, ctx, bid, at, p, mats) {
   }
 
   if (p.roof) {
-    const rz = storeys * sh + 0.22;
-    const ph = 0.40, pt = 0.16;
-    const parapets = [
-      ['n', [cx, y1 - pt / 2 - 0.01, rz], [sw - 0.04, pt, ph]],
-      ['s', [cx, y0 + pt / 2 + 0.01, rz], [sw - 0.04, pt, ph]],
-      ['e', [x1 - pt / 2 - 0.01, cy, rz], [pt, sd - 2 * pt - 0.04, ph]],
-      ['w', [x0 + pt / 2 + 0.01, cy, rz], [pt, sd - 2 * pt - 0.04, ph]],
+    const roofTop = storeys * sh;
+    const rz = roofTop + 0.20;
+    const ph = 0.36, pt = 0.16;
+    const zRoofMin = at[2] + roofTop - 0.5;
+    const zRoofMax = at[2] + roofTop + ph + 1.25;
+    const parapetEdges = [
+      ['n', 'x', y1 - pt / 2 - 0.01, x0 + 0.02, x1 - 0.02],
+      ['s', 'x', y0 + pt / 2 + 0.01, x0 + 0.02, x1 - 0.02],
+      ['e', 'y', x1 - pt / 2 - 0.01, y0 + pt + 0.02, y1 - pt - 0.02],
+      ['w', 'y', x0 + pt / 2 + 0.01, y0 + pt + 0.02, y1 - pt - 0.02],
     ];
-    for (const [nm, pos, sz] of parapets) {
-      ctx.add(makeBox(T, `${bid}_parapet_${nm}`, vadd(at, pos), sz, mats.slab), bid, `${bid}.roof`);
+    for (const [nm, axis, fixed, a0, a1] of parapetEdges) {
+      const cuts = edgeCutsFromNeighbors(bid, at, axis, fixed, zRoofMin, zRoofMax, allBlocks, 0.08, ['acrylic_pool']);
+      const segs = subtractIntervals(a0, a1, cuts, 0.15);
+      segs.forEach(([s0, s1], idx) => {
+        const mid = (s0 + s1) / 2;
+        const len = s1 - s0;
+        const pos = axis === 'x' ? [mid, fixed, rz] : [fixed, mid, rz];
+        const sz = axis === 'x' ? [len, pt, ph] : [pt, len, ph];
+        ctx.add(makeBox(T, `${bid}_parapet_${nm}_${idx}`, vadd(at, pos), sz, mats.concrete), bid, `${bid}.roof`);
+      });
+    }
+    if (p.roof_deck && p.roof_deck !== 'none') {
+      const deckMat = p.roof_deck === 'wood' ? mats.wood : mats.slab;
+      const deckObj = makeBox(T, `${bid}_roof_deck`, vadd(at, [cx, cy, roofTop + 0.045]), [sw - pt * 2 - 0.06, sd - pt * 2 - 0.06, 0.07], deckMat);
+      ctx.add(deckObj, bid, `${bid}.roof`, `${bid}.deck`);
+    }
+    if (p.roof_railing) {
+      const rBase = roofTop + ph + 0.02;
+      const rH = 0.92;
+      const rT = 0.035;
+      const inset = pt * 0.5 + 0.02;
+      const rx0 = x0 + inset, rx1 = x1 - inset, ry0 = y0 + inset, ry1 = y1 - inset;
+      const openSides = parseOpenSides(p.railing_open_sides);
+      const railEdges = [
+        ['n', 'x', ry1, rx0, rx1],
+        ['s', 'x', ry0, rx0, rx1],
+        ['e', 'y', rx1, ry0, ry1],
+        ['w', 'y', rx0, ry0, ry1],
+      ];
+      for (const [nm, axis, fixed, a0, a1] of railEdges) {
+        if (openSides.has(nm)) continue;
+        const cuts = edgeCutsFromNeighbors(bid, at, axis, fixed, zRoofMin, zRoofMax, allBlocks, 0.18, null);
+        const segs = subtractIntervals(a0, a1, cuts, 0.25);
+        segs.forEach(([s0, s1], si) => {
+          const mid = (s0 + s1) / 2;
+          const len = s1 - s0;
+          const topPos = axis === 'x' ? [mid, fixed, rBase + rH] : [fixed, mid, rBase + rH];
+          const midPos = axis === 'x' ? [mid, fixed, rBase + rH * 0.52] : [fixed, mid, rBase + rH * 0.52];
+          const topSz = axis === 'x' ? [len, rT, rT] : [rT, len, rT];
+          const midSz = axis === 'x' ? [len, rT * 0.7, rT * 0.7] : [rT * 0.7, len, rT * 0.7];
+          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
+          ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
+          const nPosts = Math.max(2, Math.round(len / 1.35) + 1);
+          for (let i = 0; i < nPosts; i++) {
+            const c = s0 + len * (i / (nPosts - 1));
+            const pPos = axis === 'x' ? [c, fixed, rBase + rH / 2] : [fixed, c, rBase + rH / 2];
+            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
+          }
+        });
+      }
     }
   }
 }
@@ -319,11 +688,32 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
       opening: [0, h * 0.25, w * 0.55, h * 0.5], fill: 'glass', recess: 0.05, frame: 0.04,
     }, mats, `${bid}_front`, [`${bid}.window`]);
   }
+  // Recessed roof parapet rim on top of penthouse roof (architectural detail)
+  const rRimH = 0.14, rRimT = 0.12;
+  ctx.add(makeBox(T, `${bid}_rcurb_n`, vadd(at, [0, d / 2 - rRimT / 2, h + 0.15 + rRimH / 2]), [w, rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
+  ctx.add(makeBox(T, `${bid}_rcurb_s`, vadd(at, [0, -d / 2 + rRimT / 2, h + 0.15 + rRimH / 2]), [w, rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
+  ctx.add(makeBox(T, `${bid}_rcurb_e`, vadd(at, [w / 2 - rRimT / 2, 0, h + 0.15 + rRimH / 2]), [rRimT, d - 2 * rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
+  ctx.add(makeBox(T, `${bid}_rcurb_w`, vadd(at, [-w / 2 + rRimT / 2, 0, h + 0.15 + rRimH / 2]), [rRimT, d - 2 * rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
+
   if (p.door) {
-    const dw = Math.min(0.95, w * 0.32);
-    const dh = Math.min(2.05, h * 0.82);
-    ctx.add(makeBox(T, `${bid}_door`, vadd(at, [w / 2 - t / 2 + 0.02, -d * 0.15, dh / 2 + 0.01]),
-      [0.06, dw, dh], mats.wood), bid, `${bid}.door`);
+    const side = p.door_side || 'e';
+    const count = Math.max(1, Math.min(2, Math.round(p.doors || 1)));
+    const dw = Math.min(0.88, ((side === 'e' || side === 'w') ? d : w) * 0.24);
+    const dh = Math.min(2.05, h * 0.80);
+    const offsets = count === 2 ? [-0.26, 0.24] : [0.0];
+    offsets.forEach((frac, idx) => {
+      if (side === 'e' || side === 'w') {
+        const sx = side === 'e' ? (w / 2 - 0.01) : (-w / 2 + 0.01);
+        const sy = d * frac;
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [0.09, dw + 0.08, dh + 0.05], mats.frame), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx + (side === 'e' ? 0.02 : -0.02), sy, dh / 2 + 0.01]), [0.07, dw, dh], mats.interior_dark), bid, `${bid}.door`);
+      } else {
+        const sy = side === 'n' ? (d / 2 - 0.01) : (-d / 2 + 0.01);
+        const sx = w * frac;
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [dw + 0.08, 0.09, dh + 0.05], mats.frame), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx, sy + (side === 'n' ? 0.02 : -0.02), dh / 2 + 0.01]), [dw, 0.07, dh], mats.interior_dark), bid, `${bid}.door`);
+      }
+    });
   }
 }
 
@@ -557,7 +947,8 @@ function buildSvgExtrude(T, ctx, bid, at, p, mats) {
 
 function buildPrimitive(T, ctx, bid, at, p, mats) {
   const [w, d, h] = p.size || [1, 1, 1];
-  const mat = (mats.roles[p.role] || mats.roles.load).clone();
+  const matChoice = p.material && p.material !== 'role' && mats[p.material] ? mats[p.material] : (mats.roles[p.role] || mats.roles.load);
+  const mat = matChoice.clone();
   let geo;
   if (p.shape === 'sphere') geo = new T.SphereGeometry(Math.max(w, d, h) * 0.5, 24, 16);
   else if (p.shape === 'cylinder') { geo = new T.CylinderGeometry(w * 0.5, w * 0.5, h, 24); geo.rotateX(Math.PI / 2); }
@@ -660,6 +1051,161 @@ function buildChart3D(T, ctx, bid, at, p, mats) {
   }
 }
 
+function buildAcrylicPool(T, ctx, bid, at, p, mats) {
+  const [L, W, H] = p.size || [10.0, 3.2, 2.8];
+  const wt = Number(p.wall_thick ?? 0.20);
+  const bt = Number(p.bottom_thick ?? 0.30);
+  const wLvl = Math.max(0.1, Math.min(0.96, Number(p.water_level ?? 0.82)));
+  const cutaway = Boolean(p.cutaway);
+  const hiEdge = Boolean(p.highlight_edges);
+  const inW = Math.max(0.2, W - 2 * wt);
+  const inH = Math.max(0.2, H - bt);
+  const waterH = inH * wLvl;
+
+  // Transparent cast-acrylic bottom slab
+  const bot = makeBox(T, `${bid}_bottom`, vadd(at, [0, 0, bt / 2]), [L, W, bt], mats.acrylic);
+  bot.castShadow = false;
+  ctx.add(bot, bid, `${bid}.bottom`);
+
+  // Side transparent acrylic walls (North +Y, South -Y)
+  for (const [side, sy] of [['n', W / 2 - wt / 2], ['s', -W / 2 + wt / 2]]) {
+    const wall = makeBox(T, `${bid}_wall_${side}`, vadd(at, [0, sy, bt + inH / 2]), [L, wt, inH], mats.acrylic);
+    wall.castShadow = false;
+    ctx.add(wall, bid, `${bid}.walls`);
+    // Crisp specular top acrylic rim strip
+    const rim = makeBox(T, `${bid}_rim_${side}`, vadd(at, [0, sy, H + 0.012]), [L, wt + 0.01, 0.028], hiEdge ? mats.acrylic_edge : mats.acrylic);
+    rim.castShadow = false;
+    ctx.add(rim, bid, `${bid}.rim`);
+  }
+
+  // End walls (unless cutaway opens front/left section)
+  if (!cutaway) {
+    for (const [endTag, ex] of [['w', -L / 2 + wt / 2], ['e', L / 2 - wt / 2]]) {
+      const ew = makeBox(T, `${bid}_end_${endTag}`, vadd(at, [ex, 0, bt + inH / 2]), [wt, inW, inH], mats.acrylic);
+      ew.castShadow = false;
+      ctx.add(ew, bid, `${bid}.walls`);
+    }
+  } else {
+    // Glowing or crisp U-channel section cross-section highlight frame at cutaway plane
+    const edgeMat = hiEdge ? mats.acrylic_edge : mats.roles.tension;
+    const cx = -L / 2 + 0.02;
+    const eT = 0.06;
+    ctx.add(makeBox(T, `${bid}_u_bot`, vadd(at, [cx, 0, bt / 2]), [eT, W + 0.02, bt + 0.02], edgeMat), bid, `${bid}.rim`);
+    ctx.add(makeBox(T, `${bid}_u_n`, vadd(at, [cx, W / 2 - wt / 2, bt + inH / 2]), [eT, wt + 0.02, inH], edgeMat), bid, `${bid}.rim`);
+    ctx.add(makeBox(T, `${bid}_u_s`, vadd(at, [cx, -W / 2 + wt / 2, bt + inH / 2]), [eT, wt + 0.02, inH], edgeMat), bid, `${bid}.rim`);
+  }
+
+  // Translucent aqua water volume + rippled animated water surface
+  const waterLen = cutaway ? L - 0.08 : L - 2 * wt - 0.04;
+  const vol = makeBox(T, `${bid}_water_vol`, vadd(at, [0, 0, bt + waterH / 2]), [waterLen, inW - 0.02, waterH - 0.02], mats.water_volume);
+  vol.castShadow = false;
+  ctx.add(vol, bid, `${bid}.water`);
+
+  const surfGeo = new T.PlaneGeometry(waterLen, inW - 0.02, 24, 10);
+  // Gentle 3D surface wave displacement
+  const posAttr = surfGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const py = posAttr.getY(i);
+    const wz = Math.sin(px * 1.4 + py * 0.9) * 0.035 + Math.cos(px * 0.8 - py * 1.7) * 0.025;
+    posAttr.setZ(i, wz);
+  }
+  surfGeo.computeVertexNormals();
+  const surfMat = mats.water.clone();
+  if (surfMat.map) { surfMat.map = surfMat.map.clone(); surfMat.map.needsUpdate = true; }
+  if (surfMat.bumpMap) { surfMat.bumpMap = surfMat.bumpMap.clone(); surfMat.bumpMap.needsUpdate = true; }
+  const surf = new T.Mesh(surfGeo, surfMat);
+  surf.name = `${bid}_water_surface`;
+  surf.position.set(at[0], at[1], at[2] + bt + waterH);
+  surf.castShadow = false;
+  surf.receiveShadow = false;
+  surf.userData.veAnimateUv = [0.035, 0.022];
+  ctx.add(surf, bid, `${bid}.water`);
+
+  // Subtle Voronoi water caustics shimmering on the acrylic floor inside the pool
+  const floorCaustMat = mats.caustics.clone();
+  if (floorCaustMat.map) { floorCaustMat.map = floorCaustMat.map.clone(); floorCaustMat.map.needsUpdate = true; }
+  const floorCaust = new T.Mesh(new T.PlaneGeometry(waterLen * 0.96, inW * 0.92), floorCaustMat);
+  floorCaust.name = `${bid}_caustics_floor`;
+  floorCaust.position.set(at[0], at[1], at[2] + bt + 0.02);
+  floorCaust.userData.veAnimateUv = [-0.025, 0.018];
+  ctx.add(floorCaust, bid, `${bid}.caustics`);
+
+  // Optional submerged entry steps at pool ends
+  if (p.steps !== false && L > 4.0) {
+    const nSteps = 4;
+    const stepD = 0.36;
+    const stepH = (waterH * 0.78) / nSteps;
+    const ends = cutaway ? [1] : [-1, 1];
+    for (const dir of ends) {
+      for (let k = 0; k < nSteps; k++) {
+        const sH = stepH * (nSteps - k);
+        const sx = dir * (L / 2 - wt - stepD * (k + 0.5) - 0.02);
+        const st = makeBox(T, `${bid}_step_${dir > 0 ? 'e' : 'w'}_${k}`, vadd(at, [sx, 0, bt + sH / 2]), [stepD - 0.01, inW - 0.06, sH], mats.concrete);
+        ctx.add(st, bid, `${bid}.steps`);
+      }
+    }
+  }
+
+  // Optional projected water caustics onto concrete plinth / ground below the pool
+  const drop = Number(p.caustics_drop || 0);
+  if (drop > 0.1) {
+    const dropMat = mats.caustics.clone();
+    dropMat.opacity = 0.42;
+    if (dropMat.map) { dropMat.map = dropMat.map.clone(); dropMat.map.needsUpdate = true; }
+    const dropMesh = new T.Mesh(new T.PlaneGeometry(L * 0.92, W * 1.45), dropMat);
+    dropMesh.name = `${bid}_caustics_plinth`;
+    dropMesh.position.set(at[0], at[1], at[2] - drop + 0.02);
+    dropMesh.userData.veAnimateUv = [0.028, -0.020];
+    ctx.add(dropMesh, bid, `${bid}.caustics`);
+  }
+}
+
+function buildBridgeBearing(T, ctx, bid, at, p, mats) {
+  const [W, D, H] = p.size || [1.2, 1.2, 0.7];
+  const accentMat = p.role === 'restraint' ? mats.teal_steel : (mats.roles[p.role] || mats.teal_steel);
+  const plateH = H * 0.16;
+  const padH = H * 0.22;
+  const rockerH = H - plateH * 2 - padH;
+
+  // Base anchor plate
+  ctx.add(makeBox(T, `${bid}_base_plate`, vadd(at, [0, 0, plateH / 2]), [W, D, plateH], accentMat), bid, `${bid}.base_plate`);
+
+  // 4 corner anchor hex bolts (bottom & top)
+  const bOffX = W * 0.38, bOffY = D * 0.38;
+  const boltR = Math.min(W, D) * 0.055;
+  let bi = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const b1 = makeCylinder(T, `${bid}_bbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, plateH]), vadd(at, [sx * bOffX, sy * bOffY, plateH + boltR * 1.6]), boltR, mats.steel, 6);
+      ctx.add(b1, bid, `${bid}.bolts`);
+      const b2 = makeCylinder(T, `${bid}_tbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, H]), vadd(at, [sx * bOffX, sy * bOffY, H + boltR * 1.4]), boltR, mats.steel, 6);
+      ctx.add(b2, bid, `${bid}.bolts`);
+      bi++;
+    }
+  }
+
+  // Dark elastomeric / PTFE sliding pad
+  ctx.add(makeBox(T, `${bid}_pad`, vadd(at, [0, 0, plateH + padH / 2]), [W * 0.78, D * 0.78, padH], mats.neoprene), bid, `${bid}.pad`);
+
+  // Machined steel rocker clevis + hinge pin
+  const zMid = plateH + padH + rockerH / 2;
+  const alongX = (p.slide_axis || 'x') === 'x';
+  const pinA = alongX ? [0, -D * 0.34, zMid] : [-W * 0.34, 0, zMid];
+  const pinB = alongX ? [0, D * 0.34, zMid] : [W * 0.34, 0, zMid];
+  const pin = makeCylinder(T, `${bid}_pin`, vadd(at, pinA), vadd(at, pinB), Math.min(rockerH * 0.38, Math.min(W, D) * 0.18), mats.steel, 16);
+  ctx.add(pin, bid, `${bid}.slider`);
+
+  for (const sgn of [-1, 1]) {
+    const cPos = alongX ? [0, sgn * D * 0.24, zMid] : [sgn * W * 0.24, 0, zMid];
+    const cSz = alongX ? [W * 0.48, D * 0.14, rockerH] : [W * 0.14, D * 0.48, rockerH];
+    ctx.add(makeBox(T, `${bid}_cheek_${sgn > 0 ? 'p' : 'n'}`, vadd(at, cPos), cSz, mats.steel), bid, `${bid}.slider`);
+  }
+
+  // Upper teal-coated bearing saddle plate
+  ctx.add(makeBox(T, `${bid}_top_plate`, vadd(at, [0, 0, H - plateH / 2]), [W * 0.94, D * 0.94, plateH], accentMat), bid, `${bid}.top_plate`);
+}
+
 export const BUILDERS = Object.freeze({
   rc_building: buildRcBuilding,
   wall_opening: buildWallOpening,
@@ -685,6 +1231,8 @@ export const BUILDERS = Object.freeze({
   particles: buildParticles,
   device_mockup: buildDeviceMockup,
   chart3d: buildChart3D,
+  acrylic_pool: buildAcrylicPool,
+  bridge_bearing: buildBridgeBearing,
 });
 
 /**
@@ -729,6 +1277,6 @@ export function buildBlocks(T, ctx, resolvedBlocks) {
   const mats = makePalette(T);
   for (const blk of resolvedBlocks || []) {
     const fn = BUILDERS[blk.type];
-    if (fn) fn(T, ctx, blk.id, blk.at || [0, 0, 0], blk.params || {}, mats);
+    if (fn) fn(T, ctx, blk.id, blk.at || [0, 0, 0], blk.params || {}, mats, resolvedBlocks);
   }
 }

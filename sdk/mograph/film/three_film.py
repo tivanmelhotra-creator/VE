@@ -139,8 +139,11 @@ class ThreeFilmWorker:
         self.errlog.seek(0)
         return self.errlog.read().decode("utf-8", "replace")[-limit:]
 
-    def render_frame_png(self, frame_index_0based):
-        self.proc.stdin.write(json.dumps({"cmd": "render", "f": int(frame_index_0based)}) + "\n")
+    def render_frame_png(self, frame_index_0based, camera_row=None):
+        msg = {"cmd": "render", "f": int(frame_index_0based)}
+        if camera_row is not None:
+            msg["camera"] = list(camera_row)
+        self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
         if not line:

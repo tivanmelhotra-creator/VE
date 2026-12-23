@@ -17,6 +17,8 @@ Write the answer to `film.json` → `meta.engine` (`"three"` or `"blender"`). Ne
 5. Add `cues` so something always moves.           `SKILLS/04-motion.md`
 6. `PYTHONPATH=sdk python3 -m mograph.film doctor projects/<id>` — fix every error using its `fix` text.
 7. `PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id>` — inspect every tile; `SKILLS/05-review.md`
+   If the user gave reference images: put them in `projects/<id>/assets/refs/` (name them by shot id) and loop
+   `match-refs` until it prints PASS (`SKILLS/05-review.md`). Do not call the model done before that.
 8. Draft render → user approval → full render / ZIP. `SKILLS/06-render.md`
 
 ## Finding tools & visual taste

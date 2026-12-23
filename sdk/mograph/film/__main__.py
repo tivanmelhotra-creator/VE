@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import blocks, compiler, doctor, sheet
+from . import blocks, compiler, doctor, ref_diff, sheet
 
 SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
@@ -68,7 +68,7 @@ def main(argv=None):
     p_new.add_argument('--engine', choices=('three', 'blender'),
                        help='render target engine (required): three or blender')
     sub.add_parser('blocks-doc', help='print Markdown block table from blocks.py')
-    for name in ('compile', 'doctor', 'sheet', 'render', 'package', 'next', 'preview', 'align', 'voice'):
+    for name in ('compile', 'doctor', 'sheet', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
         p = sub.add_parser(name)
         p.add_argument('project')
         if name == 'doctor':
@@ -79,6 +79,15 @@ def main(argv=None):
         if name == 'sheet':
             p.add_argument('--modes', default='draft,turbo')
             p.add_argument('--out', help='folder for the sheets (default <project>/build/qa)')
+        if name == 'match-refs':
+            p.add_argument('--refs', help='folder containing lookdev reference images')
+            p.add_argument('--map', dest='ref_map', help='comma-separated shot_id=path pairs')
+            p.add_argument('--out', help='output folder (default <project>/build/ref_diff)')
+            p.add_argument('--fit-camera', action='store_true', help='search the viewpoint each reference was drawn from')
+            p.add_argument('--apply', action='store_true', help='with --fit-camera: write az/el/lens into film.json')
+            p.add_argument('--min-fidelity', type=float, default=90.0, help='required feature fidelity (default 90)')
+            p.add_argument('--min-score', type=float, default=65.0, help='required pixel score floor (default 65)')
+            p.add_argument('--max-excluded', type=float, default=0.10, help='largest share marked ref_error (default 0.10)')
         if name == 'preview':
             p.add_argument('--out', help='folder for interactive HTML preview (default <project>/build/preview)')
         if name == 'align':
@@ -175,6 +184,33 @@ def main(argv=None):
             wav = align_bridge.voice_project(project, provider=args.provider, voice=args.voice, lang=args.lang)
             print(f'synthesized narration -> {wav}')
             print(f'next: python3 -m mograph.film align {project}')
+        elif args.command == 'match-refs':
+            explicit = {}
+            if args.ref_map:
+                for item in args.ref_map.split(','):
+                    if '=' in item:
+                        k, v = item.split('=', 1)
+                        explicit[k.strip()] = Path(v.strip()).resolve()
+            if args.apply and not args.fit_camera:
+                raise ValueError('--apply needs --fit-camera')
+            res = ref_diff.build_match_refs(
+                project,
+                refs_dir=Path(args.refs).resolve() if args.refs else None,
+                explicit_map=explicit,
+                out_dir=Path(args.out).resolve() if args.out else None,
+                fit=args.fit_camera, apply=args.apply, min_fidelity=args.min_fidelity,
+                min_score=args.min_score, max_excluded=args.max_excluded,
+            )
+            print(f"{res['status']} (iteration {res['iteration']})  sheet: {res['sheet']}")
+            for pr in res['pairs']:
+                print(f"  {pr['shot_id']}: fidelity={pr['audit']['fidelity']} score={pr['metrics']['score']} sha={pr['render_sha']}")
+                if 'camera_fit' in pr:
+                    c = pr['camera_fit']
+                    print(f"    camera fit: az={c['az']} el={c['el']} lens={c['lens']}" + (' (written)' if args.apply else ''))
+            for item in res['blockers']:
+                print(f'  - {item}')
+            print(f"checklist: {res['checklist']}\nnext: {res['next']}")
+            return {'PASS': 0, 'REVISE': 2, 'STALLED': 3}[res['status']]
         elif args.command == 'sheet':
             for path in sheet.make(project, args.modes.split(','), args.out):
                 print(path)
@@ -221,6 +257,11 @@ def main(argv=None):
     except doctor.CouldNotRun as exc:
         print(f'could not run: {exc}', file=sys.stderr)
         return 2
+    except ValueError as exc:
+        if args.command != 'match-refs':
+            raise
+        print(f'match-refs: {exc}', file=sys.stderr)
+        return 1
     except compiler.CompileError as exc:
         for p in exc.problems:
             print(f"{p['where']}: {p['message']} -> {p['fix']}", file=sys.stderr)

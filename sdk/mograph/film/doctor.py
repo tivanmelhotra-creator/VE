@@ -320,6 +320,140 @@ def check_template_guard(rep, film, project=None):
             rep.add('K02', f'titles[{i}]', 'title still contains a TODO placeholder',
                     f'replace TODO in titles[{i}].text with your own title')
 
+
+def _block_world_box(entry):
+    kind = entry.get('type')
+    if kind not in blocks.REGISTRY:
+        return None
+    params = blocks.resolve_params(kind, entry.get('params'))
+    (x0, y0, z0), (x1, y1, z1) = blocks.REGISTRY[kind].bounds(params)
+    ax, ay, az = entry.get('at', [0.0, 0.0, 0.0])
+    return (ax + x0, ax + x1, ay + y0, ay + y1, az + z0, az + z1)
+
+
+def _xy_overlap(a, b, tol=0.0):
+    return (a[0] - tol <= b[1] and a[1] + tol >= b[0] and
+            a[2] - tol <= b[3] and a[3] + tol >= b[2])
+
+
+def check_architecture(rep, film):
+    """Architectural & structural-physics sanity checks (ARCH01..ARCH05)."""
+    raw_blocks = film.get('world', {}).get('blocks') or []
+    if not raw_blocks:
+        return
+    resolved = []
+    for entry in raw_blocks:
+        box = _block_world_box(entry)
+        if box is not None:
+            resolved.append((entry, blocks.resolve_params(entry['type'], entry.get('params')), box))
+
+    SUPPORT_TYPES = {'rc_building', 'plinth', 'slab', 'bridge_bearing', 'column', 'pier', 'primitive', 'wall_opening', 'shear_wall'}
+
+    for entry, p, box in resolved:
+        bid = entry.get('id', '?')
+        kind = entry.get('type')
+        x0, x1, y0, y1, z0, z1 = box
+
+        if kind == 'rc_building':
+            sh = float(p.get('storey_h', 3.2))
+            if sh < 1.2 or sh > 6.0:
+                rep.add('ARCH03', f'world.blocks.{bid}',
+                        f'storey_h={sh:.2f} is outside valid floor-to-floor range [1.2, 6.0]',
+                        'set storey_h between 1.6 (maquette scale) and 4.2 (full scale)', measured=sh, limit=6.0)
+            if z0 > 0.25:
+                has_base = any(
+                    o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
+                    and _xy_overlap(box, o_box, tol=0.1)
+                    and abs(o_box[5] - z0) <= 0.35
+                    for o_entry, _, o_box in resolved
+                )
+                if not has_base:
+                    rep.add('ARCH02', f'world.blocks.{bid}',
+                            f'rc_building "{bid}" floats at z={z0:.2f}m with no plinth or structural support beneath it',
+                            'lower at[2] to 0.0 or place a plinth/slab directly beneath its footprint', measured=z0, limit=0.25)
+
+        elif kind == 'acrylic_pool':
+            L_span, W_pool, H_pool = p['size']
+            bt = float(p.get('bottom_thick', 0.30))
+            if H_pool > 0 and (L_span / H_pool) > 12.0:
+                rep.add('ARCH03', f'world.blocks.{bid}',
+                        f'acrylic_pool span/depth ratio {L_span / H_pool:.1f} exceeds structural acrylic limit 12.0',
+                        'increase pool height or shorten span', measured=round(L_span / H_pool, 2), limit=12.0)
+            if L_span > 4.0 and bt < 0.12:
+                rep.add('ARCH03', f'world.blocks.{bid}',
+                        f'acrylic_pool bottom_thick={bt:.2f}m is too thin for a {L_span:.1f}m span (min 0.12m)',
+                        'set bottom_thick >= 0.20m for realistic cast-acrylic structural slab', measured=bt, limit=0.12)
+
+            if z0 > 0.5:
+                end_w = (x0 - 0.5, x0 + 0.8, y0, y1, z0 - 0.6, z1)
+                end_e = (x1 - 0.8, x1 + 0.5, y0, y1, z0 - 0.6, z1)
+                sup_w = any(
+                    o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
+                    and _xy_overlap(end_w, o_box, tol=0.25)
+                    and o_box[5] >= z0 - 0.6 and o_box[4] <= z1
+                    for o_entry, _, o_box in resolved
+                )
+                sup_e = any(
+                    o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
+                    and _xy_overlap(end_e, o_box, tol=0.25)
+                    and o_box[5] >= z0 - 0.6 and o_box[4] <= z1
+                    for o_entry, _, o_box in resolved
+                )
+                if not (sup_w and sup_e):
+                    missing = []
+                    if not sup_w:
+                        missing.append('west (-x)')
+                    if not sup_e:
+                        missing.append('east (+x)')
+                    rep.add('ARCH02', f'world.blocks.{bid}',
+                            f'elevated acrylic_pool "{bid}" has no structural support on {" and ".join(missing)} end(s)',
+                            'seat both ends of the pool onto towers, corbels, or bridge_bearing supports')
+
+            if L_span > 2.5:
+                mid_box = (x0 + 1.0, x1 - 1.0, y0 + 0.25, y1 - 0.25, z0 + 0.35, z1 - 0.1)
+                for o_entry, _, o_box in resolved:
+                    if o_entry.get('id') == bid or o_entry.get('type') not in ('rc_building', 'wall_opening', 'shear_wall', 'penthouse'):
+                        continue
+                    top = o_box[5]
+                    if o_entry.get('type') == 'rc_building':
+                        # bounds include railing headroom, and railings/parapets auto-clip at pools:
+                        # only the structure up to the parapet can really intrude into the water.
+                        op = blocks.resolve_params('rc_building', o_entry.get('params'))
+                        top = o_box[4] + op['storeys'] * op['storey_h'] + (0.38 if op.get('roof') else 0.0)
+                    if _xy_overlap(mid_box, o_box, tol=-0.05) and top > mid_box[4] and o_box[4] < mid_box[5]:
+                        rep.add('ARCH01', f'world.blocks.{bid}',
+                                f'block "{o_entry.get("id")}" penetrates the clear interior water channel of acrylic_pool "{bid}"',
+                                'adjust block spacing or pool span so buildings only engage the pool ends')
+
+        elif kind == 'penthouse':
+            if not p.get('door', True):
+                rep.add('ARCH05', f'world.blocks.{bid}',
+                        f'rooftop penthouse "{bid}" has door=False (no stair/elevator access door)',
+                        'set door=True and door_side facing the roof deck')
+
+        elif kind == 'bridge_bearing':
+            has_below = z0 <= 0.25 or any(
+                o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
+                and _xy_overlap(box, o_box, tol=0.35)
+                and o_box[5] >= z0 - 0.45 and o_box[4] < z0 + 0.1
+                for o_entry, _, o_box in resolved
+            )
+            has_above = any(
+                o_entry.get('id') != bid and o_entry.get('type') in ('acrylic_pool', 'slab', 'rc_building', 'primitive')
+                and _xy_overlap(box, o_box, tol=0.45)
+                and o_box[4] <= z1 + 0.45 and o_box[5] > z1 - 0.1
+                for o_entry, _, o_box in resolved
+            )
+            if not has_below:
+                rep.add('ARCH04', f'world.blocks.{bid}',
+                        f'bridge_bearing "{bid}" at z={z0:.2f}m has no supporting tower/corbel beneath it',
+                        'seat bridge_bearing directly onto a tower ledge, corbel, or plinth')
+            if not has_above:
+                rep.add('ARCH04', f'world.blocks.{bid}',
+                        f'bridge_bearing "{bid}" carries no span or pool directly above its top plate (z={z1:.2f}m)',
+                        'align acrylic_pool or bridge soffit onto bridge_bearing top anchor')
+
+
 def level1(rep, film, words=None, project=None):
     """Returns the solved film, or None when the data cannot be solved."""
     meta = film.get('meta') or {}
@@ -339,6 +473,7 @@ def level1(rep, film, words=None, project=None):
     check_cinematography(rep, solved)
     check_text(rep, solved)
     check_activity(rep, solved)
+    check_architecture(rep, film)
     return solved
 
 # ------------------------------------------------------------------ level 2

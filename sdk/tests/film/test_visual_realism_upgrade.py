@@ -1,0 +1,248 @@
+"""Unit tests for VE visual realism + architectural/physical logic upgrade."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from mograph.film import blocks, doctor
+
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+class TestVisualRealismAndArchLogic(unittest.TestCase):
+    def test_new_blocks_registered_and_valid(self):
+        for name in ("acrylic_pool", "bridge_bearing", "rc_building", "primitive"):
+            self.assertIn(name, blocks.REGISTRY)
+        spec_pool = blocks.REGISTRY["acrylic_pool"]
+        self.assertIn("walls", spec_pool.tags)
+        self.assertIn("bottom", spec_pool.tags)
+        self.assertIn("water", spec_pool.tags)
+        spec_brg = blocks.REGISTRY["bridge_bearing"]
+        self.assertIn("pad", spec_brg.tags)
+        self.assertIn("slider", spec_brg.tags)
+        # Architectural edge anchors on rc_building
+        rc_anchors = blocks.REGISTRY["rc_building"].anchors(blocks.resolve_params("rc_building", {}))
+        for k in ("roof_edge_e", "roof_edge_w", "roof_edge_n", "roof_edge_s"):
+            self.assertIn(k, rc_anchors)
+
+    def test_sky_pool_blocks_validate_with_new_params(self):
+        scene_blocks = [
+            {"id": "p", "type": "plinth", "at": [0, 0, 0], "params": {"size": [16, 10], "height": 1.0}},
+            {
+                "id": "tL",
+                "type": "rc_building",
+                "at": [-4.5, 0, 0],
+                "params": {
+                    "storeys": 3,
+                    "storey_h": 3.2,
+                    "facade_style": "architectural",
+                    "balconies": True,
+                    "roof_deck": "wood",
+                    "roof_railing": True,
+                    "railing_open_sides": "e",
+                },
+            },
+            {
+                "id": "pool",
+                "type": "acrylic_pool",
+                "at": [0, 0, 8.2],
+                "params": {"size": [7.0, 3.0, 1.8], "caustics_drop": 8.0},
+            },
+            {"id": "brg", "type": "bridge_bearing", "at": [-3.0, 0, 7.6], "params": {"size": [1.1, 1.1, 0.45]}},
+            {
+                "id": "rod",
+                "type": "primitive",
+                "at": [0, 0, 7.5],
+                "params": {"shape": "cylinder", "size": [0.1, 0.1, 6.0], "material": "teal_steel"},
+            },
+        ]
+        errs = blocks.validate_blocks({"world": {"blocks": scene_blocks}})
+        self.assertEqual(errs, [], f"Unexpected block validation errors: {errs}")
+
+    def test_doctor_arch_checks_catch_physics_and_code_violations(self):
+        # Floating pool + unrealistic storey_h + floating bearing
+        bad_film = {
+            "world": {
+                "blocks": [
+                    {"id": "b1", "type": "rc_building", "at": [-8, 0, 0], "params": {"storeys": 3, "storey_h": 0.8}},
+                    {"id": "pool_float", "type": "acrylic_pool", "at": [0, 0, 10.0], "params": {"size": [8.0, 3.0, 2.0]}},
+                    {"id": "brg_float", "type": "bridge_bearing", "at": [12, 0, 5.0], "params": {"size": [1.0, 1.0, 0.5]}},
+                ]
+            }
+        }
+        rep = doctor.Report()
+        doctor.check_architecture(rep, bad_film)
+        ids = set(rep.ids("error"))
+        self.assertIn("ARCH02", ids, "Should flag floating acrylic_pool")
+        self.assertIn("ARCH03", ids, "Should flag unrealistic storey_h=0.8")
+        self.assertIn("ARCH04", ids, "Should flag unsupported bridge_bearing")
+
+    def test_doctor_arch_checks_pass_on_structurally_sound_sky_pool(self):
+        # Two towers seated on plinth at z=0, realistic storey_h=3.2m (roof z=16.0),
+        # bearings seated on tower edges at z=14.1, pool seated across both towers at z=14.6.
+        good_film = {
+            "world": {
+                "blocks": [
+                    {"id": "pl", "type": "plinth", "at": [0, 0, 0], "params": {"size": [22, 10], "height": 1.0}},
+                    {"id": "tL", "type": "rc_building", "at": [-8.0, -3.0, 0], "params": {"storeys": 5, "storey_h": 3.2, "grid_x": [0, 4.0], "grid_y": [0, 6.0], "roof_railing": True}},
+                    {"id": "tR", "type": "rc_building", "at": [4.0, -3.0, 0], "params": {"storeys": 5, "storey_h": 3.2, "grid_x": [0, 4.0], "grid_y": [0, 6.0], "roof_railing": True}},
+                    {"id": "bL", "type": "bridge_bearing", "at": [-3.8, 0, 14.1], "params": {"size": [1.0, 1.2, 0.5]}},
+                    {"id": "bR", "type": "bridge_bearing", "at": [3.8, 0, 14.1], "params": {"size": [1.0, 1.2, 0.5]}},
+                    {"id": "pool", "type": "acrylic_pool", "at": [0, 0, 14.6], "params": {"size": [8.6, 3.0, 2.0], "bottom_thick": 0.30}},
+                ]
+            }
+        }
+        rep = doctor.Report()
+        doctor.check_architecture(rep, good_film)
+        self.assertEqual(rep.findings, [], f"Expected 0 ARCH issues on sound design, got {rep.findings}")
+
+    def test_pbr_textures_module_loads_in_node_without_dom(self):
+        three_candidates = [
+            REPO / "sdk/mograph/three_scene/vendor/three.module.min.js",
+            REPO / "sdk/mograph/three_scene/node_modules/three/build/three.module.js",
+        ]
+        three_js = next((p for p in three_candidates if p.exists()), None)
+        if three_js is None:
+            self.skipTest("Local three.module.js not found")
+        script = f"""
+        import * as T from {json.dumps(three_js.as_uri())};
+        import * as pbr from {(REPO / 'sdk/mograph/three_scene/pbr_textures.mjs').as_uri()!r};
+        const c = pbr.makeConcreteMaps(T, '#cfc6b5', {{ size: 32 }});
+        const w = pbr.makeWoodDeckMaps(T, '#c99b6d', {{ size: 32 }});
+        const m = pbr.makeBrushedMetalMaps(T, {{ size: 32 }});
+        const r = pbr.makeWaterRippleMaps(T, {{ size: 32 }});
+        const k = pbr.makeCausticsTexture(T, {{ size: 32 }});
+        const g = pbr.makeStudioGridTexture(T, '#f2efe7', '#ded8cc', {{ size: 32 }});
+        console.log(JSON.stringify({{
+          concrete: Boolean(c.map && c.bumpMap && c.roughnessMap),
+          wood: Boolean(w.map && w.bumpMap),
+          metal: Boolean(m.bumpMap && m.roughnessMap),
+          water: Boolean(r.map && r.bumpMap),
+          caustics: Boolean(k && k.isDataTexture),
+          grid: Boolean(g && g.isDataTexture),
+        }}));
+        """
+        out = subprocess.check_output(
+            ["node", "--input-type=module", "-e", script],
+            cwd=str(REPO),
+            text=True,
+        )
+        data = json.loads(out.strip().splitlines()[-1])
+        self.assertTrue(all(data.values()), f"Expected all PBR textures valid, got {data}")
+
+
+    def test_doctor_arch05_flags_doorless_penthouse(self):
+        bad_film = {
+            "world": {
+                "blocks": [
+                    {"id": "ph1", "type": "penthouse", "at": [0, 0, 10], "params": {"size": [4, 3, 2.5], "door": False}},
+                ]
+            }
+        }
+        rep = doctor.Report()
+        doctor.check_architecture(rep, bad_film)
+        self.assertIn("ARCH05", set(rep.ids("error")), "Should flag rooftop penthouse without access door")
+
+    def test_compare_scores_identical_higher_than_different(self):
+        from PIL import Image, ImageDraw
+        from mograph.film import ref_diff
+        def scene(windows):
+            im = Image.new("RGB", (180, 320), (242, 239, 231))
+            d = ImageDraw.Draw(im)
+            d.rectangle((40, 60, 140, 260), fill=(200, 188, 170))
+            for y in range(75, 245, 30) if windows else ():
+                d.rectangle((55, y, 125, y + 16), fill=(50, 60, 70))
+            return im
+        same = ref_diff.compare(scene(True), scene(True))
+        plain = ref_diff.compare(scene(True), scene(False))
+        self.assertEqual(same["score"], 100.0)
+        self.assertLess(plain["score"], same["score"])
+        self.assertIn("render_lacks_detail", {c["issue"] for c in plain["hotspots"]})
+
+    def test_reference_is_not_stretched(self):
+        from PIL import Image
+        from mograph.film import ref_diff
+        wide = Image.new("RGB", (400, 200), (10, 10, 10))
+        wide.paste((250, 0, 0), (150, 50, 250, 150))  # a square
+        box = ref_diff._bbox(ref_diff._mask(ref_diff._fit(wide, (540, 960))))
+        self.assertAlmostEqual((box[2] - box[0]) / (box[3] - box[1]), 1.0, delta=0.05)
+
+    def test_pairing_uses_whole_shot_ids(self):
+        from mograph.film import ref_diff
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("s10.png", "s1.png", "s1.mask.png"):
+                (Path(tmp) / name).write_bytes(b"x")
+            pairs, unused = ref_diff._resolve_pairs([{"id": "S1"}, {"id": "S10"}], Path(tmp), {})
+            self.assertEqual([(s["id"], p.name) for s, p in pairs], [("S1", "s1.png"), ("S10", "s10.png")])
+            self.assertEqual(unused, [])
+            with self.assertRaises(ValueError):
+                ref_diff._resolve_pairs([{"id": "S1"}], Path(tmp), {"S9": Path(tmp) / "s1.png"})
+
+    def test_audit_gate(self):
+        from mograph.film import ref_diff
+        feats = [{"name": f"f{i}", "status": "match", "render_sha": "abc"} for i in range(10)]
+        self.assertEqual(ref_diff.audit({"features": feats}, "abc", 0.1)["fidelity"], 100.0)
+        # a changed render expires every verdict
+        self.assertEqual(ref_diff.audit({"features": feats}, "new", 0.1)["fidelity"], 0.0)
+        feats[0].update(status="ref_error", note="stairs end in mid-air in the reference")
+        ok = ref_diff.audit({"features": feats}, "abc", 0.1)
+        self.assertEqual((ok["fidelity"], ok["problems"]), (100.0, []))
+        feats[1].update(status="ref_error", note="second illogical part of reference")
+        self.assertTrue(ref_diff.audit({"features": feats}, "abc", 0.1)["problems"])
+        self.assertTrue(ref_diff.audit({"features": feats[:3]}, "abc", 0.5)["problems"])
+
+    def test_stall_detection(self):
+        from mograph.film import ref_diff
+        run = lambda f: {"fidelity": f, "score": 70.0}
+        self.assertFalse(ref_diff._verdict([run(10), run(20), run(30), run(40)]))
+        self.assertTrue(ref_diff._verdict([run(50), run(50), run(40), run(50)]))
+
+    def test_camera_search_finds_the_viewpoint(self):
+        from mograph.film import ref_diff
+        shot = {"az": [42, 36], "el": [12, 10], "lens": 80}
+        fit = ref_diff.fit_camera(lambda s, az, el, lens: (az, el, lens), shot,
+                                  lambda r: -abs(r[0] + 28) - abs(r[1] - 26) - abs(r[2] - 70) / 10)
+        self.assertLessEqual(abs(fit["az"] + 28), 2)
+        self.assertLessEqual(abs(fit["el"] - 26), 2)
+        self.assertEqual(fit["lens"], 70)
+
+    def test_arch_messages_and_no_false_clearance_hit(self):
+        bearing = {"world": {"blocks": [{"id": "b", "type": "bridge_bearing", "at": [0, 0, 5]}]}}
+        rep = doctor.Report()
+        doctor.check_architecture(rep, bearing)
+        self.assertTrue(all(f["where"] == "world.blocks.b" for f in rep.findings), rep.findings)
+        tower = {"storeys": 5, "storey_h": 3.2, "grid_x": [0, 4.0], "grid_y": [0, 6.0], "roof_railing": True}
+        film = {"world": {"blocks": [
+            {"id": "tL", "type": "rc_building", "at": [-8, -3, 0], "params": tower},
+            {"id": "tR", "type": "rc_building", "at": [4, -3, 0], "params": tower},
+            {"id": "pool", "type": "acrylic_pool", "at": [0, 0, 16.5], "params": {"size": [9.6, 3.0, 2.0]}},
+        ]}}
+        rep = doctor.Report()
+        doctor.check_architecture(rep, film)
+        self.assertNotIn("ARCH01", rep.ids("error"), rep.findings)
+
+    def test_recessed_windows_are_in_front_of_the_backing(self):
+        three = REPO / "sdk/mograph/three_scene/node_modules/three/build/three.module.js"
+        if not three.exists():
+            self.skipTest("three.js is not installed")
+        params = blocks.resolve_params("rc_building", {"grid_x": [0, 4], "grid_y": [0, 6]})
+        script = f"""
+        import * as T from {json.dumps(three.as_uri())};
+        import {{buildBlocks}} from {json.dumps((REPO / 'sdk/mograph/three_scene/blocks_three.mjs').as_uri())};
+        const got = {{}};
+        const ctx = {{ add: (o) => {{ got[o.name] = new T.Box3().setFromObject(o); }} }};
+        buildBlocks(T, ctx, [{{id: 't', type: 'rc_building', at: [0,0,0], params: {json.dumps(params)}}}]);
+        console.log(JSON.stringify([got['t_win_s1_0'].min.y, got['t_back_s1'].min.y]));
+        """
+        out = subprocess.check_output(["node", "--input-type=module", "-e", script], text=True)
+        window_y, backing_y = json.loads(out.strip().splitlines()[-1])
+        self.assertLess(window_y, backing_y, "south window must sit outside the dark backing box")
+
+
+if __name__ == "__main__":
+    unittest.main()

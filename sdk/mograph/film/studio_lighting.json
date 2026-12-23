@@ -1,20 +1,30 @@
 {
-  "background": "#f3f0e9",
+  "background": "#f2efe7",
   "tone_mapping": "Standard",
   "exposure": 1.0,
+  "environment_intensity": 0.72,
+  "studio_grid": true,
   "key": {
     "color": "#fffaf0",
-    "intensity": 2.2,
-    "position_yup": [14, 22, 16]
+    "intensity": 1.85,
+    "position_yup": [
+      16,
+      24,
+      18
+    ]
   },
   "hemisphere": {
-    "sky": "#f6f3ec",
-    "ground": "#c8c0b4",
-    "intensity": 0.95
+    "sky": "#f7f4ec",
+    "ground": "#cbc3b6",
+    "intensity": 0.85
   },
   "fill": {
-    "color": "#eef3f8",
+    "color": "#eaf1f8",
     "intensity": 0.55,
-    "position_yup": [-14, 12, -10]
+    "position_yup": [
+      -15,
+      13,
+      -12
+    ]
   }
 }

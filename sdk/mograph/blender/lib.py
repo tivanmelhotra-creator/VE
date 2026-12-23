@@ -44,7 +44,7 @@ def _attr(nodes, name):
 
 
 def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grain=None,
-             alpha=1.0, glow='#ff2a1f', emit=0.0):
+             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -57,6 +57,13 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     bsdf.inputs['Base Color'].default_value = srgb(color)
     bsdf.inputs['Roughness'].default_value = rough
     bsdf.inputs['Metallic'].default_value = metal
+    if transmission > 0.0:
+        for sock_name in ('Transmission Weight', 'Transmission'):
+            if sock_name in bsdf.inputs:
+                bsdf.inputs[sock_name].default_value = float(transmission)
+                break
+        if 'IOR' in bsdf.inputs:
+            bsdf.inputs['IOR'].default_value = float(ior)
     if noise or grain:
         # object space + rest position (tex_off): the grain stays on the part when it moves
         coord = nodes.new('ShaderNodeTexCoord')
