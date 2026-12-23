@@ -25,19 +25,46 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 libxi6 libxxf86vm1 \
-            libxfixes3 libxrender1 libsm6 libxkbcommon0 ffmpeg
-      - run: pip install "bpy==${{ matrix.bpy }}" pillow
-      - name: film compiler and ve_doctor
+            libxfixes3 libxrender1 libsm6 libxkbcommon0 ffmpeg libcairo2-dev pkg-config
+      - run: pip install "bpy==${{ matrix.bpy }}" pillow numpy "opencv-python-headless<5" pycairo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Three.js dependencies (several film tests drive Node and Chromium)
+        working-directory: sdk/mograph/three_scene
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Discover and run all film tests
         working-directory: sdk/tests/film
-        run: python -m unittest -v test_timing test_camera test_layout test_plates test_doctor_fixtures
-      - name: compat
-        run: python sdk/tests/film/test_compat.py
-      - name: resume, failures, package, text sync
-        working-directory: sdk/tests/film
-        run: python -m unittest -v test_resume test_failures test_package test_encode_sync
+        env:
+          PYTHONPATH: ../..
+        run: python -m unittest discover -v -s . -p "test_*.py"
+      - name: SDK utility and workflow tests
+        env:
+          PYTHONPATH: sdk
+        run: python -m unittest -v sdk/tests/test_v14_mux.py sdk/tests/test_ci_workflow.py
+
+  three-js:
+    name: Linux / Three.js + Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Three.js dependencies and Chromium
+        working-directory: sdk/mograph/three_scene
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run Three.js selftest
+        working-directory: sdk/mograph/three_scene
+        run: node --test selftest.mjs
 
   windows:
-    name: Windows / Pester + draft smoke
+    name: Windows / Pester + Cycles CPU smoke
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -65,13 +92,17 @@ jobs:
           Invoke-WebRequest "https://download.blender.org/release/Blender$series/$name.zip" -OutFile "$env:RUNNER_TEMP\blender.zip"
           Expand-Archive "$env:RUNNER_TEMP\blender.zip" $env:RUNNER_TEMP
           "BLENDER_BIN=$($env:RUNNER_TEMP -replace '\\','/')/$name/blender.exe" >> $env:GITHUB_ENV
-      # Hosted Windows runners have no GPU. Workbench may be unable to create an OpenGL context there;
-      # that makes this step red, which is intended: it must never pass without rendering.
-      - name: Draft smoke with a real Blender
+      # Hosted Windows runners have no GPU/OpenGL 3.3+ for Workbench; smoke-test with Cycles CPU at tiny size (2 frames).
+      - name: Cycles CPU smoke with a real Blender
         shell: pwsh
         run: |
+          $proj = if (Test-Path sdk/tests/fixtures/corner_column_fixture/film.json) { 'sdk/tests/fixtures/corner_column_fixture' } else { 'projects/corner_column' }
           & $env:BLENDER_BIN -b --factory-startup --python-exit-code 1 -P sdk/mograph/blender/pipeline.py -- `
-            --project projects/corner_column --out "$env:RUNNER_TEMP\out" --mode draft --stage render --frames 1-24 --audio none
+            --project $proj --out "$env:RUNNER_TEMP\out" --mode fast --cpu-ok --stage render --frames 1-2 --size 180x320 --audio none
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $r = Get-Content "$env:RUNNER_TEMP\out\corner_column\draft\job_result.json" -Raw | ConvertFrom-Json
+          $r = Get-Content "$env:RUNNER_TEMP\out\corner_column\fast\job_result.json" -Raw | ConvertFrom-Json
           if ($r.status -ne 'ok') { exit 1 }
+          foreach ($f in @('f00001.png', 'f00002.png')) {
+            $p = Join-Path "$env:RUNNER_TEMP\out\corner_column\fast\frames" $f
+            if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) { throw "Missing or empty $p" }
+          }
