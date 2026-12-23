@@ -1,7 +1,7 @@
 """Headless Blender pipeline, in separate stages:  render -> PNG frames, encode -> MP4.
 
     blender -b --factory-startup --python-exit-code 1 -P pipeline.py -- \\
-        --project projects/corner_column --out out --mode draft [--stage all]
+        --project projects/<name> --out out --mode draft [--stage all]
 
 Project folder: film.json (meta), scene.py (build(project_dir)), assets/{narration.mp3, parts/,
 overlays/, plates/}.  Output: out/<id>/<mode>/{frames/, job.json, job_result.json}, out/<id>/<id>_<mode>.mp4,
@@ -17,6 +17,7 @@ import sys
 import time
 import traceback
 import types
+from fractions import Fraction
 from pathlib import Path
 
 import bpy
@@ -83,15 +84,48 @@ def _digest(files, extra=''):
     return digest.hexdigest()[:16]
 
 
+def _film_scene_extra(project):
+    """Render-affecting portion of film.json (excludes text overlays: subs, titles, chips, disclaimer)."""
+    raw = read_json(project / 'film.json')
+    if not raw:
+        return ''
+    scene_part = {k: v for k, v in raw.items() if k not in ('subs', 'titles', 'chips')}
+    if isinstance(scene_part.get('meta'), dict):
+        scene_part['meta'] = {k: v for k, v in scene_part['meta'].items()
+                              if k not in ('title', 'disclaimer', 'narration')}
+    if isinstance(scene_part.get('beats'), list):
+        scene_part['beats'] = [{k: v for k, v in b.items() if k not in ('title', 'claim')}
+                               if isinstance(b, dict) else b for b in scene_part['beats']]
+    return json.dumps(scene_part, sort_keys=True, ensure_ascii=False)
+
+
+def _film_text_extra(project):
+    """Text-only portion of film.json that affects overlays/plates but never 3D frames."""
+    raw = read_json(project / 'film.json')
+    if not raw:
+        return ''
+    text_part = {
+        'subs': raw.get('subs', []),
+        'titles': raw.get('titles', []),
+        'chips': raw.get('chips', []),
+        'disclaimer': (raw.get('meta') or {}).get('disclaimer', ''),
+    }
+    return json.dumps(text_part, sort_keys=True, ensure_ascii=False)
+
+
 def render_parts(project, meta, mode):
     """What the frames depend on, split so a mismatch can be explained."""
     cfg = L.MODES[mode]
-    film = []
+    film_files = []
+    extra = f"{meta['fps']}/{meta['duration']}"
     if compiled(project):
-        film = [project / 'film.json', *sorted((ROOT / 'mograph/film').glob('*.py')), HERE / 'adapter.py', HERE / 'blocks_bpy.py']
+        film_files = [HERE / 'adapter.py', HERE / 'blocks_bpy.py']
+        if (project / 'timing.json').is_file():
+            film_files.append(project / 'timing.json')
+        extra += '|' + _film_scene_extra(project)
     return {
-        'scene': _digest([p for p in [project / 'scene.py', *film, *sorted((project / 'assets/parts').glob('*.glb'))] if p.is_file()],
-                         f"{meta['fps']}/{meta['duration']}"),
+        'scene': _digest([p for p in [project / 'scene.py', *film_files, *sorted((project / 'assets/parts').glob('*.glb'))] if p.is_file()],
+                         extra),
         'engine code': _digest([HERE / 'lib.py', HERE / 'speed.py', HERE / 'compat.py']),
         'settings': json.dumps(cfg, sort_keys=True),
         'Blender': compat.version()[1],
@@ -101,7 +135,8 @@ def render_parts(project, meta, mode):
 def overlay_key(project, audio):
     folders = [project / 'assets/overlays', project / 'assets/plates', project / 'build/plates']
     files = sorted(f for d in folders for f in d.glob('*') if f.is_file())
-    return _digest(files + ([audio] if audio else []), 'audio' if audio else 'silent')
+    extra = ('audio' if audio else 'silent') + '|' + _film_text_extra(project)
+    return _digest(files + ([audio] if audio else []), extra)
 
 
 def complete_png(path):
@@ -282,6 +317,8 @@ def export_studio(job, module, scene, force=False):
 
 def prepare_render(job, scene):
     L.configure(scene, job.args.mode, job.args.cpu_ok)
+    if job.args.size:
+        scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in job.args.size.split('x'))
     print(f'[VE] render objects: {speed.batch_static(scene)}', flush=True)
     if job.cfg['engine'] == 'WORKBENCH':
         speed.enable_draft()
@@ -352,7 +389,7 @@ def do_encode(job):
                 plates.build(assets / 'overlays', plates_dir, job.meta['fps'], job.total)
             except ImportError:
                 plates_dir = None
-    fps = job.meta['fps'] // job.cfg['step']
+    fps = Fraction(int(job.meta['fps']), int(job.cfg['step']))
     try:
         used = E.encode(job.frames, job.numbers, plates_dir, assets / 'overlays', audio, job.video,
                         job.cfg['out'], fps, job.meta['fps'], ROOT, final_quality=job.args.mode == 'final')
@@ -423,7 +460,7 @@ def estimates(job):
     """Whole-film minutes per mode: a measured job on this PC, else bench.json for Turbo; None = unknown."""
     bench_rows = {r['name']: r for r in read_json(job.base / 'bench.json').get('results', [])}
     out = {}
-    for mode in ('fast', 'final', 'turbo', 'draft'):
+    for mode in ('fast', 'final', 'turbo', 'eevee_hd', 'draft'):
         spf = read_json(job.base / mode / 'job.json').get('spf')
         frames = len(range(0, job.total, L.MODES[mode]['step']))
         out[mode] = round(spf * frames / 60, 1) if spf else None

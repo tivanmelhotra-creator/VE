@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68,<76"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ve-mograph"
+version = "1.0.0"
+description = "VE architectural 3D explainer and Persian motion graphics engine"
+requires-python = ">=3.11"
+dependencies = [
+    "pillow>=10.0,<12.0",
+    "uharfbuzz>=0.39,<1.0",
+    "pyyaml>=6.0,<7.0",
+]
+
+[project.optional-dependencies]
+film = [
+    "pillow>=10.0,<12.0",
+    "uharfbuzz>=0.39,<1.0",
+    "python-bidi>=0.4,<1.0",
+    "arabic-reshaper>=3.0,<4.0",
+]
+edit = [
+    "numpy>=1.26,<3.0",
+    "scipy>=1.11,<2.0",
+    "opencv-python>=4.9,<5.0",
+    "pycairo>=1.25,<2.0",
+    "fonttools>=4.47,<5.0",
+    "freetype-py>=2.4,<3.0",
+    "shapely>=2.0,<3.0",
+    "numba>=0.59,<1.0",
+    "onnxruntime>=1.17,<2.0",
+    "mediapipe>=0.10,<1.0",
+]
+voice = [
+    "noisereduce>=3.0,<4.0",
+    "faster-whisper>=1.0,<2.0",
+    "sherpa-onnx>=1.10,<2.0",
+]
+dev = [
+    "pytest>=8.0,<9.0",
+    "ruff>=0.4,<1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["sdk"]

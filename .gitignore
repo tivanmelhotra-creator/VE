@@ -56,7 +56,7 @@ sdk/mograph/models/modnet.onnx
 work/deliver/
 
 # v16 AE-FX gallery previews (regenerate: python3 sdk/tools/build_aefx_gallery.py)
-public/aefx/media/
+tools/gallery/public/aefx/media/
 
 # v22 — derived files (regenerable) — models live in ~/.cache/mograph_models (never in the repo)
 *.cut.png
@@ -72,3 +72,6 @@ _runtime/
 # compiled films (regenerate: python3 -m mograph.film compile <project>)
 projects/*/build/
 sdk/tests/film/*/build/
+
+# fixture build cache
+sdk/tests/fixtures/*/build/

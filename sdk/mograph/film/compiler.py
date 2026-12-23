@@ -46,7 +46,23 @@ class Film:
         self.total = timing.frame_count(meta['duration'], self.fps)
         self.shots = camera.resolve_shots(self.film)
         self.poses = camera.bake(self.film, self.shots)
-        resolved = [dict(c, f0=self.frame(c['at'])) for c in self.film['cues']]
+        blk_by_id = {b['id']: b for b in self.blocks}
+        resolved = []
+        self.pivots = {}
+        for c in self.film['cues']:
+            rc = dict(c, f0=self.frame(c['at']))
+            if rc.get('verb') == 'twist':
+                blk = blk_by_id.get(rc.get('node'))
+                if blk and blk.get('type') == 'rc_building':
+                    rc.setdefault('count', int(blk['params']['storeys']))
+                    if 'cr' not in rc and 'cr' in blk.get('anchors', {}):
+                        rc['cr'] = list(blk['anchors']['cr'][:2])
+                if 'cr' in rc:
+                    cr2 = [float(rc['cr'][0]), float(rc['cr'][1])]
+                    for i in range(int(rc.get('count', 1))):
+                        self.pivots[f"{rc['node']}.{i}"] = cr2
+                        self.pivots[f"{rc['node']}.s{i}"] = cr2
+            resolved.append(rc)
         self.channels = cues.hide_in_shots(cues.bake(resolved, self.fps, self.total), self.shots, self.total)
 
     def frame(self, t):
@@ -108,7 +124,7 @@ class Film:
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
                 'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,
-                           'channels': tracks, 'shots': shots, 'module': self.film.get('world', {}).get('module',
+                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, 'module': self.film.get('world', {}).get('module',
                                                                                                     'scene.py')}}
 
 def compile_project(project, with_plates=True):

@@ -87,7 +87,7 @@ class ThreeParity(unittest.TestCase):
         self.assertLessEqual(worst['err'], 2.0, f'worst parity error {worst}')
 
     def test_corner_column_parity_under_2px(self):
-        n, worst = _check_project_parity(ROOT / 'projects' / 'corner_column')
+        n, worst = _check_project_parity(ROOT / 'sdk' / 'tests' / 'fixtures' / 'corner_column_fixture')
         self.assertGreater(n, 200)
         self.assertLessEqual(worst['err'], 2.0, f'worst parity error {worst}')
 
@@ -96,6 +96,66 @@ class ThreeParity(unittest.TestCase):
         self.assertNotIn('expected SwiftShader software renderer', worker_src)
         self.assertIn('film.mjs', worker_src)
 
+
+    def test_rendered_anchor_spheres_pixel_parity_under_2px(self):
+        """T3-17: Render colored spheres at real anchors in Three.js at 1080x1920 and verify centroid <= 2px."""
+        import io
+        from PIL import Image
+        from mograph.film import three_film
+
+        proj = ROOT / 'projects' / '_template'
+        film = compiler.read(proj)
+        solved = compiler.Film(film, timing.load_words(proj))
+        compiled = solved.data()
+        # Pick 3 distinct visible anchor points at frame 0
+        pose_z = solved.poses[0]
+        anchors = []
+        for blk in compiled['render'].get('blocks', []):
+            for aname, pt in blk.get('anchors', {}).items():
+                bx, by, depth = camera.project(pose_z, pt)
+                if depth > 1.0 and 120 < bx < 960 and 160 < by < 1760:
+                    anchors.append((f"{blk['id']}.{aname}", pt, (bx, by)))
+        # Keep 3 well-separated points
+        picked = []
+        for item in anchors:
+            if all(math.hypot(item[2][0] - p[2][0], item[2][1] - p[2][1]) > 140 for p in picked):
+                picked.append(item)
+            if len(picked) == 3:
+                break
+        self.assertEqual(len(picked), 3, f'need 3 separated visible anchors, got {picked}')
+
+        colors = [('#ff0000', (255, 0, 0)), ('#00ff00', (0, 255, 0)), ('#0000ff', (0, 0, 255))]
+        spheres = [
+            {'pos': pt, 'color': colors[i][0], 'radius': 0.14}
+            for i, (_, pt, _) in enumerate(picked)
+        ]
+        # Render at full 1080x1920 with paritySpheres
+        with three_film.ThreeFilmWorker(
+            compiled, size=(1080, 1920),
+            options={'fastPreview': True, 'paritySpheres': spheres},
+        ) as worker:
+            png_bytes = worker.render_frame_png(0)
+
+        img = Image.open(io.BytesIO(png_bytes)).convert('RGB')
+        self.assertEqual(img.size, (1080, 1920))
+        px = img.load()
+        for i, (label, _pt, (bx, by)) in enumerate(picked):
+            tr, tg, tb = colors[i][1]
+            sx = sy = cnt = 0
+            # Search window around expected position (and verify actual pixels exist)
+            x0, x1 = max(0, int(bx) - 40), min(1080, int(bx) + 41)
+            y0, y1 = max(0, int(by) - 40), min(1920, int(by) + 41)
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    r, g, b = px[x, y]
+                    if (tr and r > 200 and g < 60 and b < 60) or                        (tg and g > 200 and r < 60 and b < 60) or                        (tb and b > 200 and r < 60 and g < 60):
+                        sx += x
+                        sy += y
+                        cnt += 1
+            self.assertGreater(cnt, 5, f'anchor sphere {label} not rendered near ({bx:.1f}, {by:.1f})')
+            cx, cy = sx / cnt, sy / cnt
+            err = math.hypot(cx - bx, cy - by)
+            self.assertLessEqual(err, 2.0, f'{label}: rendered ({cx:.2f},{cy:.2f}) vs Blender ({bx:.2f},{by:.2f}), err={err:.2f}px')
 
 if __name__ == '__main__':
     unittest.main()

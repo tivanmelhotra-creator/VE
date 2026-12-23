@@ -4,10 +4,8 @@ mograph.pro.doctor — ONE command after any sandbox reset:    python3 -m mograp
   1. python deps (cairo, harfbuzz, cv2, onnxruntime, mediapipe, numba, scipy, shapely…) → pip install
   2. big binaries kept out of git (effectcraft-cli, deep-filter, modnet.onnx) → mograph.fetch_assets
   3. fonts visible to fontconfig (~/.local/share/fonts)
-  4. projects/maghale/media/raw.mp4 ← work/input/raw.mp4 (media/ is git-ignored)
-  5. footage TRACKING CACHE (<video>.v14/: pose.json + matte/*.png — normally ~9 min of MODNet + MediaPipe):
-     restored in seconds from the PACK committed next to the original (work/input/raw.mp4.v14pack/:
-     pose.json + palette.json + matte.mkv = lossless FFV1 half-res gray video, a few MB).  No pack → prep runs.
+  4. footage registered in ORIGINALS is copied into its project (none is committed)
+  5. footage TRACKING CACHE (<video>.v14/): restored from <video>.v14pack/ when present, else prep runs
   6. all 5 selftest suites (v14 · aefx · aecomp · motion · pro) → must all pass
 
 Packing a new clip (after `python3 -m mograph.v14.track media/clip.mp4`):
@@ -26,12 +24,12 @@ import time
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # sdk/mograph
 SDK = os.path.dirname(HERE)
 ROOT = os.path.dirname(SDK)
-DEPS = {"cairo": "pycairo", "uharfbuzz": "uharfbuzz", "cv2": "opencv-python", "onnxruntime": "onnxruntime",
+DEPS = {"cairo": "pycairo", "uharfbuzz": "uharfbuzz", "cv2": "opencv-python<5", "onnxruntime": "onnxruntime",
         "mediapipe": "mediapipe", "numba": "numba", "scipy": "scipy", "shapely": "shapely", "fontTools": "fonttools",
         "freetype": "freetype-py", "noisereduce": "noisereduce", "yaml": "pyyaml", "PIL": "pillow"}
-# project video → committed pack location
-PACKS = {os.path.join(ROOT, "projects", "maghale", "media", "raw.mp4"): os.path.join(ROOT, "work", "input", "raw.mp4.v14pack")}
-ORIGINALS = {os.path.join(ROOT, "projects", "maghale", "media", "raw.mp4"): os.path.join(ROOT, "work", "input", "raw.mp4")}
+# project video → committed pack location (populated per-project at runtime; no committed personal footage)
+PACKS = {}
+ORIGINALS = {}
 
 
 def _ok(b):
@@ -155,10 +153,10 @@ def doctor(fix=False, tests=True, log=print, *, scene=False):
     fd = os.path.expanduser("~/.local/share/fonts")
     if fix:
         os.makedirs(fd, exist_ok=True)
-        for f in glob.glob(os.path.join(SDK, "fonts", "*.ttf")):
+        for f in glob.glob(os.path.join(SDK, "fonts", "*.[tT][tT][fF]")):
             if not os.path.exists(os.path.join(fd, os.path.basename(f))):
                 shutil.copy2(f, fd)
-    nf = len(glob.glob(os.path.join(fd, "*.ttf")))
+    nf = len(glob.glob(os.path.join(fd, "*.[tT][tT][fF]")))
     log(f"{_ok(nf >= 50)} fonts in fontconfig: {nf}")
     for v, orig in ORIGINALS.items():
         if not os.path.exists(v) and os.path.exists(orig) and fix:

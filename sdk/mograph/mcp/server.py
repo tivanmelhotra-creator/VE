@@ -12,9 +12,9 @@ so at most MAX_WARM (1) renderer is kept (the sandbox has 1 GB).  Pure stdlib: n
 
 Register in Claude Code / Cursor:
     {"mcpServers": {"ve": {"command": "python3", "args": ["-m", "mograph.mcp"],
-                           "cwd": "/home/user/webapp/sdk"}}}
+                           "cwd": "<repo>/sdk"}}}
 
-Tools (all paths relative to the repo root /home/user/webapp or absolute):
+Tools (all paths relative to the repo root <repo> or absolute):
     ve_doctor            environment + caches status (no tests by default)
     ve_resolve_glossary  Persian/English sentence → engine keys (motion glossary)
     ve_lint_spec         spec linter (errors / warnings)

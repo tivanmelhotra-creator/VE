@@ -1,4 +1,8 @@
-> **3D explainers: see [/AGENTS.md](/AGENTS.md)**
+> **Historical notes.** The Section 7 cleanup removed the example projects (`projects/maghale`, `projects/structural`),
+> `sdk/examples`, `sdk/templates`, the legacy v3 folders and the committed footage in `work/input`. Older text below
+> may still name them; start from `AGENTS.md`.
+
+> **3D explainers: see [/AGENTS.md](/AGENTS.md) — use `mograph.film` (not legacy `three_scene` v8).**
 
 # AGENT_INDEX — one page: "user asks X → open file Y, use key Z"   (VE / mograph v22 · Concat-inspired kit on v21 Style Bank)
 
@@ -18,7 +22,7 @@ python3 -m mograph.pro style-bank --list                # v21: principles of eve
 ```
 `doctor` must end with `ALL GOOD ✓` (v14 9/9 · aefx 9/9 · aecomp 13/13 · motion 12/12 · pro 12/12 · three3d 8/8 · three_anim 7/7 · style_bank 3/3 · v22 15/15 = 88 tests).
 Agents with MCP: `python3 -m mograph.mcp` (stdio) gives the same loop as tools with a warm renderer — `sdk/V22_GUIDE.md` §1.
-The tracking cache (normally 9 min of MODNet/MediaPipe) is restored in seconds from `work/input/raw.mp4.v14pack/`.
+The tracking cache (normally 9 min of MODNet/MediaPipe) is restored in seconds from `<video>.v14pack/` when one exists.
 
 ## 1. Which engine?
 | material | engine | spec | read |
@@ -106,8 +110,7 @@ footage (`@accent @alert @ink`) · grid off by default.
 ## 6. Repo rules
 Work only in `.` · commit after each step · repo < 100 MB (big binaries are fetched by doctor; v22 ML
 models ONLY via `mograph/models_hub.py` into ~/.cache/mograph_models — never commit an .onnx) ·
-`projects/maghale/` keeps ONE example (`edit_v14.json`); the 9 old clones live in `sdk/tests/legacy_maghale/`
-(regression fixtures — never templates) · `projects/*/media` and `*.v14/` caches are git-ignored (doctor restores them) · do not run renders in parallel with
+no example projects are committed · `projects/*/media` and `*.v14/` caches are git-ignored (doctor restores them) · do not run renders in parallel with
 `v14.track` prep (RAM).
 
 ## Hybrid 3D

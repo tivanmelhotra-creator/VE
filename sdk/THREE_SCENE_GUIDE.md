@@ -1,3 +1,5 @@
+> **LEGACY / DEPRECATED:** Do not use this as a starting point. Read [`AGENTS.md`](../AGENTS.md) and [`docs/TASTE.md`](../docs/TASTE.md) instead.
+
 # Structural scenes v8 · `technical_explainer`
 
 Build a portrait Persian video from **one JSON edit**, with real Three.js geometry and a CPU camera/render path. Use this for structural diagrams and architectural explainers, not engineering design or structural analysis. Reference videos inform pacing and visual clarity; do not copy their stills, narration, claims, or brand identity. Talking heads still use `v14` and its Style Bank workflow.

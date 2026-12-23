@@ -10,6 +10,7 @@
 ---
 
 ## 🚫 LAW 1: THE STRICT ZERO-BOX MANDATE (قانون مطلقِ حذف باکس‌های دوبعدی و مستطیلی)
+> **Scope:** Applies to talking-head / 2D footage edits (`v14`/`pro`). In 3D technical explainers (`mograph.film`), `film/plates.py` title and subtitle pills are explicitly allowed.
 1. **NO Flat 2D Boxes, Rectangles, or Capsules Around Content:**
    - **NEVER** put headlines, titles, prices/counters (`+۸ میلیون`), brand logos (`Apple`, `Surface`, `HP`, `DELL`), stickers (`نکته خیلی مهم!`), or callouts inside flat 2D rectangular boxes, colored slabs, or plain pills!
    - Putting everything inside rectangular boxes feels amateur, stiff, and "low-level" (`بی‌لول و خشک`).

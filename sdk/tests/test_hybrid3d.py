@@ -11,7 +11,7 @@ from mograph.blender import package_windows  # noqa: E402
 from mograph.sculta import build as sculta  # noqa: E402
 
 BLENDER = os.environ.get("BLENDER_BIN") or shutil.which("blender")
-PROJECT = ROOT / "projects/corner_column"
+PROJECT = ROOT / "sdk/tests/fixtures/corner_column_fixture"
 WINDOWS = SDK / "mograph/blender/windows"
 
 

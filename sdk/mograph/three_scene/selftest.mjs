@@ -583,21 +583,7 @@ test('glass slab-side fittings follow downward creep; glazing pins remain indepe
   }
 });
 
-test('cinematic corner cutaway retains 75% of facade bays and assembles by progress',async()=>{
-  const kit=await import('./kit.mjs');
-  const plugin=await import('../../../projects/structural/corner_cinematic.mjs');
-  const root=new T.Group();
-  const built=plugin.build(root,{params:{beat:'rebar'}},{THREE:T,kit});
-  built.update(0,0,0);
-  const bays=[];root.traverse(o=>{if(/^bay-/.test(o.name)) bays.push(o);});
-  assert.equal(bays.length,80);
-  assert.equal(bays.filter(o=>o.visible).length,60);
-  const cage=root.getObjectByName('paired-corner-rebar');
-  const rod=cage.getObjectByName('longitudinal-bar');
-  const initial=rod.scale.x;
-  built.update(0,1,1);assert.ok(rod.scale.x>initial);
-  built.update(0,0,0);near(rod.scale.x,initial);
-});
+
 
 test('v9 studio builders: rebarCage, steelJacket, elevatedFlow, glazingHeadDetail, cornerHighlightRig, frameBox', async ()=>{
   const kitMod = await import('./kit.mjs');

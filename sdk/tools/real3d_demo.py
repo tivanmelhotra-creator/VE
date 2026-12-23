@@ -1,5 +1,6 @@
+from pathlib import Path
 import sys, os, math, numpy as np, cv2, subprocess, time
-sys.path.insert(0, '/home/user/webapp/sdk')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mograph import real3d as R3, real3d_models as M
 from multiprocessing import Pool
 W = H = 1080; FPS = 30; DUR = 8.0; N = int(FPS * DUR)
@@ -52,7 +53,7 @@ if __name__ == '__main__':
     with Pool(2) as p:
         for k in p.imap_unordered(frame, range(N)):
             if k % 30 == 0: print(k, round(time.time() - t0, 1), flush=True)
-    out = f'/home/user/webapp/work/renders/demo_real3d_{BG}.mp4'
+    out = str(Path(__file__).resolve().parents[2] / 'work' / 'renders' / f'demo_real3d_{BG}.mp4')
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', str(FPS), '-i', f'{OUT}/{BG}_%04d.png',
                     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'slow', out], check=True)
     print(out, round(time.time() - t0, 1))

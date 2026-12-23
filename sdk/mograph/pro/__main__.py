@@ -16,6 +16,7 @@ python3 -m mograph.pro <command>      — v19 PRO EDITOR (colour · B-roll · de
   scene-sheet <edit.json> [--t 1,4,7] [-o sheet.png]  technical QA grid + projected anchors JSON
   frame <edit.json> --t 3.2 [-o f.jpg]        one composited frame (same renderer as v14 frame)
   platform <edit.json> [--to instagram_reels|youtube_shorts|tiktok|youtube|instagram_feed|linkedin]
+  make <video> [words.json] [-o edit.json]    silence cuts + captions → a renderable edit spec + rhythm QA
   render <edit.json> [-j 2] [--chunk 4] [--preview] [--start a --end b] [--crf 17] [--profile master|web|social]
   reformat <in.mp4> --to 1:1|4:5|16:9|9:16|4:3 [--spec edit.json] [--mode crop|blur] [-o out.mp4]
   pack-cache <video> [-o pack_dir] / unpack-cache <video>   tracking cache ⇄ small committed pack
@@ -57,6 +58,7 @@ def main(argv=None):
     ap.add_argument("-j", "--jobs", type=int, default=2)
     ap.add_argument("--chunk", type=float, default=4.0)
     ap.add_argument("--preview", action="store_true")
+    ap.add_argument("--allow-silent", action="store_true", help="allow silent master if audio build fails")
     ap.add_argument("--start", type=float)
     ap.add_argument("--end", type=float)
     ap.add_argument("--crf", type=int)
@@ -187,9 +189,14 @@ def main(argv=None):
                 print(f"{'✓' if not iss else '⚠'} {pf:<16} {P['aspect']:<5} safe: {P['safe']}" +
                       "".join(f"\n     - {x}" for x in iss))
         return 0
+    if cmd == "make":
+        from .make import build_auto_edit
+        res = build_auto_edit(A[0], words_path=A[1] if len(A) > 1 else None, out_spec=a.out or "edit_auto.json")
+        print(f"ve make -> {res['spec_path']} ({len(res['cuts'])} cuts, hook_3s={res['rhythm']['has_hook_in_3s']})")
+        return 0
     if cmd == "render":
         from .render import render
-        render(A[0], a.jobs, a.chunk, a.preview, a.crf, a.start, a.end, profile=a.profile, preset=a.x264_preset)
+        render(A[0], a.jobs, a.chunk, a.preview, a.crf, a.start, a.end, profile=a.profile, preset=a.x264_preset, allow_silent=a.allow_silent)
         return 0
     if cmd == "reformat":
         from .export import reformat

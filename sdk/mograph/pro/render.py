@@ -18,6 +18,8 @@ mograph.pro.render — PARALLEL, RESUMABLE, FRAME-EXACT master render of a v14 e
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -79,12 +81,86 @@ def _chunk_worker(spec, out, f0, f1, scale, crf, preset="superfast", maxrate=Non
 
 
 
+_SMALL_FILE_BYTES = 2 * 1024 * 1024  # hash full content for files <= 2 MB
+
+
+def _engine_fingerprint():
+    """Hash key pro + v14 engine module bytes so engine updates invalidate stale chunks."""
+    h = hashlib.sha1()
+    base = Path(__file__).resolve().parent
+    roots = [base, base.parent / "v14"]
+    files = []
+    for root in roots:
+        if root.is_dir():
+            files.extend(sorted(root.glob("*.py")))
+    for fp in files:
+        try:
+            h.update(fp.name.encode("utf-8"))
+            h.update(fp.read_bytes())
+        except OSError:
+            continue
+    return h.hexdigest()[:12]
+
+
+def _collect_referenced_files(obj, base_dir: Path, found: set):
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _collect_referenced_files(v, base_dir, found)
+    elif isinstance(obj, list):
+        for v in obj:
+            _collect_referenced_files(v, base_dir, found)
+    elif isinstance(obj, str) and obj and len(obj) < 512 and "\n" not in obj:
+        cand = Path(obj) if os.path.isabs(obj) else (base_dir / obj)
+        try:
+            if cand.is_file():
+                found.add(cand.resolve())
+        except OSError:
+            pass
+
+
 def _spec_hash(spec_path):
-    return hashlib.sha1(open(spec_path, "rb").read()).hexdigest()[:12]
+    spec_file = Path(spec_path).resolve()
+    raw = spec_file.read_bytes()
+    h = hashlib.sha1()
+    h.update(raw)
+    h.update(_engine_fingerprint().encode("utf-8"))
+    try:
+        spec = json.loads(raw.decode("utf-8"))
+    except Exception:
+        spec = None
+    if spec is not None:
+        refs = set()
+        _collect_referenced_files(spec, spec_file.parent, refs)
+        for rf in sorted(refs):
+            try:
+                st = rf.stat()
+            except OSError:
+                continue
+            h.update(f"{rf.name}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8"))
+            if st.st_size <= _SMALL_FILE_BYTES:
+                try:
+                    h.update(hashlib.sha1(rf.read_bytes()).digest())
+                except OSError:
+                    pass
+    return h.hexdigest()[:16]
+
+
+def _spec_expects_audio(spec: dict | None) -> bool:
+    """Return True if the edit spec declares or implies an audio track."""
+    if not isinstance(spec, dict):
+        return False
+    if spec.get("audio") or spec.get("voice") or spec.get("music") or spec.get("sfx"):
+        return True
+    if spec.get("video") or (isinstance(spec.get("source"), dict) and spec["source"].get("video")):
+        return True
+    meta = spec.get("meta")
+    if isinstance(meta, dict) and meta.get("narration"):
+        return True
+    return False
 
 
 def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, end=None, captions=True, log=print,
-           profile="master", preset=None):
+           profile="master", preset=None, allow_silent=False):
     from ..three_scene import make_renderer, signature
     from pathlib import Path
     spec_path = os.path.abspath(spec_path)
@@ -127,11 +203,13 @@ def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, en
     env = dict(os.environ, PYTHONPATH=SDK + os.pathsep + os.environ.get("PYTHONPATH", ""), OMP_NUM_THREADS="1",
                OPENCV_NUM_THREADS="1", NUMBA_NUM_THREADS="1")
     wav = os.path.join(od, f"{name}.wav")
+    audio_err_path = os.path.join(cd, "audio.err.log")
+    audio_err_f = open(audio_err_path, "wb")
     audio_p = subprocess.Popen([sys.executable, "-c",
                                 "import sys; from mograph.three_scene import make_renderer; from mograph.v14.audio import "
                                 "build_audio; build_audio(make_renderer(sys.argv[1]), sys.argv[2], float(sys.argv[3]), "
                                 "float(sys.argv[4]))", spec_path, wav, str(float(RT.time_of(a, fps))), str(float(RT.time_of(b, fps)))],
-                               cwd=SDK, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                               cwd=SDK, env=env, stdout=subprocess.DEVNULL, stderr=audio_err_f)
     todo = []
     for f0, f1 in ranges:
         c = os.path.join(cd, f"c{f0:06d}_{f1:06d}.mp4")
@@ -146,6 +224,8 @@ def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, en
         while todo and len(running) < jobs:
             c, f0, f1 = todo.pop(0)
             tmp = c + ".part.mp4"
+            err_path = c + ".err.log"
+            err_f = open(err_path, "wb")
             p = subprocess.Popen([sys.executable, "-c",
                                   "import sys; from mograph.pro.render import _chunk_worker as w; "
                                   "sys.exit(w(sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), "
@@ -153,18 +233,22 @@ def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, en
                                   "sys.argv[9] or None))",
                                   spec_path, tmp, str(f0), str(f1), str(scale), str(q), P["preset"],
                                   P.get("maxrate") or "", P.get("bufsize") or ""], env=env, cwd=SDK,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            running.append((p, c, tmp, f0, f1))
+                                 stdout=subprocess.DEVNULL, stderr=err_f)
+            running.append((p, c, tmp, f0, f1, err_f, err_path))
         time.sleep(0.5)
         for item in list(running):
-            p, c, tmp, f0, f1 = item
+            p, c, tmp, f0, f1, err_f, err_path = item
             if p.poll() is None:
                 continue
             running.remove(item)
-            err = p.stderr.read().decode(errors="ignore")
+            err_f.close()
+            err = Path(err_path).read_text(encoding="utf-8", errors="ignore") if os.path.exists(err_path) else ""
             if p.returncode != 0 or not os.path.exists(tmp):
                 for q_ in running:
                     q_[0].kill()
+                    q_[5].close()
+                audio_p.kill()
+                audio_err_f.close()
                 raise RuntimeError(f"chunk {f0}-{f1} failed:\n{err[-1500:]}")
             os.replace(tmp, c)
             with open(c + ".ok", "w") as f:
@@ -181,16 +265,20 @@ def render(spec_path, jobs=2, chunk=4.0, preview=False, crf=None, start=None, en
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent],
                    check=True)
     audio_p.wait()
+    audio_err_f.close()
     out = os.path.join(od, f"{name}.mp4")
     if audio_p.returncode == 0 and os.path.exists(wav):
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", silent, "-i", wav, "-c:v", "copy", "-c:a", "aac", "-b:a",
                         P["abr"], "-shortest", "-movflags", "+faststart", out], check=True)
         os.remove(silent)
     else:
-        err = audio_p.stderr.read().decode(errors="ignore")[-800:]
-        if technical:
-            raise RuntimeError("technical audio build failed: " + err)
-        log("[pro render] ⚠ audio build failed → silent master\n" + err)
+        err = Path(audio_err_path).read_text(encoding="utf-8", errors="ignore")[-800:] if os.path.exists(audio_err_path) else ""
+        expects_audio = technical or _spec_expects_audio(getattr(R, "spec", None))
+        if expects_audio and not allow_silent:
+            raise RuntimeError(
+                "audio build failed (pass --allow-silent to deliver a silent master): " + err
+            )
+        log("[pro render] ⚠ audio build failed → silent master (--allow-silent)\n" + err)
         os.replace(silent, out)
     if captions:
         from . import export as EX

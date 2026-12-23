@@ -1,6 +1,6 @@
 """Build the double-click Windows ZIP for a VE Blender project.  Needs Pillow (text plates).
 
-    python3 sdk/mograph/blender/package_windows.py --project projects/corner_column --out out/ve_corner_column.zip
+    python3 sdk/mograph/blender/package_windows.py --project projects/<name> --out out/ve_<name>.zip
 """
 import argparse
 import json
@@ -34,7 +34,7 @@ def version_stamp():
         return 'unknown'
 
 
-def build(project, out=None, with_narration=False):
+def build(project, out=None, with_narration=True, doctor_report=None):
     project = Path(project)
     meta = json.loads((project / 'film.json').read_text(encoding='utf-8'))['meta']
     out = Path(out or f"out/ve_{meta['id']}.zip")
@@ -44,7 +44,19 @@ def build(project, out=None, with_narration=False):
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z, tempfile.TemporaryDirectory() as tmp:
         for name in ('run_render.bat', 'render.ps1', 'README.txt'):
             z.writestr(top + name, crlf(WINDOWS / name))
+        fa = WINDOWS / 'README-FA.txt'
+        if fa.is_file():
+            data = fa.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+            if not data.startswith(b'\xef\xbb\xbf'):
+                data = b'\xef\xbb\xbf' + data
+            z.writestr(top + 'README-FA.txt', data)
         z.writestr(top + 'VERSION.txt', f"{meta['id']} {version_stamp()}\r\n")
+        if doctor_report is not None:
+            z.writestr(top + 'doctor_report.json', json.dumps(doctor_report, ensure_ascii=False, indent=2) + '\n')
+        qa_dir = project / 'build' / 'qa'
+        if qa_dir.is_dir():
+            for f in sorted(qa_dir.glob('*.png')):
+                z.write(f, top + 'qa/' + f.name)
         z.writestr(top + 'mograph/__init__.py', '')
         for name in MODULES:
             z.write(HERE / name, top + 'mograph/blender/' + name)
@@ -77,6 +89,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--project', required=True)
     ap.add_argument('--out')
-    ap.add_argument('--with-narration', action='store_true')
+    ap.add_argument('--with-narration', action='store_true', help='(default) include narration audio')
+    ap.add_argument('--without-narration', action='store_true', help='omit narration audio from the ZIP')
     a = ap.parse_args()
-    print(build(a.project, a.out, a.with_narration))
+    print(build(a.project, a.out, with_narration=not a.without_narration))

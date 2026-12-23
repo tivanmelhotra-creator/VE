@@ -12,11 +12,26 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import camera, compiler, layout, plates, schema, timing
+from . import blocks, camera, compiler, layout, plates, schema, timing
 
 HERE = Path(__file__).resolve().parent
 SDK = HERE.parents[1]
 FLOOR_Z = -0.46
+LIMITS = {
+    'shot_min_s': 2.0,
+    'shot_max_s': 6.7,
+    'shot_avg_max_s': 4.5,
+    'wide_max_pct': 35,
+    'jump_cut_min_deg': 20,
+    'subject_min_area_pct': 17,
+    'cam_turn_min_deg': 2.5,
+    'cam_turn_max_deg_s': 6.0,
+    'cam_floor_min_m': 0.3,
+    'dead_air_max_s': 2.5,
+    'pulse_max_hz': 3.0,
+    'sub_max_cps': 23,
+    'sub_min_s': 0.8,
+}
 CHECKS = {
     1: ('K01', 'K02', 'T01', 'T02', 'T03', 'T04', 'C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10',
         'O01', 'O02', 'O03', 'O04', 'O05', 'A01', 'A02'),
@@ -83,10 +98,10 @@ def check_cinematography(rep, solved):
     lengths = [(s['f1'] - s['f0']) / fps for s in shots]
     duration = solved.total / fps
     for s, n in zip(shots, lengths):
-        if not 2.0 - 0.5 / fps <= n <= 6.7 + 0.5 / fps:
+        if not LIMITS['shot_min_s'] - 0.5 / fps <= n <= LIMITS['shot_max_s'] + 0.5 / fps:
             rep.add('C01', s['id'], f"{s['id']} lasts {n:.2f} s", 'split or merge shots', round(n, 2), '2.0 - 6.7 s')
     average = sum(lengths) / len(lengths)
-    if average > 4.5:
+    if average > LIMITS['shot_avg_max_s']:
         rep.add('C02', 'shots', 'average shot is too long', 'cut more often', round(average, 2), '<= 4.5 s')
     for i, s in enumerate(shots):
         if i >= 2 and s['class'] == shots[i - 1]['class'] == shots[i - 2]['class']:
@@ -94,7 +109,7 @@ def check_cinematography(rep, solved):
         if i and s['grammar'] == shots[i - 1]['grammar']:
             rep.add('C03', s['id'], f"two {s['grammar']} shots in a row", 'use another grammar')
     wide = sum(n for s, n in zip(shots, lengths) if s['class'] == 'wide') / duration
-    if wide > 0.35:
+    if wide > LIMITS['wide_max_pct'] / 100:
         rep.add('C04', 'shots', 'too much of the film is wide', 'replace wide shots by mid or close ones',
                 f'{wide:.1%}', '<= 35%')
     for i in range(1, len(shots)):
@@ -122,7 +137,7 @@ def check_cinematography(rep, solved):
             rep.add('C07', s['id'], f"{s['id']}: target leaves the safe frame", 'check the target and lens',
                     [round(v, 3) for v in bad[0]], 'x 0.03-0.97, y 0.155-0.795')
         area = min(max(0, b[2] - b[0]) * max(0, b[3] - b[1]) for b in boxes)
-        if area < 0.17:
+        if area < LIMITS['subject_min_area_pct'] / 100:
             rep.add('C08', s['id'], f"{s['id']}: subject is tiny", 'tighten the target or change the angle',
                     f'{area:.1%}', '>= 17%')
         seconds = (s['f1'] - s['f0']) / fps
@@ -196,18 +211,39 @@ def check_text(rep, solved):
             rep.add('O05', f'chips[{i}]', f'one fixed position for a chip that spans cuts at {", ".join(cuts)}',
                     'use "anchor" so every shot gets its own layout')
 
+VERB_CHANNELS = {
+    'show': 'visible', 'hide': 'visible', 'ghost': 'ghost', 'pulse': 'blink',
+    'extract': 'loc', 'assemble': 'loc', 'draw': 'grow', 'deflect': 'sag',
+    'twist': 'rot_z', 'creep': 'loc',
+}
+
 def check_activity(rep, solved):
     fps, total = solved.fps, solved.total
+    blk_by_id = {b['id']: b for b in getattr(solved, 'blocks', []) or []}
+    block_only = bool(blk_by_id) and not solved.film.get('world', {}).get('module')
+    valid_nodes = blocks.valid_cue_nodes(solved.film) if block_only else None
     spans = []
     for c in solved.film['cues']:
-        f0 = solved.frame(c['at'])
-        dur = c.get('dur', compiler.cues.VERBS[c['verb']][1])
-        if c['verb'] == 'assemble':                    # the last part starts (count-1)*stagger later
-            dur += c.get('stagger', 0.0) * (c.get('count', 1) - 1)
-        spans.append((f0, f0 + max(1, timing.frame_of(dur, fps))))
-        if c['verb'] == 'pulse' and c.get('hz', 1.0) > 3:
+        verb = c['verb']
+        if verb == 'pulse' and c.get('hz', 1.0) > 3:
             rep.add('A02', f"cues @{c['at']:.2f}", 'pulse faster than 3 Hz can trigger seizures', 'set hz <= 3',
                     c['hz'], '<= 3 Hz')
+        if block_only:
+            node = str(c.get('node', ''))
+            parts = node.split('.')
+            root = parts[0]
+            node_ok = (node in valid_nodes) or (len(parts) >= 2 and parts[-1].isdigit() and '.'.join(parts[:-1]) in valid_nodes)
+            if not node_ok or root not in blk_by_id:
+                continue
+            spec = blocks.REGISTRY.get(blk_by_id[root]['type'])
+            need_ch = VERB_CHANNELS.get(verb)
+            if spec and need_ch and need_ch not in spec.channels:
+                continue
+        f0 = solved.frame(c['at'])
+        dur = c.get('dur', compiler.cues.VERBS[verb][1])
+        if verb == 'assemble':                    # the last part starts (count-1)*stagger later
+            dur += c.get('stagger', 0.0) * (c.get('count', 1) - 1)
+        spans.append((f0, f0 + max(1, timing.frame_of(dur, fps))))
     end = 0
     for f0, f1 in sorted(spans) + [(total, total)]:
         if f0 - end > 2.5 * fps:
@@ -216,6 +252,26 @@ def check_activity(rep, solved):
         end = max(end, f1)
 
 TEMPLATE_TITLE = 'مهاربند کنسول'
+_TEMPLATE_COPY_CACHE = None
+
+
+def _template_texts():
+    global _TEMPLATE_COPY_CACHE
+    if _TEMPLATE_COPY_CACHE is not None:
+        return _TEMPLATE_COPY_CACHE
+    tpl_path = SDK.parent / 'projects' / '_template' / 'film.json'
+    texts = {'beats': set(), 'subs': set(), 'chips': set()}
+    if tpl_path.is_file():
+        try:
+            tpl = json.loads(tpl_path.read_text(encoding='utf-8'))
+            texts['beats'] = {b.get('title', '').strip() for b in tpl.get('beats', []) if b.get('title')}
+            texts['subs'] = {s.get('text', '').strip() for s in tpl.get('subs', []) if s.get('text')}
+            texts['chips'] = {c.get('text', '').strip() for c in tpl.get('chips', []) if c.get('text')}
+        except Exception:
+            pass
+    _TEMPLATE_COPY_CACHE = texts
+    return texts
+
 
 def check_template_guard(rep, film, project=None):
     rep.ran.add('K02')
@@ -226,9 +282,43 @@ def check_template_guard(rep, film, project=None):
     if meta.get('template') is True:
         rep.add('K02', 'meta.template', 'project still carries template: true',
                 'remove "template": true from meta in film.json')
-    if meta.get('title') == TEMPLATE_TITLE:
+    title = str(meta.get('title') or '')
+    if title == TEMPLATE_TITLE:
         rep.add('K02', 'meta.title', 'project still uses the template title',
                 'replace meta.title with your own film title')
+    if 'TODO' in title:
+        rep.add('K02', 'meta.title', 'meta.title still contains a TODO placeholder',
+                'replace TODO in meta.title with your real film title')
+    tpl = _template_texts()
+    for i, b in enumerate(film.get('beats', [])):
+        t = str(b.get('title') or '').strip()
+        c = str(b.get('claim') or '').strip()
+        if 'TODO' in t or 'TODO' in c:
+            rep.add('K02', f'beats[{i}]', 'beat still contains a TODO placeholder',
+                    f'replace TODO in beats[{i}] with your own beat title/claim')
+        elif t and t in tpl['beats']:
+            rep.add('K02', f'beats[{i}].title', 'beat title is copied verbatim from projects/_template',
+                    f'write an original title for beats[{i}]')
+    for i, s in enumerate(film.get('subs', [])):
+        t = str(s.get('text') or '').strip()
+        if 'TODO' in t:
+            rep.add('K02', f'subs[{i}]', 'subtitle still contains a TODO placeholder',
+                    f'replace TODO in subs[{i}].text with your narration subtitle')
+        elif t and t in tpl['subs']:
+            rep.add('K02', f'subs[{i}].text', 'subtitle is copied verbatim from projects/_template',
+                    f'write original subtitle text for subs[{i}]')
+    for i, c in enumerate(film.get('chips', [])):
+        t = str(c.get('text') or '').strip()
+        if 'TODO' in t:
+            rep.add('K02', f'chips[{i}]', 'chip still contains a TODO placeholder',
+                    f'replace TODO in chips[{i}].text with your own label')
+        elif t and t in tpl['chips']:
+            rep.add('K02', f'chips[{i}].text', 'chip text is copied verbatim from projects/_template',
+                    f'write an original label for chips[{i}]')
+    for i, t_item in enumerate(film.get('titles') or []):
+        if 'TODO' in str(t_item.get('text') or ''):
+            rep.add('K02', f'titles[{i}]', 'title still contains a TODO placeholder',
+                    f'replace TODO in titles[{i}].text with your own title')
 
 def level1(rep, film, words=None, project=None):
     """Returns the solved film, or None when the data cannot be solved."""
@@ -291,16 +381,31 @@ def lint_versions(rep, project, film):
 def level2(rep, project, work, film):
     lint_versions(rep, project, film)
     out = Path(work) / 'l2.json'
-    try:
-        run_bpy(SDK / 'mograph/blender/doctor_bpy.py', [str(project), str(out)], Path(work) / 'l2.log')
-    except CouldNotRun as exc:
-        for check in CHECKS[2]:
-            if check != 'M02':
-                rep.skip(check, str(exc))
-        return {}
+    if film.get('meta', {}).get('engine') == 'three':
+        compiled = compiler.compile_project(project, with_plates=False)
+        comp_path = Path(work) / 'compiled_l2.json'
+        comp_path.write_text(json.dumps(compiled), encoding='utf-8')
+        script = SDK / 'mograph/three_scene/doctor_three.mjs'
+        res = subprocess.run(['node', str(script), str(comp_path), str(out)],
+                             cwd=str(script.parent), capture_output=True, text=True)
+        if res.returncode != 0 or not out.exists():
+            for check in CHECKS[2]:
+                if check != 'M02':
+                    rep.skip(check, res.stderr.strip() or f'doctor_three exit {res.returncode}')
+            return {}
+    else:
+        try:
+            run_bpy(SDK / 'mograph/blender/doctor_bpy.py', [str(project), str(out)], Path(work) / 'l2.log')
+        except CouldNotRun as exc:
+            for check in CHECKS[2]:
+                if check != 'M02':
+                    rep.skip(check, str(exc))
+            return {}
     data = json.loads(out.read_text(encoding='utf-8'))
     rep.ran.update(CHECKS[2])
     rep.findings += data.pop('findings')
+    for check in data.pop('unimplemented', []):
+        rep.skip(check, f"not implemented for engine={film.get('meta', {}).get('engine')}")
     return data
 
 # ------------------------------------------------------------------ level 3
@@ -379,10 +484,16 @@ def level3(rep, project, solved, work, frames_out=None, eevee_shots=4):
     out = Path(frames_out or Path(work) / 'out')
     pipeline = SDK / 'mograph/blender/pipeline.py'
     name = solved.film['meta']['id']
+    engine = solved.film.get('meta', {}).get('engine', 'blender')
     base = ['--project', str(project), '--out', str(out), '--audio', 'none']
     try:
-        run_bpy(pipeline, [*base, '--mode', 'draft', '--stage', 'render', '--fresh'], Path(work) / 'l3.log')
-    except CouldNotRun as exc:
+        if engine == 'three':
+            from . import three_film
+            three_film.render_project(project, mode='draft', out_root=out, size=(270, 480),
+                                      audio_mode='none', stage='render', with_plates=False)
+        else:
+            run_bpy(pipeline, [*base, '--mode', 'draft', '--stage', 'render', '--fresh'], Path(work) / 'l3.log')
+    except (CouldNotRun, RuntimeError, OSError) as exc:
         for check in CHECKS[3]:
             rep.skip(check, str(exc))
         return info
@@ -409,23 +520,24 @@ def level3(rep, project, solved, work, frames_out=None, eevee_shots=4):
             rep.add('R04', 'narration', 'audio and film lengths differ', 'fix meta.duration or the file',
                     round(seconds, 2), solved.film['meta']['duration'])
 
-    stills = {}
-    for shot in solved.shots[:eevee_shots]:
-        mid = (shot['f0'] + shot['f1']) // 2
-        try:
-            run_bpy(pipeline, [*base, '--mode', 'turbo', '--stills',
-                               ','.join(f'{(mid + k) / solved.fps:.5f}' for k in range(-2, 3)),
-                               '--size', '270x480'], Path(work) / 'l3_eevee.log')
-        except CouldNotRun as exc:
-            rep.skip('R03-eevee', str(exc))
-            break
-        for k in range(-2, 3):
-            stills[mid + k + 1] = out / name / 'turbo' / 'stills' / f'still_{(mid + k) / solved.fps:07.2f}.png'
-    else:
-        if stills:
-            info['eevee'] = analyse(rep, stills, sorted(stills), 1, solved.shots[:eevee_shots], solved.fps,
-                                    ' (EEVEE)')
-            info['eevee']['frames'] = len(stills)
+    if engine != 'three':
+        stills = {}
+        for shot in solved.shots[:eevee_shots]:
+            mid = (shot['f0'] + shot['f1']) // 2
+            try:
+                run_bpy(pipeline, [*base, '--mode', 'turbo', '--stills',
+                                   ','.join(f'{(mid + k) / solved.fps:.5f}' for k in range(-2, 3)),
+                                   '--size', '270x480'], Path(work) / 'l3_eevee.log')
+            except CouldNotRun as exc:
+                rep.skip('R03-eevee', str(exc))
+                break
+            for k in range(-2, 3):
+                stills[mid + k + 1] = out / name / 'turbo' / 'stills' / f'still_{(mid + k) / solved.fps:07.2f}.png'
+        else:
+            if stills:
+                info['eevee'] = analyse(rep, stills, sorted(stills), 1, solved.shots[:eevee_shots], solved.fps,
+                                        ' (EEVEE)')
+                info['eevee']['frames'] = len(stills)
     return info
 
 # ------------------------------------------------------------------ entry
@@ -483,3 +595,47 @@ def text(report):
     s = report['summary']
     lines.append(f"{s['errors']} errors, {s['warnings']} warnings, {s['skipped']} skipped")
     return '\n'.join(lines)
+
+
+def auto_fix(project):
+    """Auto-fix unambiguous timing/pulse defects in film.json: shot gaps, blink hz > 3, fast subs."""
+    fp = Path(project).resolve() / 'film.json'
+    film = json.loads(fp.read_text(encoding='utf-8'))
+    changes = []
+    # 1. Close shot gaps / overlaps cleanly
+    shots = film.get('shots') or []
+    if shots:
+        if abs(shots[0].get('t0', 0.0)) > 1e-4:
+            shots[0]['t0'] = 0.0
+            changes.append('snapped shot[0].t0 to 0.0')
+        for i in range(1, len(shots)):
+            prev_end = shots[i - 1]['t1']
+            if abs(shots[i]['t0'] - prev_end) > 1e-4:
+                shots[i]['t0'] = prev_end
+                changes.append(f"snapped {shots[i].get('id', i)}.t0 to {prev_end}")
+        dur = film.get('meta', {}).get('duration')
+        if dur and abs(shots[-1]['t1'] - dur) > 1e-4:
+            shots[-1]['t1'] = dur
+            changes.append(f"aligned last shot t1 to meta.duration={dur}")
+    # 2. Clamp blink hz <= 3.0
+    for i, cue in enumerate(film.get('cues') or []):
+        if cue.get('verb') in ('pulse', 'blink') and float(cue.get('hz', 1.0)) > LIMITS['pulse_max_hz']:
+            old = cue['hz']
+            cue['hz'] = LIMITS['pulse_max_hz']
+            changes.append(f"clamped cue[{i}] {cue['verb']} hz {old} -> {cue['hz']}")
+    # 3. Extend overly fast subtitles without overlapping next subtitle
+    subs = film.get('subs') or []
+    max_cps = LIMITS['sub_max_cps']
+    for i, sub in enumerate(subs):
+        if 't0' in sub and 't1' in sub and 'text' in sub:
+            needed = len(sub['text'].strip()) / max_cps
+            dur_s = sub['t1'] - sub['t0']
+            if dur_s < needed:
+                cap = subs[i + 1]['t0'] - 0.04 if i + 1 < len(subs) and 't0' in subs[i + 1] else film['meta']['duration']
+                new_t1 = round(min(cap, sub['t0'] + needed + 0.05), 3)
+                if new_t1 > sub['t1']:
+                    sub['t1'] = new_t1
+                    changes.append(f"extended sub[{i}].t1 to {new_t1}")
+    if changes:
+        fp.write_text(json.dumps(film, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return changes

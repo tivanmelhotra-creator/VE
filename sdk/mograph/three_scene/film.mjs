@@ -1,38 +1,27 @@
 /**
- * VE Three.js compiled-film adapter (P6).
+ * VE Three.js compiled-film adapter.
  *
  * Reads the exact same `film.compiled.json` produced by `python3 -m mograph.film compile`.
  * - World coordinates: one root group with `rotation.x = -Math.PI / 2` (Blender Z-up -> Three Y-up).
  * - Camera poses: read numerically from `render.camera_yup` (converted by `camera.pose_yup`).
  * - Projection: `fov = 2 * atan(18 / lens)` with vertical shift via `camera.setViewOffset`.
- * - No text plates in WebGL: Persian titles, subtitles, and chips are composited by `encode.py`.
+ * - Evaluates `cues.merged` + `chain` across all 8 channels (`visible`, `ghost`, `blink`, `loc`,
+ *   `rot_z`, `scale`, `grow`, `sag`) identically to Python/Blender.
  */
 
 const SENSOR_H = 36.0;
+const CHANNELS = ['visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag'];
 
-/**
- * Pure-JS camera projection matching Three.js PerspectiveCamera with:
- *   - world group rotation.x = -Math.PI / 2  ((x, y, z) -> (x, z, -y))
- *   - camera.position = [lx, ly, lz]
- *   - camera.quaternion = (qx, qy, qz, qw)
- *   - camera.fov = 2 * atan(18 / lens)
- *   - camera.setViewOffset(w, h, 0, -shiftY * h, w, h)
- *
- * Returns {x, y, depth} in pixels from top-left (for 1080x1920 parity verification).
- */
 export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   const [lx, ly, lz, qw, qx, qy, qz] = poseYup;
-  // 1. Apply world group rotation.x = -pi/2 to Z-up point
   const px = worldZUp[0];
   const py = worldZUp[2];
   const pz = -worldZUp[1];
 
-  // 2. Translate into camera origin
   const dx = px - lx;
   const dy = py - ly;
   const dz = pz - lz;
 
-  // 3. Rotate by inverse camera quaternion (conjugate: (-qx, -qy, -qz, qw))
   const qn = Math.hypot(qw, qx, qy, qz) || 1;
   const ix = -qx / qn, iy = -qy / qn, iz = -qz / qn, iw = qw / qn;
   const tx = 2 * (iy * dz - iz * dy);
@@ -42,13 +31,11 @@ export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   const cy = dy + iw * ty + (iz * tx - ix * tz);
   const cz = dz + iw * tz + (ix * ty - iy * tx);
 
-  // Camera looks along -Z in Three.js
   const depth = -cz;
   const z = Math.abs(depth) > 1e-9 ? depth : 1e-9;
   const aspect = w / h;
-  const tanHalfFov = (SENSOR_H / 2) / lens; // tan(fov/2) = 18 / lens
+  const tanHalfFov = (SENSOR_H / 2) / lens;
 
-  // setViewOffset(w, h, 0, -shiftY * h, w, h) shifts NDC Y by -2 * shiftY (i.e. +0.05 when shiftY=-0.025)
   const ndcX = cx / (z * tanHalfFov * aspect);
   const ndcY = cy / (z * tanHalfFov) - 2 * shiftY;
 
@@ -59,7 +46,6 @@ export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   };
 }
 
-/** Mapping from VE v1 block names to Three.js kit.mjs builders. */
 export const BLOCK_MAP = Object.freeze({
   rc_building: 'building',
   rebar_cage: 'rebarCage',
@@ -77,7 +63,17 @@ export const BLOCK_MAP = Object.freeze({
   ground: 'checkerFloor',
 });
 
-function sampleSparse(keys, f, fallback) {
+export function chain(node) {
+  const parts = String(node).split('.');
+  const out = [];
+  for (let i = 1; i <= parts.length; i++) out.push(parts.slice(0, i).join('.'));
+  return out;
+}
+
+/**
+ * Sample a sparse keyframe array `[[frame, value], ...]` matching Python `cues.dense()`.
+ */
+export function sampleSparse(keys, f, fallback) {
   if (!keys || !keys.length) return fallback;
   if (f <= keys[0][0]) return keys[0][1];
   const last = keys[keys.length - 1];
@@ -86,106 +82,377 @@ function sampleSparse(keys, f, fallback) {
     const [f0, v0] = keys[i];
     const [f1, v1] = keys[i + 1];
     if (f >= f0 && f <= f1) {
-      if (f1 === f0) return v0;
-      const u = (f - f0) / (f1 - f0);
-      if (Array.isArray(v0)) return v0.map((a, idx) => a + (v1[idx] - a) * u);
-      if (typeof v0 === 'number') return v0 + (v1 - v0) * u;
+      if (f === f1) return v1;
+      if (f === f0) return v0;
+      if (f1 - f0 === 1) return v0;
+      // cues.dense holds va for f0 <= f < f1 and steps to vb at f1
       return v0;
     }
   }
   return last[1];
 }
 
-let state = null;
+/**
+ * Evaluate merged channel values at frame `f` for an object registered under `tags`,
+ * matching Python `cues.merged(channels, tags, total)` numerically.
+ */
+export function evaluateMerged(channels, tags, f) {
+  const sources = [];
+  const seen = new Set();
+  for (const tag of tags || []) {
+    for (const name of chain(tag)) {
+      for (const key of [name, `!${name}`]) {
+        const src = channels && channels[key];
+        if (src && !seen.has(src)) {
+          seen.add(src);
+          sources.push(src);
+        }
+      }
+    }
+  }
+  const out = {};
+  for (const ch of CHANNELS) {
+    const vals = [];
+    for (const s of sources) {
+      if (s[ch]) vals.push(sampleSparse(s[ch], f, null));
+    }
+    if (!vals.length) continue;
+    if (vals.length === 1) {
+      out[ch] = vals[0];
+      continue;
+    }
+    if (ch === 'visible' || ch === 'grow') out[ch] = Math.min(...vals);
+    else if (ch === 'ghost' || ch === 'blink' || ch === 'sag') out[ch] = Math.max(...vals);
+    else if (ch === 'scale') out[ch] = vals.reduce((a, b) => a * b, 1);
+    else if (ch === 'rot_z') out[ch] = vals.reduce((a, b) => a + b, 0);
+    else if (ch === 'loc') {
+      out[ch] = [
+        vals.reduce((a, v) => a + v[0], 0),
+        vals.reduce((a, v) => a + v[1], 0),
+        vals.reduce((a, v) => a + v[2], 0),
+      ];
+    }
+  }
+  return out;
+}
 
 /**
- * Initialize a Three.js scene from `film.compiled.json`.
- * Requires `three` and `./kit.mjs` in browser/Playwright runtime.
+ * Record the pose the channels animate from. Three's 'ZYX' order equals Blender's XYZ euler,
+ * so rot_z spins about the parent's Z even on tilted objects (GLB parts, struts).
  */
-export async function initialize(compiled, w = 1080, h = 1920) {
-  const T = await import('three');
-  const kit = await import('./kit.mjs');
+export function rememberBasePose(obj) {
+  obj.rotation.reorder('ZYX');
+  obj.userData.veBasePos = obj.position.clone();
+  obj.userData.veBaseRotZ = obj.rotation.z;
+  obj.userData.veBaseScale = obj.scale.clone();
+}
 
-  const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+/**
+ * Apply all 8 evaluated channels to a single Three.js Object3D / Mesh.
+ */
+export function applyChannelsToObject(T, obj, vals, pivots = {}) {
+  const ud = obj.userData || {};
+  const vis = vals.visible !== undefined ? vals.visible : 1;
+  const ghost = vals.ghost !== undefined ? vals.ghost : 0;
+  const blink = vals.blink !== undefined ? vals.blink : 0;
+  const loc = vals.loc !== undefined ? vals.loc : [0, 0, 0];
+  const rad = vals.rot_z !== undefined ? vals.rot_z : 0; // radians, as in Blender
+  const sc = vals.scale !== undefined ? vals.scale : 1;
+  const grow = vals.grow !== undefined ? vals.grow : 1;
+  const sag = vals.sag !== undefined ? vals.sag : 0;
+
+  // 1. visible (also hide if grow or scale collapsed to ~0)
+  obj.visible = Boolean(vis) && grow > 0.001 && sc > 0.001;
+
+  // 2 & 3. ghost + blink on material(s)
+  const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+  for (const m of mats) {
+    const baseOp = ud.veBaseOpacity ?? 1.0;
+    const baseTr = Boolean(ud.veBaseTransparent);
+    if (ghost > 0.01) {
+      m.transparent = true;
+      m.opacity = baseOp * (1 - ghost) + 0.18 * ghost;
+      m.depthWrite = false;
+    } else {
+      m.transparent = baseTr;
+      m.opacity = baseOp;
+      m.depthWrite = !baseTr;
+    }
+    if (m.emissive) {
+      if (blink > 0.001) {
+        m.emissive.set('#ff6b35');
+        m.emissiveIntensity = blink * 1.4;
+      } else if (ud.veBaseEmissive) {
+        m.emissive.copy(ud.veBaseEmissive);
+        m.emissiveIntensity = ud.veBaseEmissiveIntensity ?? 0.0;
+      }
+    }
+  }
+
+  // 4 & 5. loc + rot_z (with optional 2D pivot rotation around cr)
+  const bp = ud.veBasePos || obj.position;
+  let px = bp.x + loc[0];
+  let py = bp.y + loc[1];
+  const pz = bp.z + loc[2];
+  if (Math.abs(rad) > 1e-6 && pivots) {
+    let pivot = null;
+    for (const tag of ud.veTags || []) {
+      for (const name of chain(tag)) {
+        if (pivots[name]) { pivot = pivots[name]; break; }
+      }
+      if (pivot) break;
+    }
+    if (pivot) {
+      const dx = px - pivot[0], dy = py - pivot[1];
+      const ca = Math.cos(rad), sa = Math.sin(rad);
+      px = pivot[0] + dx * ca - dy * sa;
+      py = pivot[1] + dx * sa + dy * ca;
+    }
+  }
+  obj.position.set(px, py, pz);
+  obj.rotation.z = (ud.veBaseRotZ ?? 0) + rad;
+
+  // 6 & 7. scale + grow
+  const bs = ud.veBaseScale || { x: 1, y: 1, z: 1 };
+  let sx = bs.x * sc, sy = bs.y * sc, sz = bs.z * sc;
+  if (ud.veGrowTube && obj.geometry && ud.veTotalIndices) {
+    const count = Math.max(0, Math.round(ud.veTotalIndices * Math.max(0, Math.min(1, grow))));
+    obj.geometry.setDrawRange(0, count);
+  } else if (ud.veGrowX || ud.veGrowTube) {
+    sy = bs.y * sc * Math.max(0.001, Math.min(1, grow));
+  }
+  obj.scale.set(sx, sy, sz);
+
+  // 8. sag (morph target)
+  if (obj.morphTargetInfluences && obj.morphTargetInfluences.length > 0) {
+    obj.morphTargetInfluences[0] = sag;
+  }
+}
+
+
+
+function _halton(i, base) {
+  let r = 0, f = 1 / base, n = i;
+  while (n > 0) { r += f * (n % base); n = Math.floor(n / base); f /= base; }
+  return r;
+}
+
+export function haltonJitter(samples = 4) {
+  const n = Math.max(1, Math.min(16, Math.round(samples)));
+  if (n === 1) return [[0, 0]];
+  const pts = [];
+  for (let i = 1; i <= n; i++) pts.push([_halton(i, 2) - 0.5, _halton(i, 3) - 0.5]);
+  return pts;
+}
+
+
+export function resolvePostStyle(compiled, options = {}) {
+  const fast = Boolean(options.fastPreview);
+  const style = (compiled && compiled.style) || (compiled && compiled.meta && compiled.meta.style) || {};
+  const aoRaw = options.ao !== undefined ? options.ao : style.ao;
+  const dofRaw = options.dof !== undefined ? options.dof : style.dof;
+  return {
+    ao: !fast && Boolean(aoRaw),
+    dof: !fast && Boolean(dofRaw),
+    dofAperture: typeof dofRaw === 'object' && dofRaw ? Number(dofRaw.aperture ?? 0.015) : 0.015,
+    dofFocus: typeof dofRaw === 'object' && dofRaw ? Number(dofRaw.focus ?? 12.0) : 12.0,
+  };
+}
+
+export function computeShadowRadius(bounds) {
+  if (!bounds || bounds.length < 2) return 12.0;
+  const [lo, hi] = bounds;
+  const dx = (hi[0] - lo[0]) * 0.5;
+  const dy = (hi[1] - lo[1]) * 0.5;
+  const dz = (hi[2] - lo[2]) * 0.5;
+  return Math.max(4.0, Math.hypot(dx, dy, dz) * 1.35);
+}
+
+function fitShadowCamera(key, radius, centerYup = [0, 0, 0]) {
+  if (!key || !key.castShadow) return;
+  const r = Math.max(4.0, radius);
+  const sc = key.shadow.camera;
+  sc.left = -r;
+  sc.right = r;
+  sc.top = r;
+  sc.bottom = -r;
+  sc.near = 0.5;
+  sc.far = Math.max(80, r * 6);
+  sc.updateProjectionMatrix();
+  key.target.position.set(centerYup[0], centerYup[1], centerYup[2]);
+  key.target.updateMatrixWorld();
+}
+
+let state = null;
+
+export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
+  const T = await import('three');
+  const { buildBlocks, fitGlbGeometry } = await import('./blocks_three.mjs');
+
+  const fastPreview = Boolean(options.fastPreview);
+  const renderer = new T.WebGLRenderer({ antialias: !fastPreview, preserveDrawingBuffer: true });
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = T.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !fastPreview;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const postStyle = resolvePostStyle(compiled, options);
+
+  let lighting = {
+    background: '#f3f0e9', tone_mapping: 'Standard', exposure: 1.0,
+    key: { color: '#fffaf0', intensity: 2.2, position_yup: [14, 22, 16] },
+    hemisphere: { sky: '#f6f3ec', ground: '#c8c0b4', intensity: 0.95 },
+    fill: { color: '#eef3f8', intensity: 0.55, position_yup: [-14, 12, -10] },
+  };
+  try {
+    const resp = await fetch('/studio_lighting.json');
+    if (resp && resp.ok) lighting = await resp.json();
+  } catch {}
+  renderer.toneMapping = lighting.tone_mapping === 'ACES' ? T.ACESFilmicToneMapping : T.NoToneMapping;
+  renderer.toneMappingExposure = lighting.exposure ?? 1.0;
 
   const scene = new T.Scene();
-  scene.background = new T.Color('#f3f0e9');
+  scene.background = new T.Color(lighting.background || '#f3f0e9');
+  if (!options.paritySpheres) {
+    try {
+      const { RoomEnvironment } = await import('/RoomEnvironment.js');
+      const pmrem = new T.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    } catch {}
+  }
 
-  const key = new T.DirectionalLight(0xfffaf0, 2.2);
-  key.position.set(14, 22, 16);
-  key.castShadow = true;
+  const key = new T.DirectionalLight(lighting.key?.color || 0xfffaf0, lighting.key?.intensity ?? 2.2);
+  const kp = lighting.key?.position_yup || [14, 22, 16];
+  key.position.set(kp[0], kp[1], kp[2]);
+  key.castShadow = !fastPreview;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0004;
   scene.add(key);
-  scene.add(new T.HemisphereLight(0xf6f3ec, 0xc8c0b4, 0.95));
+  scene.add(key.target);
+  scene.add(new T.HemisphereLight(
+    lighting.hemisphere?.sky || 0xf6f3ec,
+    lighting.hemisphere?.ground || 0xc8c0b4,
+    lighting.hemisphere?.intensity ?? 0.95,
+  ));
+  if (lighting.fill) {
+    const fill = new T.DirectionalLight(lighting.fill.color || 0xeef3f8, lighting.fill.intensity ?? 0.55);
+    const fp = lighting.fill.position_yup || [-14, 12, -10];
+    fill.position.set(fp[0], fp[1], fp[2]);
+    scene.add(fill);
+  }
 
-  // Single Z-up -> Y-up world group
   const world = new T.Group();
   world.name = 've_world_zup';
   world.rotation.x = -Math.PI / 2;
   scene.add(world);
 
   const nodes = new Map();
-  const register = (obj, id) => {
-    const arr = nodes.get(id) || [];
-    arr.push(obj);
-    nodes.set(id, arr);
+  const objects = [];
+  const ctx = {
+    add(obj, ...tags) {
+      if (!obj.parent) world.add(obj);
+      const cleanTags = tags.filter(Boolean);
+      obj.userData.veTags = cleanTags;
+      rememberBasePose(obj);
+      if (obj.material) {
+        obj.userData.veBaseOpacity = obj.material.opacity ?? 1.0;
+        obj.userData.veBaseTransparent = Boolean(obj.material.transparent);
+        obj.userData.veBaseEmissive = obj.material.emissive ? obj.material.emissive.clone() : new T.Color(0x000000);
+        obj.userData.veBaseEmissiveIntensity = obj.material.emissiveIntensity ?? 0.0;
+      }
+      objects.push(obj);
+      for (const tag of cleanTags) {
+        const arr = nodes.get(tag) || [];
+        arr.push(obj);
+        nodes.set(tag, arr);
+      }
+      return obj;
+    },
   };
-
-  for (const blk of compiled.render.blocks || []) {
-    const g = new T.Group();
-    g.name = blk.id;
-    g.position.set(...(blk.at || [0, 0, 0]));
-    const p = blk.params || {};
-    if (blk.type === 'plinth') {
-      const [pw, pd] = p.size || [10, 9];
-      const ph = p.height ?? 0.46;
-      kit.box(g, [0, 0, -ph / 2], [pw, pd, ph], kit.archConcreteMaterial('#c4bdb0'));
-    } else if (blk.type === 'ground') {
-      const fl = kit.checkerFloor(Math.min(40, (p.size || 260) / 4));
-      fl.rotation.x = Math.PI / 2;
-      fl.position.z = p.z ?? -0.46;
-      g.add(fl);
-    } else if (blk.type === 'rebar_cage' && kit.rebarCage) {
-      kit.rebarCage(g, p);
-    } else if (blk.type === 'steel_jacket' && kit.steelJacket) {
-      kit.steelJacket(g, p);
-    } else if (blk.type === 'glazing_head' && kit.glazingHeadDetail) {
-      kit.glazingHeadDetail(g, p);
-    } else if (blk.type === 'map_pin' && kit.floatingPin) {
-      kit.floatingPin(g, p);
-    } else if (blk.type === 'arc_ribbon' && kit.offsetArcRibbon) {
-      kit.offsetArcRibbon(g, p);
-    } else if (blk.type === 'force_arrow' && kit.elevatedFlow) {
-      kit.elevatedFlow(g, p);
-    } else {
-      // Generic bounding-box fallback for composite blocks in WebGL preview
-      const [lo, hi] = blk.bounds || [[0, 0, 0], [1, 1, 1]];
-      const sz = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-      const ctr = [(hi[0] + lo[0]) / 2 - g.position.x, (hi[1] + lo[1]) / 2 - g.position.y,
-                   (hi[2] + lo[2]) / 2 - g.position.z];
-      kit.box(g, ctr, sz, kit.archConcreteMaterial('#d8d2c6'));
+  if (options.paritySpheres && options.paritySpheres.length) {
+    scene.background = new T.Color('#000000');
+    for (const sp of options.paritySpheres) {
+      const geo = new T.SphereGeometry(sp.radius ?? 0.14, 16, 12);
+      const mat = new T.MeshBasicMaterial({ color: new T.Color(sp.color || '#ff0000') });
+      const mesh = new T.Mesh(geo, mat);
+      mesh.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+      world.add(mesh);
     }
-    world.add(g);
-    register(g, blk.id);
-    for (const tag of blk.tags || []) register(g, `${blk.id}.${tag}`);
+  } else {
+    buildBlocks(T, ctx, compiled.render.blocks || []);
+  }
+
+  const loadedParts = [];
+  const mixers = [];
+  const parts = compiled.render.parts || [];
+  const glbProxies = objects.filter((o) => o.userData.veGlbFile);
+  if (parts.length || glbProxies.length) {
+    const { GLTFLoader } = await import('/jsm/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    // glb_model blocks: swap the placeholder box's geometry for the model, so every channel keeps working
+    for (const proxy of glbProxies) {
+      const file = proxy.userData.veGlbFile;
+      let geo = null;
+      try {
+        const gltf = await loader.loadAsync(`/assets/parts/${file}`);
+        geo = fitGlbGeometry(T, gltf.scene, proxy.userData.veGlbSize);
+      } catch (e) {
+        console.warn(`glb_model: cannot load assets/parts/${file}, keeping the placeholder box (${e.message})`);
+      }
+      if (!geo) continue;
+      proxy.geometry.dispose();
+      proxy.geometry = geo;
+      loadedParts.push(file);
+    }
+    for (const part of parts) {
+      const file = part.file || `${part.id}.glb`;
+      const url = `/assets/parts/${file}`;
+      const gltf = await loader.loadAsync(url);
+      const grp = gltf.scene;
+      grp.name = part.id || file;
+      const at = part.at || [0, 0, 0];
+      grp.position.set(at[0], at[1], at[2]);
+      if (part.scale !== undefined) {
+        const s = Array.isArray(part.scale) ? part.scale : [part.scale, part.scale, part.scale];
+        grp.scale.set(s[0], s[1], s[2]);
+      }
+      // GLB is Y-up; convert to Z-up inside world group
+      grp.rotation.x = Math.PI / 2;
+      grp.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = !fastPreview;
+          child.receiveShadow = !fastPreview;
+        }
+      });
+      const tags = [part.id, ...(part.tags || []).map((t) => `${part.id}.${t}`)].filter(Boolean);
+      ctx.add(grp, ...tags);
+      if (gltf.animations && gltf.animations.length) {
+        const mixer = new T.AnimationMixer(grp);
+        for (const clip of gltf.animations) mixer.clipAction(clip).play();
+        mixers.push(mixer);
+      }
+      loadedParts.push(part.id || file);
+    }
   }
 
   const camera = new T.PerspectiveCamera(25, w / h, 0.1, 2000);
-  state = { T, renderer, scene, world, camera, compiled, w, h, nodes };
+  if (postStyle.ao) {
+    const gMat = new T.ShadowMaterial({ opacity: 0.24 });
+    const gPlane = new T.Mesh(new T.PlaneGeometry(240, 240), gMat);
+    gPlane.position.set(0, 0, -0.46);
+    gPlane.receiveShadow = true;
+    world.add(gPlane);
+  }
+  state = { T, renderer, scene, world, camera, key, compiled, w, h, nodes, objects, options, loadedParts, mixers, postStyle };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 }
 
-/**
- * Render timeline frame index `f` (0-based) using `compiled.render.camera_yup[f]` and `channels`.
- */
 export function renderFrame(f) {
   if (!state) throw new Error('film.mjs: call initialize() before renderFrame()');
-  const { renderer, scene, camera, compiled, w, h, nodes } = state;
+  const { T, renderer, scene, camera, key, compiled, w, h, objects } = state;
   const render = compiled.render;
   const idx = Math.max(0, Math.min(render.frames - 1, Math.round(f)));
   const row = render.camera_yup[idx];
@@ -199,15 +466,64 @@ export function renderFrame(f) {
   camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
   camera.updateProjectionMatrix();
 
-  for (const [nodeName, chans] of Object.entries(render.channels || {})) {
-    const objs = nodes.get(nodeName);
-    if (!objs) continue;
-    const vis = chans.visible ? sampleSparse(chans.visible, idx, 1) : 1;
-    for (const obj of objs) {
-      obj.visible = Boolean(vis);
-    }
+  const channels = render.channels || {};
+  const pivots = render.pivots || {};
+  const fps = render.fps || 24;
+  for (const mixer of state.mixers || []) mixer.setTime(idx / fps);
+  for (const obj of objects) {
+    const vals = evaluateMerged(channels, obj.userData.veTags, idx);
+    applyChannelsToObject(T, obj, vals, pivots);
   }
 
-  renderer.render(scene, camera);
-  return renderer.domElement.toDataURL('image/png');
+  if (key && key.castShadow) {
+    const shot = (render.shots || []).find(s => idx >= s.f0 && idx < s.f1);
+    const radius = shot && shot.radius ? Math.max(4.0, shot.radius * 1.4)
+      : computeShadowRadius(compiled.render.bounds || [[-8, -8, 0], [8, 8, 12]]);
+    fitShadowCamera(key, radius, [0, 0, 0]);
+  }
+  const fastPreview = Boolean(state.options?.fastPreview);
+  const samples = fastPreview ? 1 : Math.max(1, Math.min(16, Number(state.options?.samples || 1)));
+  if (samples <= 1 || typeof document === 'undefined') {
+    renderer.render(scene, camera);
+    return renderer.domElement.toDataURL('image/png');
+  }
+  // Temporal supersampling: average N sub-pixel jittered sub-frames deterministically.
+  // Sub-frames differ only by the camera jitter, so the shadow map is drawn once per frame.
+  const jitter = haltonJitter(samples);
+  if (!state.accum) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    // 16 samples * 255 fits in 16 bits
+    state.accum = { canvas, ctx, sum: new Uint16Array(w * h * 4), px: new Uint8Array(w * h * 4), out: ctx.createImageData(w, h) };
+  }
+  const { canvas, ctx, sum, px, out } = state.accum;
+  const gl = renderer.getContext();
+  sum.fill(0);
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  for (let s = 0; s < jitter.length; s++) {
+    const [jx, jy] = jitter[s];
+    camera.setViewOffset(w, h, jx, -render.shift_y * h + jy, w, h);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let i = 0; i < px.length; i++) sum[i] += px[i];
+  }
+  renderer.shadowMap.autoUpdate = true;
+  // readPixels returns rows bottom-up; ImageData is top-down
+  const inv = 1 / jitter.length;
+  const stride = w * 4;
+  for (let y = 0; y < h; y++) {
+    const src = (h - 1 - y) * stride;
+    const dst = y * stride;
+    for (let i = 0; i < stride; i++) out.data[dst + i] = Math.round(sum[src + i] * inv);
+  }
+  ctx.putImageData(out, 0, 0);
+  camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
+  camera.updateProjectionMatrix();
+  return canvas.toDataURL('image/png');
 }
+
+export function getLoadedParts() { return state ? [...state.loadedParts] : []; }

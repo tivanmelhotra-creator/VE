@@ -268,6 +268,41 @@ def import_part(path, mat):
     return mesh
 
 
+def import_fitted(path, mat, size):
+    """Every mesh of a GLB as one datablock, scaled uniformly to fit size (w, d, h), centred on its
+    origin and resting on the floor of that box. Returns None when the file holds no mesh."""
+    import bmesh
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    for o in new:
+        if o.type == 'MESH':
+            part = o.data.copy()
+            part.transform(o.matrix_world)
+            bm.from_mesh(part)
+            bpy.data.meshes.remove(part)
+    for o in new:
+        bpy.data.objects.remove(o)
+    if not bm.verts:
+        bm.free()
+        return None
+    lo = [min(v.co[i] for v in bm.verts) for i in range(3)]
+    hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
+    s = min((size[i] / (hi[i] - lo[i]) for i in range(3) if hi[i] - lo[i] > 1e-9), default=1.0)
+    for v in bm.verts:
+        v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * s, (v.co.y - (lo[1] + hi[1]) / 2) * s,
+                (v.co.z - lo[2]) * s - size[2] / 2)
+    for face in bm.faces:
+        face.material_index = 0
+    mesh = bpy.data.meshes.new('glb_fit')
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(mat)
+    return mesh
+
+
 def instance(name, mesh, at, parent=None, rot=(0, 0, 0), scale=(1, 1, 1)):
     obj = bpy.data.objects.new(name, mesh)
     obj.location, obj.rotation_euler, obj.scale = at, rot, scale
@@ -493,6 +528,8 @@ def set_denoiser(scene, device):
 MODES = {
     'draft': {'engine': 'WORKBENCH', 'w': 360, 'h': 640, 'out': (540, 960), 'step': 2, 'samples': 0},
     'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 12},
+    'eevee_hd': {'engine': 'EEVEE', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 48,
+                 'raytracing': True, 'fill_shadows': True, 'transparent_shadows': True},
     'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24},
     'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 64},
     'smoke': {'engine': 'WORKBENCH', 'w': 180, 'h': 320, 'out': (180, 320), 'step': 2, 'samples': 0},  # tests only
@@ -529,7 +566,8 @@ def configure(scene, mode, cpu_ok=False):
     device = 'GPU-raster'
     compat.engine(scene, cfg['engine'])
     if cfg['engine'] == 'EEVEE':
-        eevee_settings(scene, cfg['samples'], **TURBO)
+        switches = {k: cfg.get(k, TURBO[k]) for k in TURBO}
+        eevee_settings(scene, cfg['samples'], **switches)
     elif cfg['engine'] == 'WORKBENCH':
         shading = scene.display.shading
         shading.light, shading.color_type = 'STUDIO', 'OBJECT'
@@ -554,3 +592,10 @@ def export_fbx(path):
     bpy.ops.export_scene.fbx(filepath=str(path), object_types={'MESH', 'EMPTY', 'OTHER'}, use_mesh_modifiers=True,
                              bake_anim=False, use_visible=True, apply_scale_options='FBX_SCALE_ALL',
                              axis_forward='-Z', axis_up='Y')
+
+
+def load_studio_lighting():
+    """Load shared studio lighting parameters from sdk/mograph/film/studio_lighting.json."""
+    import json
+    cfg_path = Path(__file__).resolve().parents[1] / 'film' / 'studio_lighting.json'
+    return json.loads(cfg_path.read_text(encoding='utf-8'))

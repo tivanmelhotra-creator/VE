@@ -47,5 +47,31 @@ class AgentDocs(unittest.TestCase):
         self.assertEqual(rep['summary']['errors'], 0, rep)
 
 
+    def test_doc01_no_direct_contradictions_and_limits_match_code(self):
+        # 1. doctor.LIMITS exists and matches SKILLS/03-shots.md
+        self.assertTrue(hasattr(doctor, 'LIMITS'), 'doctor.LIMITS dict must exist as single source of truth')
+        lim = doctor.LIMITS
+        s03 = (ROOT / 'SKILLS/03-shots.md').read_text(encoding='utf-8')
+        self.assertIn(f"{lim['shot_min_s']} s", s03)
+        self.assertIn(f"{lim['shot_max_s']} s", s03)
+        self.assertIn(f"{lim['shot_avg_max_s']} s", s03)
+        self.assertNotIn('1.8 s', s03)
+        self.assertNotIn('7.5 s', s03)
+        self.assertNotIn('82° (`C08`)', s03)
+        self.assertIn('17%', s03)
+        # 2. README.md directs agents to AGENTS.md first
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('Agents: read [`AGENTS.md`](AGENTS.md) first', readme)
+        # 3. USER_TASTE_GUIDE.md carves out render target / engine / preview approval
+        utg = (ROOT / 'sdk/USER_TASTE_GUIDE.md').read_text(encoding='utf-8')
+        self.assertIn('AGENTS.md', utg)
+        # 4. SKILL_DEV_LOOP.md forbids sdk/** edits during video production
+        sdl = (ROOT / 'sdk/SKILL_DEV_LOOP.md').read_text(encoding='utf-8')
+        self.assertIn('BACKLOG.md', sdl)
+        # 5. USER_TASTE_AND_DNA_LAWS.md scopes Zero-Box to talking-head / 2D footage (not film plates)
+        dna = (ROOT / 'sdk/USER_TASTE_AND_DNA_LAWS.md').read_text(encoding='utf-8')
+        self.assertIn('film', dna)
+        self.assertIn('plates', dna)
+
 if __name__ == '__main__':
     unittest.main()

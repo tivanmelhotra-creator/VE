@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "defaults": {
+    "3d_objects": ["three3d", "pbr3d"],
+    "3d_explainer": ["film"],
+    "character": ["motion/character"],
+    "editing": ["v14", "pro"]
+  },
+  "engines": {
+    "three3d": {"domain": "3d_objects", "status": "active", "replacement": null},
+    "pbr3d": {"domain": "3d_objects", "status": "active", "replacement": null},
+    "real3d": {"domain": "3d_objects", "status": "legacy", "replacement": "three3d"},
+    "sculpt3d": {"domain": "3d_objects", "status": "legacy", "replacement": "three3d"},
+    "obj3d": {"domain": "3d_objects", "status": "legacy", "replacement": "three3d"},
+    "extract3d": {"domain": "3d_objects", "status": "legacy", "replacement": "pbr3d"},
+    "sam3d_bridge": {"domain": "3d_objects", "status": "experimental", "replacement": "three3d"},
+    "film": {"domain": "3d_explainer", "status": "active", "replacement": null},
+    "three_scene": {"domain": "3d_explainer", "status": "legacy", "replacement": "film"},
+    "motion/character": {"domain": "character", "status": "active", "replacement": null},
+    "toon": {"domain": "character", "status": "legacy", "replacement": "motion/character"},
+    "human": {"domain": "character", "status": "legacy", "replacement": "motion/character"},
+    "vecanim": {"domain": "character", "status": "experimental", "replacement": "motion/character"},
+    "lineanim": {"domain": "character", "status": "legacy", "replacement": "motion/character"},
+    "toonface": {"domain": "character", "status": "experimental", "replacement": "motion/character"},
+    "layered_lipsync": {"domain": "character", "status": "experimental", "replacement": "motion/character"},
+    "v14": {"domain": "editing", "status": "active", "replacement": null},
+    "pro": {"domain": "editing", "status": "active", "replacement": null},
+    "creative_reels": {"domain": "editing", "status": "legacy", "replacement": "pro"},
+    "reelfx": {"domain": "editing", "status": "legacy", "replacement": "pro"}
+  }
+}

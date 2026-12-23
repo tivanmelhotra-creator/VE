@@ -5,33 +5,18 @@ good file and can never start a render."""
 import json
 import math
 import os
-import shutil
-import subprocess
-import time
+from fractions import Fraction
 from pathlib import Path
 
 import bpy
 
+from ..film.encode_ff import (
+    EncodeError,
+    Progress,
+    ffmpeg_encode,
+    find_ffmpeg,
+)
 from . import compat
-
-
-class EncodeError(RuntimeError):
-    pass
-
-
-class Progress:
-    def __init__(self, stage, total):
-        self.stage, self.total, self.start, self.last = stage, max(1, total), time.time(), 0.0
-
-    def __call__(self, done, force=False):
-        now = time.time()
-        if not force and done < self.total and now - self.last < 0.5:
-            return
-        self.last = now
-        done = min(done, self.total)
-        eta = int((now - self.start) / done * (self.total - done)) if done else -1
-        print(f'[VE:P] stage={self.stage} done={done} total={self.total} '
-              f'pct={100 * done / self.total:.1f} eta={eta}', flush=True)
 
 
 def audio_seconds(path):
@@ -50,79 +35,6 @@ def audio_seconds(path):
         bpy.data.scenes.remove(scene)
 
 
-def find_ffmpeg(package_root, work):
-    """VE_FFMPEG, then _runtime/ffmpeg, then PATH; accepted only if a 5 frame encode works."""
-    env = os.environ.get('VE_FFMPEG')
-    if env == 'none':
-        return None, None
-    candidates = [env, Path(package_root) / '_runtime/ffmpeg/ffmpeg.exe', shutil.which('ffmpeg')]
-    for exe in (str(c) for c in candidates if c):
-        try:
-            listed = subprocess.run([exe, '-hide_banner', '-encoders'], capture_output=True, text=True,
-                                    errors='replace', timeout=30).stdout
-            for codec in ('libx264', 'h264_nvenc'):
-                if codec not in listed:
-                    continue
-                test = Path(work) / 'ffmpeg_test.mp4'
-                subprocess.run([exe, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=s=256x256:r=24', '-frames:v',
-                                '5', '-c:v', codec, str(test)], check=True, capture_output=True, timeout=60)
-                test.unlink(missing_ok=True)
-                return exe, codec
-        except (OSError, subprocess.SubprocessError):
-            continue
-    return None, None
-
-
-def ffmpeg_encode(exe, codec, frames_dir, numbers, plates_dir, audio, output, size, fps, final_quality):
-    w, h = size
-    cmd = [exe, '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-y']
-    step = numbers[1] - numbers[0] if len(numbers) > 1 else 1
-    if step == 1:
-        cmd += ['-framerate', str(fps), '-start_number', str(numbers[0]), '-i', 'f%05d.png']
-    else:                                                  # image2 needs contiguous numbers
-        listing = ['ffconcat version 1.0']
-        for n in numbers:
-            listing += [f'file f{n:05d}.png', f'duration {1 / fps:.7f}']
-        (frames_dir / 'frames.ffconcat').write_text('\n'.join(listing) + '\n', encoding='ascii')
-        cmd += ['-f', 'concat', '-safe', '0', '-i', 'frames.ffconcat']
-    # concat rounds image timestamps to 1/25 s, so both inputs are re-stamped by frame count
-    base = f'[0:v]settb=1/{fps},setpts=N,scale={w}:{h}:flags=bilinear,format=gbrp[b]'
-    graph = f'{base};[b]'
-    if plates_dir:
-        cmd += ['-f', 'concat', '-safe', '0', '-i', str(plates_dir / 'plates.ffconcat')]
-        # plates are cut on timeline frames: expand to that rate, then keep the frames that were rendered
-        graph = (f"[1:v]fps={fps * step},select='not(mod(n,{step}))',settb=1/{fps},setpts=N,"
-                 f'scale={w}:{h}:flags=lanczos,format=rgba[o];{base};'
-                 f'[b][o]overlay=0:0:eof_action=repeat:format=gbrp,')
-    graph += ('scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,'
-              'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]')
-    if audio:
-        cmd += ['-i', str(audio)]
-    cmd += ['-filter_complex', graph, '-map', '[v]']
-    if audio:
-        cmd += ['-map', f'{2 if plates_dir else 1}:a', '-c:a', 'aac', '-b:a', '192k', '-af', 'apad']
-    if codec == 'libx264':
-        cmd += ['-c:v', codec, '-preset', 'slow' if final_quality else 'veryfast', '-crf',
-                '16' if final_quality else '18']
-    else:
-        cmd += ['-c:v', codec, '-preset', 'p5', '-cq', '19']
-    cmd += ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-r', str(fps),
-            '-frames:v', str(len(numbers)), '-t', f'{len(numbers) / fps:.6f}', '-movflags', '+faststart', str(output)]
-    report = Progress('encode', len(numbers))
-    errors = output.with_suffix('.ffmpeg.txt')
-    with open(errors, 'w', encoding='utf-8') as err:
-        proc = subprocess.Popen(cmd, cwd=frames_dir, stdout=subprocess.PIPE, stderr=err, text=True)
-        for line in proc.stdout:
-            if line.startswith('frame='):
-                report(int(line.split('=')[1]))
-        code = proc.wait()
-    tail = errors.read_text(encoding='utf-8', errors='replace')[-800:]
-    errors.unlink()
-    if code:
-        raise EncodeError(f'ffmpeg exit {code}: {tail}')
-    report(len(numbers), force=True)
-
-
 def vse_encode(frames_dir, numbers, layers, layer_width, audio, output, size, fps):
     """layers: [(file path, first output index, end output index, channel)]"""
     total = len(numbers)
@@ -130,7 +42,9 @@ def vse_encode(frames_dir, numbers, layers, layer_width, audio, output, size, fp
     try:
         r = scene.render
         r.resolution_x, r.resolution_y, r.resolution_percentage = *size, 100
-        r.fps = fps
+        fps_frac = Fraction(fps).limit_denominator(1000)
+        r.fps = fps_frac.numerator
+        r.fps_base = float(fps_frac.denominator)
         scene.frame_start, scene.frame_end = 1, total
         scene.view_settings.view_transform = 'Standard'
         scene.sequencer_colorspace_settings.name = 'sRGB'

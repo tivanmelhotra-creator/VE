@@ -1,3 +1,7 @@
+> **Historical notes.** The Section 7 cleanup removed the example projects (`projects/maghale`, `projects/structural`),
+> `sdk/examples`, `sdk/templates`, the legacy v3 folders and the committed footage in `work/input`. Older text below
+> may still name them; start from `AGENTS.md`.
+
 > **3D explainers: see [/AGENTS.md](/AGENTS.md)**
 
 # CONTINUE_HERE — v34 toonface field fixes (branch feat/v33-toonface-engine → PR to main)
@@ -113,7 +117,7 @@ Then: `cd projects/maghale && PYTHONPATH=sdk python3 -m mograph.v14 frame edit_v
   saber_time, lipsync, character, bridges).  Also aefx 9/9 · aecomp 13/13 · v14 9/9 still pass.
 - user's brief = sdk/mograph/motion/glossary.yaml (5 concepts) — `python3 -m mograph.motion resolve "…"` maps words → keys
 - reference: Video Copilot Saber 1.0.40 (parameter list + 52 preset names read from the plugin binary; NOT in repo;
-  rar password www.bitgraph.ir, needs 7zz ≥ 21).  Our saber.py is an own implementation of that parameter set.
+  rar password redacted, needs 7zz ≥ 21).  Our saber.py is an own implementation of that parameter set.
 - tests: sdk/tests/v18_motion.json (v5 scene) · sdk/tests/legacy_maghale/edit_v18_retime.json (archived regression fixture — NOT a template) (v14 retime)
 - next: saber on tracked hands (anchor hand_r → blade start/end), viseme from audio only (no transcript),
   more rigs (cutout from user PNG parts via puppet_arap), retime in v5 footage element
@@ -124,10 +128,10 @@ Then: `cd projects/maghale && PYTHONPATH=sdk python3 -m mograph.v14 frame edit_v
 - spec: `{"type": "aecomp", "gen": NAME}` / `{"type": "aecomp", "lower_third": STYLE, "title", "role"}` / `{"type": "aecomp", "title_style": STYLE, "hero", "kicker"}` / `{"comp": json}`
   in v5–13 scenes (elements registry) and v14 (layers.DRAW).  Test: `python3 -m mograph frame tests/v17_aecomp.json --t 1`
 - LOOK: `python3 -m mograph.aecomp sheet` · `lt-sheet --title …` · `title-sheet --title …` · gallery tab shape/lower_third (`tools/build_aefx_gallery.py --only aecomp`)
-- dev only (reference packs NOT in repo; re-download to /home/user/refs if needed, password www.bitgraph.ir):
+- dev only (reference packs NOT in repo; re-download to ~/.cache/ve/refs if needed, password redacted):
   `pip install py_aep shapely` → `tools/import_aep.py x.aep -o x.json` → `tools/validate_aecomp.py x.json preview.mp4 --sheet s.jpg`
   RAR5 needs 7-Zip ≥ 21: `curl -sL -o 7z.tar.xz https://github.com/ip7z/7zip/releases/download/24.08/7z2408-linux-x64.tar.xz
-  && tar xf 7z.tar.xz 7zz` → `./7zz x -pwww.bitgraph.ir pack.rar`  (apt p7zip/unrar-free FAIL on RAR5)
+  && tar xf 7z.tar.xz 7zz` → `./7zz x -p<REDACTED> pack.rar`  (apt p7zip/unrar-free FAIL on RAR5)
   whole pack: `tools/batch_validate_aecomp.py <NM_Library_Shapes_AE> -o /tmp/b.jsonl` (resumable) → `--report /tmp/b.jsonl`
 - fixed with the batch (v17.1): Repeater + operators below (Trim on every copy; Explosions_49 F3 0.21→0.97), exact
   Merge Paths outline (shapely), content("…").prop expression refs (Arcs_43 0.25→0.79), Twist strongest at centre

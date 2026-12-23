@@ -28,7 +28,7 @@ cd sdk && python3 -m mograph.mcp            # stdio MCP (JSON-RPC 2.0), pure std
 python3 -m mograph.mcp --list
 python3 -m mograph.mcp --call ve_lint_spec '{"spec":"projects/maghale/edit_v14.json"}'
 ```
-Claude Code / Cursor: `{"mcpServers":{"ve":{"command":"python3","args":["-m","mograph.mcp"],"cwd":"/home/user/webapp/sdk"}}}`
+Claude Code / Cursor: `{"mcpServers":{"ve":{"command":"python3","args":["-m","mograph.mcp"],"cwd":"<repo>/sdk"}}}`
 Tools: `ve_doctor ve_resolve_glossary ve_lint_spec ve_qa_audit ve_check_originality ve_timeline ve_words
 ve_preview_frame ve_render_sheet ve_spec_read ve_spec_patch ve_models ve_vad ve_cutout ve_enhance`.
 The Renderer stays in memory (rebuilt only when the spec's mtime changes): a warm frame costs about 0.8 s instead of

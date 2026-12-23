@@ -6,11 +6,55 @@ from . import timing
 CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag')
 DEFAULTS = {'visible': 1, 'ghost': 0.0, 'blink': 0.0, 'loc': (0.0, 0.0, 0.0), 'rot_z': 0.0, 'scale': 1.0,
             'grow': 1.0, 'sag': 0.0}
-COMMON = ('at', 'verb', 'node', 'dur')
+COMMON = ('at', 'verb', 'node', 'dur', 'ease')
 # verb: (extra keys, default duration)
-VERBS = {'show': ((), 0.0), 'hide': ((), 0.0), 'ghost': (('to',), 0.5), 'pulse': (('hz', 'lo', 'hi'), 1.0),
-         'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count'), 0.7), 'draw': ((), 1.0),
-         'deflect': (('to',), 1.0), 'twist': (('amp', 'bias', 'omega', 'cr', 'count'), 1.0), 'creep': (('by',), 1.0)}
+VERBS = {
+    'show': ((), 0.0), 'hide': ((), 0.0), 'ghost': (('to',), 0.5), 'pulse': (('hz', 'lo', 'hi'), 1.0),
+    'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count'), 0.7), 'draw': ((), 1.0),
+    'deflect': (('to',), 1.0), 'twist': (('amp', 'bias', 'omega', 'cr', 'count'), 1.0), 'creep': (('by',), 1.0),
+    'move': (('by', 'to'), 1.0), 'rotate': (('deg', 'by'), 1.0), 'scale_to': (('to',), 0.6),
+    'follow_path': (('points',), 1.5), 'explode': (('radius', 'count', 'axis'), 1.0),
+    'implode': (('radius', 'count', 'axis'), 1.0), 'count_up': (('from', 'to'), 1.0),
+    'material_to': (('ghost', 'blink', 'color'), 0.6), 'flow': (('hz', 'cycles'), 1.5),
+    'play_clip': (('clip', 'speed'), 1.0),
+}
+
+def _clamp01(u):
+    return max(0.0, min(1.0, float(u)))
+
+EASES = {
+    'linear': lambda u: _clamp01(u),
+    'smooth': lambda u: (lambda x: x * x * (3.0 - 2.0 * x))(_clamp01(u)),
+    'out_cubic': lambda u: 1.0 - (1.0 - _clamp01(u)) ** 3,
+    'in_out_cubic': lambda u: (lambda x: 4 * x * x * x if x < 0.5 else 1 - ((-2 * x + 2) ** 3) / 2)(_clamp01(u)),
+    'out_expo': lambda u: 1.0 if _clamp01(u) >= 1.0 else (0.0 if _clamp01(u) <= 0.0 else 1.0 - 2.0 ** (-10.0 * _clamp01(u))),
+    'out_back': lambda u: (lambda x: 1.0 + 2.70158 * (x - 1.0) ** 3 + 1.70158 * (x - 1.0) ** 2)(_clamp01(u)),
+    'spring': lambda u: 0.0 if _clamp01(u) <= 0.0 else (1.0 if _clamp01(u) >= 1.0 else 1.0 - math.exp(-6.0 * _clamp01(u)) * math.cos(12.0 * _clamp01(u))),
+}
+
+def _sample_polyline(points, u):
+    if not points:
+        return (0.0, 0.0, 0.0)
+    if len(points) == 1 or u <= 0.0:
+        return tuple(float(c) for c in points[0])
+    if u >= 1.0:
+        return tuple(float(c) for c in points[-1])
+    segs = []
+    total_len = 0.0
+    for a, b in zip(points, points[1:]):
+        d = math.dist(a, b)
+        segs.append((a, b, d))
+        total_len += d
+    if total_len <= 1e-9:
+        return tuple(float(c) for c in points[0])
+    target = u * total_len
+    acc = 0.0
+    for a, b, d in segs:
+        if acc + d >= target or d <= 1e-9:
+            t = (target - acc) / d if d > 1e-9 else 0.0
+            return tuple(a[k] + (b[k] - a[k]) * t for k in range(3))
+        acc += d
+    return tuple(float(c) for c in points[-1])
 
 def smooth(a, b, t):
     u = max(0.0, min(1.0, (t - a) / (b - a)))
@@ -84,8 +128,8 @@ def bake(cues, fps, total):
             to = cue.get('to', 1.0)
             put(node, 'sag', f0, f1, lambda u, p, to=to: p + (to - p) * smooth(0, 1, u) if u < 1 else to)
         elif verb == 'twist':
-            amp, bias = math.radians(cue.get('amp', 5.2)), math.radians(cue.get('bias', 3.0))
-            omega, count = cue.get('omega', 4.6), cue.get('count', 1)
+            amp, bias = math.radians(cue.get('amp', 3.5)), math.radians(cue.get('bias', 3.0))
+            omega, count = cue.get('omega', 0.9), cue.get('count', 1)
             for i in range(count):
                 data = track(f'{node}.{i}', 'rot_z')
                 r = (i + 1) / count
@@ -95,6 +139,62 @@ def bake(cues, fps, total):
         elif verb == 'creep':
             by = cue.get('by', 0.05)
             put(node, 'loc', f0, f1, lambda u, p, by=by: (p[0], p[1], p[2] - by * u))
+        elif verb == 'move':
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            if 'to' in cue:
+                to = tuple(cue['to'])
+                put(node, 'loc', f0, f1, lambda u, p, to=to, ef=ef: tuple(p[k] + (to[k] - p[k]) * ef(u) for k in range(3)))
+            else:
+                by = tuple(cue.get('by', (0.0, 0.0, 1.0)))
+                put(node, 'loc', f0, f1, lambda u, p, by=by, ef=ef: vadd(p, by, ef(u)))
+        elif verb == 'rotate':
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            # authored in degrees; the rot_z channel is radians (same as twist)
+            ang = math.radians(float(cue.get('deg', cue.get('by', 90.0))))
+            put(node, 'rot_z', f0, f1, lambda u, p, ang=ang, ef=ef: p + ang * ef(u))
+        elif verb == 'scale_to':
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            to = float(cue.get('to', 1.0))
+            put(node, 'scale', f0, f1, lambda u, p, to=to, ef=ef: p + (to - p) * ef(u))
+        elif verb == 'follow_path':
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            pts = cue.get('points') or [[0, 0, 0], [1, 0, 0]]
+            put(node, 'loc', f0, f1, lambda u, p, pts=pts, ef=ef: _sample_polyline(pts, ef(u)))
+        elif verb in ('explode', 'implode'):
+            ef = EASES.get(cue.get('ease', 'out_cubic'), EASES['out_cubic'])
+            rad = float(cue.get('radius', 1.5))
+            count = int(cue.get('count', 1))
+            if count > 1:
+                for i in range(count):
+                    ang = 2.0 * math.pi * i / count
+                    vec = (rad * math.cos(ang), rad * math.sin(ang), rad * 0.35 * ((i % 3) - 1))
+                    if verb == 'explode':
+                        put(f'{node}.{i}', 'loc', f0, f1, lambda u, p, vec=vec, ef=ef: vadd(p, vec, ef(u)))
+                    else:
+                        put(f'{node}.{i}', 'loc', f0, f1, lambda u, p, ef=ef: tuple(p[k] * (1.0 - ef(u)) for k in range(3)))
+            else:
+                vec = (0.0, 0.0, rad)
+                if verb == 'explode':
+                    put(node, 'loc', f0, f1, lambda u, p, vec=vec, ef=ef: vadd(p, vec, ef(u)))
+                else:
+                    put(node, 'loc', f0, f1, lambda u, p, ef=ef: tuple(p[k] * (1.0 - ef(u)) for k in range(3)))
+        elif verb == 'count_up':
+            ef = EASES.get(cue.get('ease', 'out_cubic'), EASES['out_cubic'])
+            put(node, 'grow', f0, f1, lambda u, p, ef=ef: ef(u))
+        elif verb == 'material_to':
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            if 'ghost' in cue:
+                gt = float(cue['ghost'])
+                put(node, 'ghost', f0, f1, lambda u, p, gt=gt, ef=ef: p + (gt - p) * ef(u))
+            if 'blink' in cue:
+                bk = float(cue['blink'])
+                put(node, 'blink', f0, f1, lambda u, p, bk=bk, ef=ef: p + (bk - p) * ef(u))
+        elif verb == 'flow':
+            cycles = max(0.5, float(cue.get('cycles', cue.get('hz', 1.0))))
+            put(node, 'grow', f0, f1, lambda u, p, c=cycles: (u * c) % 1.0 if u < 1.0 else 1.0)
+        elif verb == 'play_clip':
+            put(node, 'visible', f0, f0, lambda u, p: 1)
+            put(node, 'grow', f0, f1, lambda u, p: _clamp01(u))
     return out
 
 def chain(node):
