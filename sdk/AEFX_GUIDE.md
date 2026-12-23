@@ -30,7 +30,7 @@ python3 -m mograph.aefx info atp_23                         # raw JSON (to tweak
 ```
 The full table with measured numbers is in `mograph/aefx/presets/CATALOG.md`. Rebuild it with `python3 tools/build_aefx_catalog.py`.
 Tag **`settles-offset`** = an IN preset that ends in a pose instead of at identity (10 of them). Don't use those for clean titles.
-**Browsable gallery** (for humans, and for agents that can open a URL): `public/aefx/index.html`. Build it with
+**Browsable gallery** (for humans, and for agents that can open a URL): `tools/gallery/public/aefx/index.html`. Build it with
 `python3 tools/build_aefx_gallery.py`.
 
 ## 2. Text presets on v14 titles (talking-head engine)

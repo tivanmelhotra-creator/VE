@@ -37,7 +37,7 @@ python3 -m mograph.aecomp mp4 line_reveal --bg alpha   # ProRes 4444 with alpha 
 python3 -m mograph.aecomp info burst > my.json      # the comp JSON → edit → use as "comp"
 python3 -m mograph.aecomp selftest                  # must say 11/11
 ```
-Browsable gallery (humans / agents with a browser): `public/aefx/index.html`, filter **shape** / **lower_third** / **title**
+Browsable gallery (humans / agents with a browser): `tools/gallery/public/aefx/index.html`, filter **shape** / **lower_third** / **title**
 (`python3 tools/build_aefx_gallery.py --only aecomp` regenerates the previews).
 
 ## 2. Spec (same keys in v5–13 scenes and v14 edits)
