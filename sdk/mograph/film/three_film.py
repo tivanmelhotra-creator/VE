@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import subprocess
+import tempfile
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -31,13 +32,27 @@ MODES = {
 }
 
 
-def _scene_key(compiled, size, mode):
-    """Hash only 3D scene-affecting fields so text/subtitle edits keep cached frames."""
+def _engine_fingerprint(assets_root=None):
+    """Hash of the renderer sources and project GLB parts, so cached frames expire when either changes."""
+    files = sorted(WORKER.parent.glob("*.mjs")) + [ROOT / "sdk" / "mograph" / "film" / "studio_lighting.json"]
+    if assets_root:
+        files += sorted((Path(assets_root) / "assets" / "parts").glob("*.glb"))
+    digest = hashlib.sha256()
+    for path in files:
+        if path.is_file():
+            digest.update(path.name.encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _scene_key(compiled, size, mode, assets_root=None):
+    """Hash only 3D scene-affecting inputs so text/subtitle edits keep cached frames."""
     payload = {
         "render": compiled.get("render", {}),
         "size": list(size),
         "mode": mode,
         "engine": "three",
+        "code": _engine_fingerprint(assets_root),
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
@@ -63,17 +78,20 @@ def _parse_frames_spec(spec, total, step):
     return sorted(set(out))
 
 
-def _find_narration(proj, audio_mode):
+def _find_narration(proj, audio_mode, meta=None):
     if audio_mode == "none":
         return None
     if audio_mode and audio_mode != "auto":
         p = Path(audio_mode)
-        return p if p.exists() else None
-    for ext in (".wav", ".mp3", ".m4a", ".ogg", ".flac"):
-        cand = Path(proj) / f"narration{ext}"
-        if cand.exists():
-            return cand
-    return None
+        if not p.is_file():
+            raise FileNotFoundError(f"narration audio not found: {p}")
+        return p
+    proj = Path(proj)
+    named = (meta or {}).get("narration")
+    candidates = [proj / named] if named else []
+    for folder in (proj / "assets", proj):
+        candidates += [folder / f"narration{ext}" for ext in (".wav", ".mp3", ".m4a", ".ogg", ".flac")]
+    return next((c for c in candidates if c.is_file()), None)
 
 
 class ThreeFilmWorker:
@@ -88,11 +106,12 @@ class ThreeFilmWorker:
         self.backend = None
 
     def __enter__(self):
+        self.errlog = tempfile.TemporaryFile()
         self.proc = subprocess.Popen(
             ["node", str(WORKER)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=self.errlog,
             text=True,
             cwd=str(WORKER.parent),
         )
@@ -108,7 +127,7 @@ class ThreeFilmWorker:
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
         if not line:
-            err = self.proc.stderr.read()
+            err = self._stderr_tail()
             raise RuntimeError(f"worker.mjs exited during init_film: {err}")
         resp = json.loads(line)
         if "error" in resp:
@@ -116,12 +135,16 @@ class ThreeFilmWorker:
         self.backend = resp.get("backend", "unknown")
         return self
 
+    def _stderr_tail(self, limit=4000):
+        self.errlog.seek(0)
+        return self.errlog.read().decode("utf-8", "replace")[-limit:]
+
     def render_frame_png(self, frame_index_0based):
         self.proc.stdin.write(json.dumps({"cmd": "render", "f": int(frame_index_0based)}) + "\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
         if not line:
-            err = self.proc.stderr.read()
+            err = self._stderr_tail()
             raise RuntimeError(f"worker.mjs exited during render({frame_index_0based}): {err}")
         resp = json.loads(line)
         if "error" in resp:
@@ -138,13 +161,12 @@ class ThreeFilmWorker:
                     self.proc.stdin.close()
                 if self.proc.stdout:
                     self.proc.stdout.close()
-                if self.proc.stderr:
-                    self.proc.stderr.close()
             finally:
                 try:
                     self.proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
+                self.errlog.close()
             self.proc = None
 
 
@@ -203,7 +225,7 @@ def render_project(
     result_path = mode_dir / "job_result.json"
     result_path.unlink(missing_ok=True)
 
-    skey = _scene_key(compiled, render_size, mode)
+    skey = _scene_key(compiled, render_size, mode, proj)
     prev_job = json.loads(job_path.read_text(encoding="utf-8")) if job_path.exists() else {}
     if prev_job.get("scene_key") != skey:
         # Scene changed: invalidate stale frames
@@ -257,7 +279,7 @@ def render_project(
         plates_dir = proj / "build" / "plates"
         if not (plates_dir / "plates.ffconcat").exists():
             plates_dir = None
-        audio = _find_narration(proj, audio_mode)
+        audio = _find_narration(proj, audio_mode, meta)
         out_step = numbers[1] - numbers[0] if len(numbers) > 1 else 1
         out_fps = Fraction(fps_timeline, out_step)
         mp4_path = film_out / f"{film_id}_{mode}.mp4"
