@@ -26,7 +26,7 @@ import time
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # sdk/mograph
 SDK = os.path.dirname(HERE)
 ROOT = os.path.dirname(SDK)
-DEPS = {"cairo": "pycairo", "uharfbuzz": "uharfbuzz", "cv2": "opencv-python", "onnxruntime": "onnxruntime",
+DEPS = {"cairo": "pycairo", "uharfbuzz": "uharfbuzz", "cv2": "opencv-python<5", "onnxruntime": "onnxruntime",
         "mediapipe": "mediapipe", "numba": "numba", "scipy": "scipy", "shapely": "shapely", "fontTools": "fonttools",
         "freetype": "freetype-py", "noisereduce": "noisereduce", "yaml": "pyyaml", "PIL": "pillow"}
 # project video → committed pack location
