@@ -57,5 +57,18 @@ class TestSection7Cleanup(unittest.TestCase):
         self.assertGreater(len(fonts), 50, "sdk/fonts must remain untouched")
 
 
+
+    def test_no_personal_footage_in_work_input(self):
+        for rel in (
+            "work/input/raw.mp4",
+            "work/input/raw.mp4.v14pack",
+            "work/input/ref_novadent.mp4",
+            "sdk/tests/v21_creative_synthesis_test.json",
+        ):
+            self.assertFalse((ROOT / rel).exists(), f"{rel} should be removed")
+        from mograph.pro import doctor as pro_doctor
+        self.assertEqual(pro_doctor.PACKS, {})
+        self.assertEqual(pro_doctor.ORIGINALS, {})
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,9 +29,9 @@ ROOT = os.path.dirname(SDK)
 DEPS = {"cairo": "pycairo", "uharfbuzz": "uharfbuzz", "cv2": "opencv-python<5", "onnxruntime": "onnxruntime",
         "mediapipe": "mediapipe", "numba": "numba", "scipy": "scipy", "shapely": "shapely", "fontTools": "fonttools",
         "freetype": "freetype-py", "noisereduce": "noisereduce", "yaml": "pyyaml", "PIL": "pillow"}
-# project video → committed pack location
-PACKS = {os.path.join(ROOT, "projects", "maghale", "media", "raw.mp4"): os.path.join(ROOT, "work", "input", "raw.mp4.v14pack")}
-ORIGINALS = {os.path.join(ROOT, "projects", "maghale", "media", "raw.mp4"): os.path.join(ROOT, "work", "input", "raw.mp4")}
+# project video → committed pack location (populated per-project at runtime; no committed personal footage)
+PACKS = {}
+ORIGINALS = {}
 
 
 def _ok(b):
