@@ -28,6 +28,15 @@ PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 ```
 
 ## Reference matching loop (required when the user gave reference images)
+**Unsure what to do? Run `python3 -m mograph.film next projects/<id>` and do the one line it prints. Repeat.**
+
+First get the camera and sizes from the picture — never guess them:
+1. `python3 -m mograph.film ref-points projects/<id>` writes `build/ref_points/grid_<shot>.jpg` and `assets/refs/points.json`.
+2. Mark 8+ block corners you can see (`"at": "tower.front_left_top"`, `"ref": [u, v]`), top and base, two depths.
+3. `ref-points projects/<id> --sizes <best shot> --apply` solves block sizes, camera, light and backdrop.
+   Exit 2 = a point is wrong; it names which. `--unwrap tower.right` gives a flat facade to read bays and floors.
+
+Then judge the render:
 `PYTHONPATH=sdk python3 -m mograph.film match-refs projects/<id> --fit-camera --apply` (first run), then without the two flags.
 `--fit-camera` rewrites `az`/`el`/`lens` of the matched shots. Exit code: 0 PASS, 2 REVISE, 3 STALLED.
 

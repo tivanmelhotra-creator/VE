@@ -832,6 +832,43 @@ def _verdict(history: list[dict]) -> bool:
 
 
 # ------------------------------------------------------------------ sheet
+def next_step(project: Path) -> str | None:
+    """The single next action of the reference workflow, or None (no references, or a current PASS)."""
+    project = Path(project)
+    refs_dir = project / 'assets' / 'refs'
+    refs = _discover_refs(refs_dir) if refs_dir.is_dir() else []
+    if not refs:
+        return None
+    cmd, at = 'python3 -m mograph.film', str(project)
+    changed = lambda *paths: max((p.stat().st_mtime for p in paths if p.is_file()), default=0.0)
+    points_path = refs_dir / ref_pose.POINTS_FILE
+    solved = project / 'build' / 'ref_points' / 'ref_points_report.json'
+    points = ref_pose.load_points(points_path)
+    report_path = project / 'build' / 'ref_diff' / 'ref_vs_render_report.json'
+    if not any(points.values()) and not report_path.is_file():
+        if not points_path.is_file():
+            return f'read the camera from the reference — run: {cmd} ref-points {at}'
+        return (f'open build/ref_points/grid_<shot>.jpg and mark 8+ corners per shot in {points_path}, '
+                f'then run: {cmd} ref-points {at}')
+    if any(points.values()):
+        if not solved.is_file() or changed(points_path) > changed(solved):
+            return f'solve the marked points — run: {cmd} ref-points {at} --apply'
+        if json.loads(solved.read_text(encoding='utf-8')).get('status') == 'CHECK':
+            return (f'fix the points listed in {solved} (look at overlay_<shot>.jpg), then run: '
+                    f'{cmd} ref-points {at} --apply')
+    if not report_path.is_file():
+        return f'compare the render with the references — run: {cmd} match-refs {at} --fit-camera --apply'
+    inputs = [project / 'film.json', refs_dir / CHECKLIST, *refs]
+    if changed(*inputs) > changed(report_path):
+        return f'something changed since the last comparison — run: {cmd} match-refs {at}'
+    report = json.loads(report_path.read_text(encoding='utf-8'))
+    if report.get('status') == 'PASS':
+        return None
+    blockers = report.get('blockers') or []
+    first = f' First blocker: {blockers[0]}' if blockers else ''
+    return f'{report.get("next", "")} Report: {report_path}.{first}'
+
+
 def _pair_sheet(ref, ren, metrics, title):
     from PIL import Image, ImageDraw
     w, h = ref.size

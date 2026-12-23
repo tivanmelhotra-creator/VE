@@ -164,6 +164,10 @@ def main(argv=None):
             if rep['summary']['errors']:
                 print(f'next: fix {rep["summary"]["errors"]} doctor level-1 error(s) — run: python3 -m mograph.film doctor {project} --level 1 --fix')
                 return 0
+            step = ref_diff.next_step(project)
+            if step:
+                print(f'next: {step}')
+                return 0
             qa_dir = project / 'build' / 'qa'
             if not qa_dir.is_dir() or not list(qa_dir.glob('*_sheet.jpg')):
                 print(f'next: generate QA contact sheet — run: python3 -m mograph.film sheet {project}')

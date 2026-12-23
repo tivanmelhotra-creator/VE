@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from mograph.film import camera, compiler, ref_pose
+from mograph.film import ref_diff, camera, compiler, ref_pose
 from mograph.film.__main__ import scaffold_new
 
 SIZE = (1080, 1920)
@@ -120,6 +120,20 @@ class RefPointsTest(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 ref_pose.resolve_points([{'at': at, 'ref': [.5, .5]}] * 6, blocks, SIZE, SIZE, 'S01')
             self.assertIn(expected, str(caught.exception))
+
+    def test_next_walks_the_reference_workflow(self):
+        compiled, pose = self.truth()
+        self.assertIn('ref-points', ref_diff.next_step(self.project))
+        ref_pose.run(self.project)
+        self.assertIn('mark 8+', ref_diff.next_step(self.project))
+        self.mark(compiled, MARKS, pose)
+        self.assertIn('ref-points', ref_diff.next_step(self.project))
+        ref_pose.run(self.project, apply=True)
+        self.assertIn('match-refs', ref_diff.next_step(self.project))
+
+    def test_no_references_no_reference_step(self):
+        (self.refs / 'S01.png').unlink()
+        self.assertIsNone(ref_diff.next_step(self.project))
 
 if __name__ == '__main__':
     unittest.main()
