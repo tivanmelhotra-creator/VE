@@ -147,11 +147,11 @@ Describe 'WIN-01 Invoke-Main after Draft and AST check' {
         '{"meta":{"id":"demo_win01"}}' | Set-Content -LiteralPath (Join-Path $tmpRoot 'project/film.json') -Encoding UTF8
         $oldRoot = $Root; $oldOut = $Out; $oldRuntime = $Runtime; $oldMode = $Mode; $oldNoOpen = $NoOpen
         try {
-            $script:Root = $tmpRoot
-            $script:Out = Join-Path $tmpRoot 'out'
-            $script:Runtime = Join-Path $tmpRoot '_runtime'
-            $script:Mode = ''
-            $script:NoOpen = $true
+            $Root = $tmpRoot
+            $Out = Join-Path $tmpRoot 'out'
+            $Runtime = Join-Path $tmpRoot '_runtime'
+            $Mode = ''
+            $NoOpen = $true
             $script:Keys = '1q'
             function Find-Narration { $null }
             function Resolve-Blender { [pscustomobject]@{ Exe = 'blender.exe'; Version = [version]'5.2.6'; Score = 100 } }
@@ -165,7 +165,7 @@ Describe 'WIN-01 Invoke-Main after Draft and AST check' {
             }
             Invoke-Main | Should -Be 0
         } finally {
-            $script:Root = $oldRoot; $script:Out = $oldOut; $script:Runtime = $oldRuntime; $script:Mode = $oldMode; $script:NoOpen = $oldNoOpen
+            $Root = $oldRoot; $Out = $oldOut; $Runtime = $oldRuntime; $Mode = $oldMode; $NoOpen = $oldNoOpen
         }
     }
     It 'defines every custom function invoked in render.ps1' {
@@ -177,6 +177,8 @@ Describe 'WIN-01 Invoke-Main after Draft and AST check' {
         $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $defined[$_.Name] = $true }
         $cmds = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) |
             ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -and $_ -match '^[A-Za-z]+-[A-Za-z]+' } | Sort-Object -Unique
+        # These cmdlets ship with Windows only; render.ps1 guards their use with $env:OS.
+        if ($env:OS -ne 'Windows_NT') { $cmds = $cmds | Where-Object { $_ -ne 'Get-CimInstance' } }
         $missing = @()
         foreach ($c in $cmds) {
             if (-not $defined.ContainsKey($c) -and -not (Get-Command $c -ErrorAction SilentlyContinue)) {
@@ -237,7 +239,7 @@ Describe 'WIN-06 prerequisites check' {
         '{}' | Set-Content -LiteralPath (Join-Path $tmpOk 'project/film.json') -Encoding UTF8
         $oldRoot = $Root; $oldOut = $Out
         try {
-            $script:Root = $tmpOk; $script:Out = Join-Path $tmpOk 'out'
+            $Root = $tmpOk; $Out = Join-Path $tmpOk 'out'
             Test-Prerequisites | Should -Be $true
             Remove-Item -LiteralPath (Join-Path $tmpOk 'project/film.json') -Force
             Test-Prerequisites | Should -Be $false
@@ -252,10 +254,10 @@ Describe 'WIN-09 feedback bundle' {
         $tmpRoot = Join-Path $TestDrive 'win09_proj'
         $oldRoot = $Root; $oldOut = $Out; $oldId = $script:Id
         try {
-            $script:Root = $tmpRoot
-            $script:Out = Join-Path $tmpRoot 'out'
+            $Root = $tmpRoot
+            $Out = Join-Path $tmpRoot 'out'
             $script:Id = 'demo_fb'
-            $modeDir = Join-Path $script:Out 'demo_fb/draft'
+            $modeDir = Join-Path $Out 'demo_fb/draft'
             New-Item -ItemType Directory -Force -Path $modeDir | Out-Null
             '{"status":"ok"}' | Set-Content -LiteralPath (Join-Path $modeDir 'job_result.json') -Encoding UTF8
             'Path: C:\Users\AliceSecret\Desktop\ve\render.ps1' | Set-Content -LiteralPath (Join-Path $modeDir 'render.log') -Encoding UTF8
@@ -267,7 +269,7 @@ Describe 'WIN-09 feedback bundle' {
             $logOut | Should -Not -Match 'AliceSecret'
             $logOut | Should -Match '<USER>'
         } finally {
-            $script:Root = $oldRoot; $script:Out = $oldOut; $script:Id = $oldId
+            $Root = $oldRoot; $Out = $oldOut; $script:Id = $oldId
         }
     }
 }
