@@ -356,3 +356,41 @@ class TestPhotorealMoodAndInteriorMapping(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestOrthoSheetAndBearingRecess(unittest.TestCase):
+    def test_ortho_sheet_and_bearing_recess(self):
+        import json, tempfile
+        from PIL import Image
+        from mograph.film import compiler, ortho_sheet
+
+        film = {
+            "schema": 1,
+            "meta": {"id": "ortho_smoke", "title": "Ortho Smoke", "engine": "three", "fps": 24, "duration": 1.0, "size": [1080, 1920]},
+            "style": {"mood": "twilight", "grade": "filmic"},
+            "world": {
+                "blocks": [
+                    {"id": "tower", "type": "rc_building", "at": [0, 0, 0], "params": {"grid_x": [-3.0, 0.0, 3.0], "grid_y": [-2.5, 2.5], "storeys": 4, "storey_h": 2.8}},
+                    {"id": "bearing", "type": "bridge_bearing", "at": [0, -3.5, 0.2], "params": {"size": [1.0, 1.0, 0.6], "recess": True}},
+                ]
+            },
+            "targets": {"hero": {"boxes": [[[-4, -4, 0], [4, 4, 12]]]}},
+            "shots": [{"id": "S01", "t0": 0.0, "t1": 1.0, "target": "hero", "grammar": "low_hero", "az": [-35, -35], "el": [22, 22], "lens": 50}],
+            "beats": [],
+            "subs": [],
+            "chips": [],
+            "cues": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            proj.mkdir()
+            (proj / "film.json").write_text(json.dumps(film), encoding="utf-8")
+            compiled = compiler.compile_project(proj, with_plates=False)
+            self.assertEqual(len(compiled["render"]["blocks"]), 2)
+            out_jpg = proj / "ortho.jpg"
+            res = ortho_sheet.make_ortho_sheet(proj, out_path=out_jpg, tile_size=192, samples=1)
+            self.assertTrue(out_jpg.is_file())
+            self.assertEqual(len(res["views"]), 5)
+            im = Image.open(out_jpg)
+            self.assertGreaterEqual(im.width, 5 * 192)
+            self.assertGreaterEqual(im.height, 192)

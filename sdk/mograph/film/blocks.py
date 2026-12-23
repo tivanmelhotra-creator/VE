@@ -675,6 +675,7 @@ REGISTRY.update({
             'size': Param('vec3', [1.2, 1.2, 0.7], help='Bearing assembly footprint & height [w, d, h] (m)'),
             'role': Param('str', 'restraint', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Accent coat color role'),
             'slide_axis': Param('str', 'x', choices=('x', 'y'), help='Primary sliding / thermal expansion axis'),
+            'recess': Param('bool', False, help='Wrap bearing in a recessed concrete pocket/corbel seat'),
         },
         anchors=lambda p: {
             'base': (0.0, 0.0, 0.0),

@@ -278,6 +278,76 @@ function makeFilmicLut(mood = 'studio') {
 }
 
 function applyFilmicGrade(data, w, h, lut, mood = 'studio') {
+  // Subtle quarter-resolution highlight bloom for warm interior windows & underwater pool glow
+  const bloomAmt = mood === 'night' ? 0.28 : (mood === 'twilight' ? 0.24 : (mood === 'golden_hour' ? 0.14 : 0.0));
+  if (bloomAmt > 0 && w >= 64 && h >= 64) {
+    const bw = Math.max(16, w >> 2), bh = Math.max(16, h >> 2);
+    const bufA = new Float32Array(bw * bh * 3);
+    const bufB = new Float32Array(bw * bh * 3);
+    const thresh = mood === 'golden_hour' ? 0.78 : 0.66;
+    const invSpan = 1 / Math.max(0.05, 1.0 - thresh);
+    for (let by = 0; by < bh; by++) {
+      const sy = Math.min(h - 1, by * 4 + 1);
+      for (let bx = 0; bx < bw; bx++) {
+        const sx = Math.min(w - 1, bx * 4 + 1);
+        const si = (sy * w + sx) * 4;
+        const r = data[si] / 255, g = data[si + 1] / 255, b = data[si + 2] / 255;
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const k = Math.max(0, (lum - thresh) * invSpan);
+        const bi = (by * bw + bx) * 3;
+        bufA[bi] = r * k;
+        bufA[bi + 1] = g * k;
+        bufA[bi + 2] = b * k;
+      }
+    }
+    const weights = [0.06, 0.12, 0.20, 0.24, 0.20, 0.12, 0.06];
+    for (let pass = 0; pass < 2; pass++) {
+      for (let by = 0; by < bh; by++) {
+        for (let bx = 0; bx < bw; bx++) {
+          let r = 0, g = 0, b = 0;
+          for (let k = -3; k <= 3; k++) {
+            const x2 = Math.max(0, Math.min(bw - 1, bx + k));
+            const oi = (by * bw + x2) * 3;
+            const wt = weights[k + 3];
+            r += bufA[oi] * wt; g += bufA[oi + 1] * wt; b += bufA[oi + 2] * wt;
+          }
+          const bi = (by * bw + bx) * 3;
+          bufB[bi] = r; bufB[bi + 1] = g; bufB[bi + 2] = b;
+        }
+      }
+      for (let by = 0; by < bh; by++) {
+        for (let bx = 0; bx < bw; bx++) {
+          let r = 0, g = 0, b = 0;
+          for (let k = -3; k <= 3; k++) {
+            const y2 = Math.max(0, Math.min(bh - 1, by + k));
+            const oi = (y2 * bw + bx) * 3;
+            const wt = weights[k + 3];
+            r += bufB[oi] * wt; g += bufB[oi + 1] * wt; b += bufB[oi + 2] * wt;
+          }
+          const bi = (by * bw + bx) * 3;
+          bufA[bi] = r; bufA[bi + 1] = g; bufA[bi + 2] = b;
+        }
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const fy = (y / h) * (bh - 1);
+      const y0 = Math.floor(fy), y1 = Math.min(bh - 1, y0 + 1), ty = fy - y0;
+      let idx = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const fx = (x / w) * (bw - 1);
+        const x0 = Math.floor(fx), x1 = Math.min(bw - 1, x0 + 1), tx = fx - x0;
+        const i00 = (y0 * bw + x0) * 3, i10 = (y0 * bw + x1) * 3;
+        const i01 = (y1 * bw + x0) * 3, i11 = (y1 * bw + x1) * 3;
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+        for (let c = 0; c < 3; c++) {
+          const glow = bufA[i00 + c] * w00 + bufA[i10 + c] * w10 + bufA[i01 + c] * w01 + bufA[i11 + c] * w11;
+          data[idx + c] = Math.min(255, Math.round(data[idx + c] + glow * bloomAmt * 255));
+        }
+        idx += 4;
+      }
+    }
+  }
+
   const { lutR, lutG, lutB } = lut;
   const vigStrength = mood === 'studio' ? 0.06 : 0.14;
   const cx = w * 0.5, cy = h * 0.5;
@@ -597,16 +667,40 @@ export function renderFrame(f, cameraRow = null) {
   const render = compiled.render;
   const idx = Math.max(0, Math.min(render.frames - 1, Math.round(f)));
   // cameraRow lets match-refs try viewpoints for one frame without recompiling the film.
-  const row = cameraRow || render.camera_yup[idx];
-  const [lx, ly, lz, qw, qx, qy, qz, lens, near, far] = row;
-
-  camera.position.set(lx, ly, lz);
-  camera.quaternion.set(qx, qy, qz, qw);
-  camera.fov = (2 * Math.atan((SENSOR_H / 2) / lens) * 180) / Math.PI;
-  camera.near = near;
-  camera.far = far;
-  camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
-  camera.updateProjectionMatrix();
+  const isOrtho = Boolean(cameraRow && !Array.isArray(cameraRow) && cameraRow.ortho);
+  let activeCam = camera;
+  if (isOrtho) {
+    if (!state.orthoCam) {
+      state.orthoCam = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 2000);
+    }
+    activeCam = state.orthoCam;
+    const hw = Number(cameraRow.halfW || 10);
+    const hh = Number(cameraRow.halfH || hw * (h / w));
+    activeCam.left = -hw;
+    activeCam.right = hw;
+    activeCam.top = hh;
+    activeCam.bottom = -hh;
+    activeCam.near = Number(cameraRow.near ?? 0.1);
+    activeCam.far = Number(cameraRow.far ?? 2000);
+    const toYup = (v) => [v[0], v[2], -v[1]];
+    const pY = cameraRow.yup ? cameraRow.pos : toYup(cameraRow.pos);
+    const tY = cameraRow.yup ? cameraRow.target : toYup(cameraRow.target);
+    const uY = cameraRow.up ? (cameraRow.yup ? cameraRow.up : toYup(cameraRow.up)) : [0, 1, 0];
+    activeCam.up.set(uY[0], uY[1], uY[2]);
+    activeCam.position.set(pY[0], pY[1], pY[2]);
+    activeCam.lookAt(tY[0], tY[1], tY[2]);
+    activeCam.updateProjectionMatrix();
+  } else {
+    const row = cameraRow || render.camera_yup[idx];
+    const [lx, ly, lz, qw, qx, qy, qz, lens, near, far] = row;
+    camera.position.set(lx, ly, lz);
+    camera.quaternion.set(qx, qy, qz, qw);
+    camera.fov = (2 * Math.atan((SENSOR_H / 2) / lens) * 180) / Math.PI;
+    camera.near = near;
+    camera.far = far;
+    camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
+    camera.updateProjectionMatrix();
+  }
 
   const channels = render.channels || {};
   const pivots = render.pivots || {};
@@ -634,7 +728,7 @@ export function renderFrame(f, cameraRow = null) {
   const fastPreview = Boolean(state.options?.fastPreview);
   const samples = fastPreview ? 1 : Math.max(1, Math.min(16, Number(state.options?.samples || 1)));
   if (samples <= 1 || typeof document === 'undefined') {
-    renderer.render(scene, camera);
+    renderer.render(scene, activeCam);
     if (state.filmicLut && typeof document !== 'undefined') {
       if (!state.gradeCanvas) {
         const c = document.createElement('canvas');
@@ -680,9 +774,14 @@ export function renderFrame(f, cameraRow = null) {
       key.position.z += Math.sin(a) * d;
       renderer.shadowMap.needsUpdate = true;
     }
-    camera.setViewOffset(w, h, jx, -render.shift_y * h + jy, w, h);
-    camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    if (!isOrtho) {
+      camera.setViewOffset(w, h, jx, -render.shift_y * h + jy, w, h);
+      camera.updateProjectionMatrix();
+    } else {
+      activeCam.setViewOffset(w, h, jx, jy, w, h);
+      activeCam.updateProjectionMatrix();
+    }
+    renderer.render(scene, activeCam);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
     for (let i = 0; i < px.length; i++) sum[i] += px[i];
   }
@@ -697,8 +796,13 @@ export function renderFrame(f, cameraRow = null) {
   }
   if (state.filmicLut) applyFilmicGrade(out.data, w, h, state.filmicLut, state.moodName);
   ctx.putImageData(out, 0, 0);
-  camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
-  camera.updateProjectionMatrix();
+  if (!isOrtho) {
+    camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
+    camera.updateProjectionMatrix();
+  } else {
+    activeCam.clearViewOffset();
+    activeCam.updateProjectionMatrix();
+  }
   return canvas.toDataURL('image/png');
 }
 

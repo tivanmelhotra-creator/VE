@@ -32,6 +32,7 @@ function cornerSigns(code) {
 }
 
 function makePalette(T, look = {}) {
+  const mood = (look && look.mood) || 'studio';
   const mat = (hex, rough = 0.75, metal = 0.0, alpha = 1.0, extra = {}) => {
     const opts = {
       color: new T.Color(hex),
@@ -181,20 +182,22 @@ function makePalette(T, look = {}) {
     acrylic_rim: mat('#cfeaf0', 0.12, 0.05, 0.85),
     acrylic_edge: mat('#4dc3f0', 0.15, 0.05, 0.78, {
       emissive: new T.Color('#1da4e6'),
-      emissiveIntensity: 0.45,
+      emissiveIntensity: mood === 'night' ? 0.95 : (mood === 'twilight' ? 0.78 : (mood === 'golden_hour' ? 0.55 : 0.45)),
     }),
     water: phys('#ffffff', {
       map: waterMaps.map,
       bumpMap: waterMaps.bumpMap,
       bumpScale: 0.12,
-      roughness: 0.05,
-      metalness: 0.04,
+      roughness: 0.04,
+      metalness: 0.05,
       ior: 1.333,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.02,
       transparent: true,
-      opacity: 0.52,
-      envMapIntensity: 1.25,
+      opacity: 0.54,
+      envMapIntensity: 1.45,
+      emissive: new T.Color('#18b6d6'),
+      emissiveIntensity: mood === 'night' ? 0.42 : (mood === 'twilight' ? 0.30 : (mood === 'golden_hour' ? 0.08 : 0.0)),
       side: T.DoubleSide,
       depthWrite: false,
     }),
@@ -202,15 +205,17 @@ function makePalette(T, look = {}) {
       roughness: 0.08,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.34,
-      envMapIntensity: 1.0,
+      opacity: 0.36,
+      envMapIntensity: 1.05,
+      emissive: new T.Color('#15a8cc'),
+      emissiveIntensity: mood === 'night' ? 0.62 : (mood === 'twilight' ? 0.46 : (mood === 'golden_hour' ? 0.14 : 0.0)),
       side: T.DoubleSide,
       depthWrite: false,
     }),
     caustics: new T.MeshBasicMaterial({
       map: causticsTex,
       transparent: true,
-      opacity: 0.50,
+      opacity: mood === 'night' ? 0.65 : (mood === 'twilight' ? 0.60 : 0.50),
       blending: T.AdditiveBlending,
       depthWrite: false,
       side: T.DoubleSide,
@@ -1528,6 +1533,18 @@ function buildBridgeBearing(T, ctx, bid, at, p, mats) {
 
   // Upper teal-coated bearing saddle plate
   ctx.add(makeBox(T, `${bid}_top_plate`, vadd(at, [0, 0, H - plateH / 2]), [W * 0.94, D * 0.94, plateH], accentMat), bid, `${bid}.top_plate`);
+
+  // Optional recessed concrete bearing pocket / corbel seat
+  if (p.recess) {
+    const wt = Math.max(0.10, Math.min(W, D) * 0.14);
+    const padX = W + wt * 2.2, padY = D + wt * 1.4;
+    const pocketH = H * 1.15;
+    ctx.add(makeBox(T, `${bid}_seat`, vadd(at, [0, 0, -wt * 0.5]), [padX, padY, wt], mats.concrete), bid, `${bid}.base_plate`);
+    ctx.add(makeBox(T, `${bid}_pocket_back`, vadd(at, [0, D * 0.5 + wt * 0.45, pocketH * 0.5 - wt * 0.5]), [padX, wt * 0.9, pocketH + wt], mats.concrete), bid, `${bid}.base_plate`);
+    for (const sx of [-1, 1]) {
+      ctx.add(makeBox(T, `${bid}_pocket_side_${sx > 0 ? 'p' : 'n'}`, vadd(at, [sx * (W * 0.5 + wt * 0.6), 0, pocketH * 0.5 - wt * 0.5]), [wt, padY, pocketH + wt], mats.concrete), bid, `${bid}.base_plate`);
+    }
+  }
 }
 
 export const BUILDERS = Object.freeze({

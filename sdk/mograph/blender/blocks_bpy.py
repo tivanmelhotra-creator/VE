@@ -38,14 +38,18 @@ def _palette(look=None):
         'tie': L.material('blk_tie', '#6f6a60', rough=0.9),
         'wood': L.material('blk_wood', '#b0906f', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
-        'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82, emit=0.35),
-        'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65, transmission=0.90, ior=1.333),
+        'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82,
+                                   emit=0.85 if mood == 'night' else (0.65 if mood == 'twilight' else 0.35)),
+        'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65,
+                            transmission=0.90, ior=1.333, emit=0.35 if mood == 'night' else (0.24 if mood == 'twilight' else 0.0)),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
         'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
         'stone': L.material('blk_stone', '#d8d3c6', rough=0.8),
         'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
-                                    transmission=0.90, veins='#e6fbff'),
-        'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333),
+                                    transmission=0.90, veins='#e6fbff',
+                                    emit=0.32 if mood == 'night' else (0.22 if mood == 'twilight' else 0.0)),
+        'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333,
+                                   emit=0.52 if mood == 'night' else (0.38 if mood == 'twilight' else 0.0)),
         'neoprene': L.material('blk_neoprene', '#1f2328', rough=0.88, metal=0.05),
         'teal_steel': L.material('blk_teal_steel', '#0a8a77', rough=0.34, metal=0.52, noise=0.03, noise_scale=14.0),
         'accent': L.material('blk_accent', '#e6513b', rough=0.40, emit=0.12),
@@ -1026,6 +1030,13 @@ def _build_bridge_bearing(ctx, bid, at, p, mats):
         c_sz = (W * 0.48, D * 0.14, rocker_h) if along_x else (W * 0.14, D * 0.48, rocker_h)
         ctx.add(L.box(f'{bid}_cheek_{sgn}', _vadd(at, c_pos), c_sz, mats['steel'], bevel=0.008), bid, f'{bid}.slider')
     ctx.add(L.box(f'{bid}_top_plate', _vadd(at, (0, 0, H - plate_h / 2)), (W * 0.94, D * 0.94, plate_h), accent, bevel=0.012), bid, f'{bid}.top_plate')
+    if p.get('recess'):
+        wt = max(0.10, min(W, D) * 0.14)
+        pad_x, pad_y, pocket_h = W + wt * 2.2, D + wt * 1.4, H * 1.15
+        ctx.add(L.box(f'{bid}_seat', _vadd(at, (0, 0, -wt * 0.5)), (pad_x, pad_y, wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
+        ctx.add(L.box(f'{bid}_pocket_back', _vadd(at, (0, D * 0.5 + wt * 0.45, pocket_h * 0.5 - wt * 0.5)), (pad_x, wt * 0.9, pocket_h + wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
+        for sx in (-1, 1):
+            ctx.add(L.box(f'{bid}_pocket_side_{sx}', _vadd(at, (sx * (W * 0.5 + wt * 0.6), 0, pocket_h * 0.5 - wt * 0.5)), (wt, pad_y, pocket_h + wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
 
 
 BUILDERS = {

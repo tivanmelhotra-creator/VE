@@ -39,7 +39,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `device_mockup` | `kind`=phone, `size`=[0.75, 0.08, 1.55] | `body` `screen` | `center` `top` `base` |
 | `chart3d` | `values`=[1.2, 2.4, 1.8, 3.1], `kind`=bar, `width`=3.2, `role`=tension | `bars` `base` | `center` `top` |
 | `acrylic_pool` | `size`=[10.0, 3.2, 2.8], `wall_thick`=0.2, `bottom_thick`=0.3, `water_level`=0.82 | `walls` `bottom` `water` `steps` `rim` | `center` `surface` `left_end` `right_end` `soffit` |
-| `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `role`=restraint, `slide_axis`=x | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
+| `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `role`=restraint, `slide_axis`=x, `recess`=False | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
 
 ## Building options (to match a reference)
 `rc_building` facade. Bays are counted from -x on s/n faces and from -y on e/w faces.

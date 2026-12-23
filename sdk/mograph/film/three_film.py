@@ -142,7 +142,7 @@ class ThreeFilmWorker:
     def render_frame_png(self, frame_index_0based, camera_row=None):
         msg = {"cmd": "render", "f": int(frame_index_0based)}
         if camera_row is not None:
-            msg["camera"] = list(camera_row)
+            msg["camera"] = dict(camera_row) if isinstance(camera_row, dict) else list(camera_row)
         self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()

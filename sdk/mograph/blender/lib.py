@@ -479,9 +479,22 @@ def floor_material(backdrop):
     link(mix.outputs[0], nodes['Material Output'].inputs['Surface'])
     return mat
 
+def _load_mood_preset(mood):
+    if not mood or mood == 'studio':
+        return {}
+    import json
+    from pathlib import Path
+    cfg = Path(__file__).resolve().parent.parent / 'film' / 'studio_lighting.json'
+    if not cfg.is_file():
+        return {}
+    return (json.loads(cfg.read_text(encoding='utf-8')).get('mood_presets') or {}).get(mood, {})
+
+
 def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
     look = look or {}
-    backdrop = (look.get('backdrop') or {}).get('bottom', backdrop)
+    mood = look.get('mood', 'studio')
+    preset = _load_mood_preset(mood)
+    backdrop = (look.get('backdrop') or {}).get('bottom', preset.get('background', backdrop))
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
     scene.world = world
@@ -490,8 +503,9 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
     nodes, link = tree.nodes, tree.links.new
     out = nodes['World Output']
     ambient = nodes['Background']
-    ambient.inputs['Color'].default_value = srgb('#dfe4ea')
-    ambient.inputs['Strength'].default_value = 0.46
+    hemi = preset.get('hemisphere') or {}
+    ambient.inputs['Color'].default_value = srgb(hemi.get('sky', '#dfe4ea'))
+    ambient.inputs['Strength'].default_value = float(hemi.get('intensity', 0.46)) if preset else 0.46
     seen = nodes.new('ShaderNodeBackground')
     seen.inputs['Color'].default_value = srgb(backdrop)
     path = nodes.new('ShaderNodeLightPath')
@@ -510,12 +524,22 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
 
     # style.light uses the camera convention (az 0 = from the front, negative = from the left)
     light = look.get('light')
-    key_rot = (90 - light.get('elevation', 45), 0, light.get('azimuth', 42)) if light else (48, 0, -18)
-    sun('key_warm', 2.7, (1.0, 0.93, 0.84), key_rot, 9)
-    sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
-    sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
+    pk = preset.get('key') or {}
+    if light:
+        key_rot = (90 - light.get('elevation', 45), 0, light.get('azimuth', 42))
+    elif 'elevation' in pk or 'azimuth' in pk:
+        key_rot = (90 - pk.get('elevation', 45), 0, pk.get('azimuth', 42))
+    else:
+        key_rot = (48, 0, -18)
+    key_col = srgb(pk['color'])[:3] if 'color' in pk else (1.0, 0.93, 0.84)
+    key_energy = float(pk['intensity']) * 1.45 if 'intensity' in pk else 2.7
+    pf = preset.get('fill') or {}
+    fill_col = srgb(pf['color'])[:3] if 'color' in pf else (0.82, 0.89, 1.0)
+    fill_energy = float(pf['intensity']) * 1.25 if 'intensity' in pf else 0.55
+    sun('key_warm', key_energy, key_col, key_rot, 9)
+    sun('fill_cool', fill_energy, fill_col, (62, 0, 76), 30)
+    sun('rim', 0.45 if mood in ('twilight', 'night') else 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
     plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)
-    mood = look.get('mood', 'studio')
     grade = look.get('grade', 'filmic' if mood != 'studio' else 'none')
     if grade == 'filmic':
         for vt in ('AgX', 'Filmic', 'Standard'):
