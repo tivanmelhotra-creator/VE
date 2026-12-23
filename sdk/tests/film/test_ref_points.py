@@ -181,6 +181,14 @@ class RefPointsTest(unittest.TestCase):
         for got, want in zip((block['params']['a'], block['params']['b']), truth):
             for g, w in zip(got, want):
                 self.assertAlmostEqual(g, w, delta=0.05)
+        # an arrow sticking out of the face: naming that face still gives the right head
+        truth = [(2.0, front, 3.0), (2.0, front - 3.0, 3.0)]
+        spots = [camera.project(pose, p) for p in truth]
+        lines = ref_pose.locate(self.project, 'S01', 'tower.front', [f'{x / 1080},{y / 1920}' for x, y, _ in spots])
+        head = json.loads(next(l for l in lines if l.startswith('  {')))['params']['b']
+        for g, w in zip(head, truth[1]):
+            self.assertAlmostEqual(g, w, delta=0.05)
+        self.assertTrue(any('the y axis' in line for line in lines))
         with self.assertRaises(ValueError):
             ref_pose.locate(self.project, 'S01', 'tower.roofline', ['0.1,0.1', '0.2,0.2'])
 

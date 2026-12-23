@@ -57,6 +57,7 @@ A pool placed into a roof deck cuts its own recess; do not cut the building your
 Never guess their 3D position. After the cameras are solved:
 `PYTHONPATH=sdk python3 -m mograph.film ref-points projects/<id> --locate S02 --on tower.front --at 0.31,0.46 0.20,0.45`
 `--at` = spots on the reference image (arrow: tail then head; curve: 3+ spots). It prints the block to paste.
+`--on` only sets the depth of the tail: a 2-spot arrow or bar drawn along x, y or z is put on that axis by itself.
 Any block can take `"shots": ["S02"]`, which shows it in those shots only.
 
 ## One good example

@@ -130,6 +130,48 @@ def unproject(pose, xy, frame_size, axis, value) -> list[float]:
         raise ValueError(f'this camera does not see the plane {"xyz"[axis]}={value:g} there; choose another face')
     return [round(pose.loc[i] + t * ray[i], 2) for i in range(3)]
 
+SNAP_DEG = 10.0            # a drawn arrow or bar this close to a world axis runs along that axis
+
+def _screen(pose, p, frame_size) -> tuple[float, float]:
+    w, h = frame_size
+    f = h * pose.lens / camera.SENSOR_H
+    d = camera.sub(p, pose.loc)
+    z = max(camera.dot(d, pose.fwd), 1e-3)
+    return w / 2 + f * camera.dot(d, pose.right) / z, h * (0.5 + camera.SHIFT_Y) - f * camera.dot(d, pose.up) / z
+
+def snap_to_axis(pose, tail, xy_head, frame_size) -> tuple[str, float, list[float]] | None:
+    """(axis, degrees off, head) when the mark tail -> xy_head is drawn along a world axis, else None.
+
+    Arrows and struts are parallel to an axis far more often than they lie flat on a block face, and a head
+    solved on a face that is parallel to the wrong axis runs metres into the picture.
+    """
+    x0, y0 = _screen(pose, tail, frame_size)
+    drawn = math.atan2(xy_head[1] - y0, xy_head[0] - x0)
+    best = None
+    for axis in range(3):
+        step = [tail[i] + (i == axis) for i in range(3)]
+        x1, y1 = _screen(pose, step, frame_size)
+        if math.hypot(x1 - x0, y1 - y0) < 1.0:
+            continue
+        off = math.degrees(math.atan2(y1 - y0, x1 - x0) - drawn) % 180.0
+        off = min(off, 180.0 - off)
+        if best is None or off < best[0]:
+            best = (off, axis)
+    if best is None or best[0] > SNAP_DEG:
+        return None
+    off, axis = best
+    w, h = frame_size
+    f = h * pose.lens / camera.SENSOR_H
+    a, b = (xy_head[0] - w / 2) / f, (h * (0.5 + camera.SHIFT_Y) - xy_head[1]) / f
+    ray = [pose.fwd[i] + a * pose.right[i] + b * pose.up[i] for i in range(3)]
+    gap = camera.sub(tail, pose.loc)
+    rr, er = camera.dot(ray, ray), ray[axis]
+    if rr - er * er < 1e-6:
+        return None
+    t = (er * camera.dot(ray, gap) - rr * gap[axis]) / (rr - er * er)
+    head = [round(tail[i] + t * (i == axis), 2) for i in range(3)]
+    return 'xyz'[axis], off, head
+
 def locate(project: Path, shot_id: str, plane: str, spots: list[str], refs_dir: Path | None = None) -> list[str]:
     """`ref-points --locate`: where marks drawn on a reference (arrows, bars, cracks) go in the world."""
     from PIL import Image
@@ -150,15 +192,27 @@ def locate(project: Path, shot_id: str, plane: str, spots: list[str], refs_dir: 
         iw, ih = image.size
     k, dx, dy = letterbox((iw, ih), frame_size)
     axis, value = _plane(plane, compiled['render']['blocks'])
-    world = []
+    world, pixels = [], []
     for spot in spots or []:
         try:
             u, v = (float(x) for x in spot.split(','))
         except ValueError:
             raise ValueError(f'--at {spot!r}: write u,v as fractions of the reference image, e.g. 0.31,0.46') from None
-        world.append(unproject(pose, (u * iw * k + dx, v * ih * k + dy), frame_size, axis, value))
+        pixels.append((u * iw * k + dx, v * ih * k + dy))
+        world.append(unproject(pose, pixels[-1], frame_size, axis, value))
     if len(world) < 2:
         raise ValueError('--at: give at least two spots (arrow: tail head; bar or crack: its points in order)')
+    note = []
+    if len(world) == 2:
+        snapped = snap_to_axis(pose, world[0], pixels[1], frame_size)
+        if snapped:
+            world[1] = snapped[2]
+            note = [f'  runs along the {snapped[0]} axis (drawn {snapped[1]:.0f} deg off it); the head was put on that axis']
+        else:
+            note = [f'  parallel to no world axis: kept flat on {plane}']
+    if abs(camera.dot(camera.sub(world[0], pose.loc), [i == axis for i in range(3)])) < 0.25 * math.dist(world[0], pose.loc):
+        note.append(f'  warning: {plane} is seen almost edge-on here, so depth on it is unreliable; '
+                    'z=<height> or a face turned to the camera is safer')
     name = f'mark_{shot_id}_{sum(1 for _ in compiled["render"]["blocks"])}'
     block = {'id': name, 'type': 'force_arrow', 'shots': [shot_id],
              'params': {'a': world[0], 'b': world[1], 'role': 'load', 'thickness': 1.5}}
@@ -166,7 +220,7 @@ def locate(project: Path, shot_id: str, plane: str, spots: list[str], refs_dir: 
         block = {'id': name, 'type': 'tube_path', 'shots': [shot_id],
                  'params': {'points': world, 'role': 'compression', 'radius': 0.06}}     # head: curved arrow
     lines = [f'{shot_id} on {plane} ({"xyz"[axis]} = {value:g}):']
-    lines += [f'  {s} -> {p}' for s, p in zip(spots, world)]
+    lines += [f'  {s} -> {p}' for s, p in zip(spots, world)] + note
     lines += ['add to world.blocks in film.json (screen position is exact for this shot):', f'  {json.dumps(block)}',
               '"role" sets the colour: tension blue, compression red, load orange, restraint teal.',
               'hidden behind a block in the render? run again with --on a nearer face.']
