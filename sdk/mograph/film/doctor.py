@@ -421,7 +421,12 @@ def check_architecture(rep, film):
                         # bounds include railing headroom, and railings/parapets auto-clip at pools:
                         # only the structure up to the parapet can really intrude into the water.
                         op = blocks.resolve_params('rc_building', o_entry.get('params'))
-                        top = o_box[4] + op['storeys'] * op['storey_h'] + (0.38 if op.get('roof') else 0.0)
+                        top = o_box[4] + blocks.rc_height(op) + (0.38 if op.get('roof') else 0.0)
+                        # one END of a roof-level pool may sit in a recess of the roof (the builder notches it)
+                        seated = min(x1, o_box[1]) - max(x0, o_box[0])
+                        if (top - 0.6 <= z1 <= top + 1.5 and seated <= 0.3 * L_span
+                                and not o_box[0] < (x0 + x1) / 2 < o_box[1]):
+                            continue
                     if _xy_overlap(mid_box, o_box, tol=-0.05) and top > mid_box[4] and o_box[4] < mid_box[5]:
                         rep.add('ARCH01', f'world.blocks.{bid}',
                                 f'block "{o_entry.get("id")}" penetrates the clear interior water channel of acrylic_pool "{bid}"',

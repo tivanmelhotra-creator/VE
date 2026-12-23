@@ -299,6 +299,48 @@ function buildGround(T, ctx, bid, at, p, mats) {
 }
 
 
+function rcHeight(p) {
+  const sh = Number(p.storey_h || 3.2);
+  return (Number(p.ground_h) || sh) + (Number(p.storeys || 3) - 1) * sh;
+}
+
+// A roof-level pool cuts its own recess: every box of the building loses the part inside `cuts`.
+function notched(T, ctx, cuts) {
+  return {
+    add(obj, ...tags) {
+      const g = obj.geometry && obj.geometry.parameters;
+      if (!g || g.width === undefined) return ctx.add(obj, ...tags);
+      const c = obj.position;
+      const half = [g.width / 2, g.height / 2, g.depth / 2];
+      let parts = [[c.x - half[0], c.x + half[0], c.y - half[1], c.y + half[1], c.z - half[2], c.z + half[2]]];
+      let cut = false;
+      for (const k of cuts) {
+        const next = [];
+        for (const b of parts) {
+          if (!(b[0] < k[1] && b[1] > k[0] && b[2] < k[3] && b[3] > k[2] && b[4] < k[5] && b[5] > k[4])) {
+            next.push(b);
+            continue;
+          }
+          cut = true;
+          const rest = b.slice();
+          for (let a = 0; a < 3; a++) {
+            const lo = 2 * a, hi = lo + 1;
+            if (rest[lo] < k[lo]) { const p = rest.slice(); p[hi] = k[lo]; next.push(p); rest[lo] = k[lo]; }
+            if (rest[hi] > k[hi]) { const p = rest.slice(); p[lo] = k[hi]; next.push(p); rest[hi] = k[hi]; }
+          }
+        }
+        parts = next;
+      }
+      if (!cut) return ctx.add(obj, ...tags);
+      parts.filter((b) => b[1] - b[0] > 0.02 && b[3] - b[2] > 0.02 && b[5] - b[4] > 0.01).forEach((b, i) => {
+        ctx.add(makeBox(T, `${obj.name}_n${i}`, [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2],
+          [b[1] - b[0], b[3] - b[2], b[5] - b[4]], obj.material), ...tags);
+      });
+      return null;
+    },
+  };
+}
+
 function blockWorldAabb(blk) {
   const at = blk.at || [0, 0, 0];
   const p = blk.params || {};
@@ -319,7 +361,7 @@ function blockWorldAabb(blk) {
   if (t === 'rc_building') {
     const gx = p.grid_x || [0, 5];
     const gy = p.grid_y || [0, 5];
-    const h = (p.storeys || 3) * (p.storey_h || 3.2) + (p.roof ? 1.2 : 0.25);
+    const h = rcHeight(p) + (p.roof ? 1.2 : 0.25);
     return [at[0] + Math.min(...gx) - 0.35, at[0] + Math.max(...gx) + 0.35, at[1] + Math.min(...gy) - 0.35, at[1] + Math.max(...gy) + 0.35, at[2], at[2] + h];
   }
   return null;
@@ -392,7 +434,15 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   const gx = p.grid_x;
   const gy = p.grid_y;
   const storeys = Math.round(p.storeys);
-  const sh = Number(p.storey_h);
+  const upperH = Number(p.storey_h);
+  const groundH = Number(p.ground_h) || upperH;
+  const height = rcHeight(p);
+  const groups = String(p.bands || '').split(',').map(Number).filter((n) => n > 0);
+  const groupEnds = new Set(groups.map((_, i) => groups.slice(0, i + 1).reduce((a, b) => a + b, 0) - 1));
+  const pools = (allBlocks || []).filter((nb) => nb && nb.type === 'acrylic_pool').map(blockWorldAabb)
+    .filter((b) => b[4] > at[2] + height * 0.5)
+    .map(([ax0, ax1, ay0, ay1, az0, az1]) => [ax0 - 0.02, ax1 + 0.02, ay0 - 0.02, ay1 + 0.02, az0 - 0.02, az1 + 1.4]);
+  if (pools.length) ctx = notched(T, ctx, pools);
   const [sx, sy] = cornerSigns(p.free_corner);
   const minX = Math.min(...gx), maxX = Math.max(...gx);
   const minY = Math.min(...gy), maxY = Math.max(...gy);
@@ -405,7 +455,6 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   const y0 = minY - 0.25, y1 = maxY + 0.25;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const sw = x1 - x0, sd = y1 - y0;
-  const colH = sh - slabT - 0.006;
 
   const wxSpan = Math.max(0.5, Math.abs(fcX - cx));
   const wySpan = Math.max(0.5, Math.abs(fcY - cy));
@@ -416,8 +465,12 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   };
 
   for (let s = 0; s < storeys; s++) {
-    const zBot = s * sh;
-    const zSlab = (s + 1) * sh - slabT / 2;
+    const sh = s === 0 ? groundH : upperH;
+    const zBot = s === 0 ? 0 : groundH + (s - 1) * upperH;
+    const zSlab = zBot + sh - slabT / 2;
+    // inside a floor group the slab stops behind the facade and no beam shows
+    const joint = groups.length > 0 && !groupEnds.has(s) && s < storeys - 1;
+    const colH = joint ? sh - 0.006 : sh - slabT - 0.006;
     const sTags = [`${bid}.s${s}`, `${bid}.${s}`];
 
     // Columns
@@ -438,7 +491,8 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     }
 
     // Slab with sag morph target
-    const sl = makeSagBox(T, `${bid}_slab_s${s}`, vadd(at, [cx, cy, zSlab]), [sw, sd, slabT], mats.slab, cornerSag, 8);
+    const slabSize = joint ? [maxX - minX - colW - 0.02, maxY - minY - colW - 0.02, slabT] : [sw, sd, slabT];
+    const sl = makeSagBox(T, `${bid}_slab_s${s}`, vadd(at, [cx, cy, zSlab]), slabSize, mats.slab, cornerSag, 8);
     ctx.add(sl, bid, `${bid}.slab`, `${bid}.corner_slab`, ...sTags);
 
     // Perimeter beams
@@ -446,7 +500,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     for (const y of [minY, maxY]) {
       for (let i = 0; i < gx.length - 1; i++) {
         const lx = (gx[i + 1] - gx[i]) - colW - 0.01;
-        if (lx > 0.1) {
+        if (lx > 0.1 && !joint) {
           const mx = (gx[i] + gx[i + 1]) / 2;
           const isCb = Math.abs(y - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
           const bm = isCb
@@ -459,7 +513,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     for (const x of [minX, maxX]) {
       for (let j = 0; j < gy.length - 1; j++) {
         const ly = (gy[j + 1] - gy[j]) - colW - 0.01;
-        if (ly > 0.1) {
+        if (ly > 0.1 && !joint) {
           const my = (gy[j] + gy[j + 1]) / 2;
           const isCb = Math.abs(x - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
           const bm = isCb
@@ -517,6 +571,29 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           }
           put('slot', 0, ww, 0.025, full, midZ, mats.glass, -0.145);
           put('slotbar', 0, ww, 0.05, 0.05, zBot + full * 0.3, mats.frame, -0.15);
+        };
+        // "small" = a small window in a closed concrete panel
+        const addSmallBay = (tagName, posX, posY, span, alongX, signOut) => {
+          addPanelBay(tagName, posX, posY, span, alongX, signOut, false);
+          const full = sh - slabT - 0.004;
+          const ww = Math.min(0.55, span * 0.55), wh = full * 0.45;
+          for (const [nm, w, h, depth, out, mat] of [['smallf', ww + 0.07, wh + 0.07, 0.012, 0.166, mats.frame],
+            ['small', ww, wh, 0.01, 0.174, mats.glass]]) {
+            const x = alongX ? posX : posX + signOut * out;
+            const y = alongX ? posY + signOut * out : posY;
+            ctx.add(makeBox(T, `${bid}_${nm}_${tagName}`, vadd(at, [x, y, zBot + full * 0.55]),
+              alongX ? [w, depth, h] : [depth, w, h], mat), bid, `${bid}.facade`, ...sTags);
+          }
+        };
+        // inside a floor group the slab zone becomes a spandrel flush with the glazing
+        const addJoint = (tagName, posX, posY, span, alongX, signOut, style) => {
+          if (!joint) return;
+          const mat = style === 'window' || style === 'tall' ? mats.spandrel : mats.concrete;
+          const x = alongX ? posX : posX + signOut * 0.11;
+          const y = alongX ? posY + signOut * 0.11 : posY;
+          const h = slabT + 0.02;
+          ctx.add(makeBox(T, `${bid}_joint_${tagName}`, vadd(at, [x, y, zBot + sh - h / 2 - 0.004]),
+            alongX ? [span - 0.01, 0.07, h] : [0.07, span - 0.01, h], mat), bid, `${bid}.facade`, ...sTags);
         };
         const winH = sh - slabT - 0.04;
         const winZ = zBot + winH / 2 + 0.01;
@@ -591,6 +668,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const isFreeC = Math.abs(yVal - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
               // Recessed balcony bays stop short of the corner so perpendicular panes do not cross.
               const style = styleAt(sideTag, i);
+              addJoint(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, style);
+              if (style === 'small') {
+                addSmallBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY);
+                continue;
+              }
               if (style === 'narrow' || style === 'wall') {
                 addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, style === 'narrow');
                 continue;
@@ -616,6 +698,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const isCornerBay = (j === 0 || j === gy.length - 2);
               const isFreeC = Math.abs(xVal - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
               const style = styleAt(sideTag, j);
+              addJoint(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, style);
+              if (style === 'small') {
+                addSmallBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX);
+                continue;
+              }
               if (style === 'narrow' || style === 'wall') {
                 addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, style === 'narrow');
                 continue;
@@ -680,7 +767,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   }
 
   if (p.roof) {
-    const roofTop = storeys * sh;
+    const roofTop = height;
     const rz = roofTop + 0.20;
     const ph = 0.36, pt = 0.16;
     const zRoofMin = at[2] + roofTop - 0.5;
@@ -805,9 +892,19 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
     ctx.add(makeBox(T, `${bid}_${tag}`, vadd(at, pos), sz, mats.concrete), bid, tag === 'roof' ? `${bid}.roof` : `${bid}.wall`);
   }
   if (p.window) {
+    const share = Number(p.window_w || 0);
+    const ow = share ? Math.min(w - 2 * t - 0.14, w * share) : w * 0.55;
+    const [oz, oh] = share ? [h * 0.06, h * 0.72] : [h * 0.25, h * 0.5];
+    if (share) {
+      const panes = Math.max(2, Math.round(ow / 0.65));
+      for (let i = 1; i < panes; i++) {
+        ctx.add(makeBox(T, `${bid}_pmul_${i}`, vadd(at, [-ow / 2 + (ow * i) / panes, -d / 2 + 0.11, oz + oh / 2]),
+          [0.05, 0.1, oh], mats.frame), bid, `${bid}.window`, `${bid}.frame`);
+      }
+    }
     buildWallOpening(T, ctx, bid, vadd(at, [0, -d / 2 + t / 2, 0]), {
       size: [w - 2 * t - 0.02, h], thickness: t,
-      opening: [0, h * 0.25, w * 0.55, h * 0.5], fill: 'glass', recess: 0.05, frame: 0.04,
+      opening: [0, oz, ow, oh], fill: 'glass', recess: 0.05, frame: 0.04,
     }, mats, `${bid}_front`, [`${bid}.window`]);
   }
   // Recessed roof parapet rim on top of penthouse roof (architectural detail)

@@ -51,11 +51,24 @@ def _corner_signs(code: str) -> tuple[int, int]:
     return sx, sy
 
 
+def rc_height(p: dict) -> float:
+    """Roof level of an rc_building (ground floor may be taller than the others)."""
+    return (p.get('ground_h') or p['storey_h']) + (p['storeys'] - 1) * p['storey_h']
+
+
+def _bad_bands(value: str, storeys: int) -> bool:
+    try:
+        groups = [int(v) for v in value.split(',')] if value.strip() else []
+    except ValueError:
+        return True
+    return bool(groups) and (min(groups) < 1 or sum(groups) != storeys)
+
+
 # ------------------------------------------------------------------ 14 v1 blocks
 def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
     gx = p['grid_x']
     gy = p['grid_y']
-    h = p['storeys'] * p['storey_h']
+    h = rc_height(p)
     sx, sy = _corner_signs(p['free_corner'])
     fc_x = max(gx) if sx > 0 else min(gx)
     fc_y = max(gy) if sy > 0 else min(gy)
@@ -78,7 +91,7 @@ def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
 
 def _rc_building_bounds(p: dict) -> Box:
     gx, gy = p['grid_x'], p['grid_y']
-    h = p['storeys'] * p['storey_h'] + (1.2 if p['roof'] else 0.25)
+    h = rc_height(p) + (1.2 if p['roof'] else 0.25)
     pad = 0.35
     return ((min(gx) - pad, min(gy) - pad, 0.0), (max(gx) + pad, max(gy) + pad, h))
 
@@ -250,6 +263,9 @@ REGISTRY: dict[str, Block] = {
             params={
                 'storeys': Param('int', 5, 1, 12, 'fl', 'Number of storeys'),
                 'storey_h': Param('float', 1.7, 1.2, 4.0, 'm', 'Storey-to-storey height'),
+                'ground_h': Param('float', 0.0, 0.0, 6.0, 'm', 'Ground-floor height when it is taller (0 = storey_h)'),
+                'bands': Param('str', '', help='Floor groups bottom-up, summing to storeys, e.g. "1,2,2,3": a concrete '
+                                    'band only between groups, dark spandrels inside a group'),
                 'grid_x': Param('list', [-3.6, 0.0, 3.6], help='Column X grid lines (m)'),
                 'grid_y': Param('list', [-3.2, 0.0, 3.2], help='Column Y grid lines (m)'),
                 'free_corner': Param('str', '+x-y', choices=('+x-y', '-x-y', '+x+y', '-x+y'),
@@ -262,7 +278,7 @@ REGISTRY: dict[str, Block] = {
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
                 'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall", or one '
                                      'style per bay with "|": "s:balcony|tall|tall". Faces n,s,e,w; styles balcony, '
-                                     'window, tall, narrow, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                                     'window, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
                 'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
@@ -300,6 +316,7 @@ REGISTRY: dict[str, Block] = {
                 'door': Param('bool', True, help='Include access door opening'),
             'door_side': Param('str', 'e', choices=('e', 'w', 'n', 's'), help='Roof-deck facing side for access door(s)'),
             'doors': Param('int', 1, min=1, max=2, help='Number of rooftop access doors (1 or 2)'),
+                'window_w': Param('float', 0.0, 0.0, 0.95, help='Glazed share of the front (-y) wall, 0 = small window'),
                 'window': Param('bool', True, help='Include front recessed window'),
             },
             anchors=_penthouse_anchors,
@@ -673,7 +690,7 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     return out
 
 
-FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'wall')
+FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'small', 'wall')
 
 
 def _bad_faces(value, styled):
@@ -743,6 +760,11 @@ def validate_blocks(film: dict) -> list[dict]:
             elif ps.type == 'bool' and not isinstance(v, bool):
                 problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be true or false',
                                  'fix': f'set {k} to {str(ps.default).lower()}'})
+            elif k == 'bands':
+                storeys = resolve_params(kind, {'storeys': (entry.get('params') or {}).get('storeys', 5)})['storeys']
+                if not isinstance(v, str) or _bad_bands(v, int(storeys)):
+                    problems.append({'where': f'{where}.params.bands', 'message': f'invalid bands: {v!r}',
+                                     'fix': f'list floor groups bottom-up summing to storeys={storeys}, e.g. "1,{int(storeys) - 1}"'})
             elif k == 'face_styles' or k == 'balcony_faces':
                 bad = _bad_faces(v, styled=k == 'face_styles')
                 if bad is not None:
@@ -797,7 +819,7 @@ def solid_box(kind: str, p: dict) -> Box:
     """
     if kind == 'rc_building':
         gx, gy = p['grid_x'], p['grid_y']
-        h = p['storeys'] * p['storey_h'] + (0.38 if p['roof'] else 0.0)        # parapet top
+        h = rc_height(p) + (0.38 if p['roof'] else 0.0)        # parapet top
         return ((min(gx) - 0.25, min(gy) - 0.25, 0.0), (max(gx) + 0.25, max(gy) + 0.25, h))
     if kind == 'penthouse':
         w, d, h = p['size']
@@ -826,7 +848,11 @@ def place_box(kind: str, p: dict, box: Box) -> tuple[list[float], dict]:
             k = max(span, 0.5) / old if old > 1e-6 else 1.0
             changes[key] = [r(mid + (g - mid) * k) for g in grid]
             centre.append(mid)
-        changes['storey_h'] = r(min(4.0, max(1.2, (h - (0.38 if p['roof'] else 0.0)) / p['storeys'])))
+        # keep the ground-floor / upper-floor proportion
+        k = (h - (0.38 if p['roof'] else 0.0)) / rc_height(p)
+        changes['storey_h'] = r(min(4.0, max(1.2, p['storey_h'] * k)))
+        if p.get('ground_h'):
+            changes['ground_h'] = r(min(6.0, max(1.2, p['ground_h'] * k)))
         return [r(cx - centre[0]), r(cy - centre[1]), r(lo[2])], changes
     if kind == 'penthouse':
         return [r(cx), r(cy), r(lo[2])], {'size': [r(w - 0.16), r(d - 0.16), r(h - 0.15)]}
