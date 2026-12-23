@@ -50,9 +50,9 @@ and `sdk/USER_TASTE_GUIDE.md`.
 | `sdk/mograph/pbr3d.py` | **v14.6** photoreal 3D: scanned CC0 PBR models rendered by the bundled EffectCraft CLI (HDRI + real shadow) |
 | `sdk/mograph/real3d.py`, `sculpt3d.py`, `obj3d.py` | earlier procedural 3D engines (fallback) |
 | `sdk/fonts/` | 139 Persian/Latin fonts (YekanBakh, Morabba, Doran, Pelak, Abar, Pinar, Gohar…) |
-| `sdk/tests/`, `sdk/examples/`, `sdk/templates/` | test specs, example videos, reference templates |
-| `projects/maghale/` | reference edit of a real video (`edit_v14.json`, `edit_v14_3d.json`, `edit_v14_pbr3d.json`) |
-| `work/input/` | raw footage + reference inputs |
+| `sdk/tests/` | tests and fixtures (not templates) |
+| `projects/_template/` | empty starting point for a new project |
+| `tools/gallery/` | Hono preview gallery for AE-FX / AE-Comp presets |
 | `sdk/*.md` | docs — start with `sdk/00_START_HERE_AGENT_BOOTLOADER.md` |
 
 ## Quick start
@@ -61,26 +61,25 @@ bash sdk/tools/setup_env.sh                          # pip deps, MODNet, EffectC
 
 # vector / infographic engine (v5–v13)
 cd sdk && python3 -m mograph frame tests/v11_showcase.json --t 1.5
-python3 -m mograph render examples/demo_spec.json
+python3 -m mograph render path/to/spec.json
 
 # photoreal 3D (v14.6)
 python3 -m mograph pbr3d-search food
 python3 -m mograph frame tests/v146_pbr3d.json --t 2
 
 # talking-head footage engine (v14)
-mkdir -p ../projects/maghale/media && cp ../work/input/raw.mp4 ../projects/maghale/media/
-python3 -m mograph.v14.track ../projects/maghale/media/raw.mp4      # ~9 min, cached
-cd ../projects/maghale && PYTHONPATH=../../sdk python3 -m mograph.v14 frame edit_v14.json --t 1 8 15
-bash ../../sdk/tools/render_chunks.sh edit_v14.json 4                # resumable final render
+mkdir -p ../projects/<name>/media && cp /path/to/your.mp4 ../projects/<name>/media/raw.mp4
+python3 -m mograph.v14.track ../projects/<name>/media/raw.mp4      # ~9 min, cached
+cd ../projects/<name> && PYTHONPATH=../../sdk python3 -m mograph.v14 frame edit.json --t 1 8 15
+bash ../../sdk/tools/render_chunks.sh edit.json 4                   # resumable final render
 ```
 
 ## Docs
 - `sdk/MOTION_GUIDE.md` — **v18** Motion Kit: glossary, easing, retime, saber, character, lip sync
 - `sdk/AECOMP_GUIDE.md` — **v17** AE-Comp: shape elements, lower thirds, comp JSON, measured timing rules
-- `sdk/AEFX_GUIDE.md` — **v16** AE-FX: text/motion presets, glow, path blur, fx stacks, preset gallery (`public/aefx/`)
+- `sdk/AEFX_GUIDE.md` — **v16** AE-FX: text/motion presets, glow, path blur, fx stacks, preset gallery (`tools/gallery/public/aefx/`)
 - `CONTINUE_HERE.md` — resume point / changelog v14.2 → v15.1
 - `sdk/V14_GUIDE.md`, `sdk/V14_3D_GUIDE.md`
-- `sdk/CRAFT_REPOS_ANALYSIS.md` — evaluation of storytold EffectCraft / VectorCraft / FilmCraft
 - `sdk/USER_TASTE_GUIDE.md`, `sdk/SKILL_TOOLBOX.md`, `sdk/TOOLS_INDEX.md`
 
 ## Status (tested 2026-10-22 — v21, doctor 71/71 ✓)
@@ -99,4 +98,4 @@ bash ../../sdk/tools/render_chunks.sh edit_v14.json 4                # resumable
 - Old v14.2 deliverables (`mograph_v14_2_sdk.zip`, `maghale_v14_2_final.mp4`, `showcase_v14_2.mp4`) moved to the
   GitHub Release `v14.2-deliverables` → `cd sdk && python3 -m mograph.fetch_assets --deliverables` (→ `work/deliver/`).
 - API keys are never stored in the repo (`python3 -m mograph keys …` keeps them outside git).
-- `src/` (Hono) only serves the AE-FX / AE-Comp preset gallery: `python3 sdk/tools/build_aefx_gallery.py && npm run build && npx wrangler pages dev dist` → `/aefx/`. Gallery previews (`public/aefx/media/`, ~8 MB) are git-ignored and regenerated on demand.
+- `tools/gallery/` (Hono) only serves the AE-FX / AE-Comp preset gallery: `python3 sdk/tools/build_aefx_gallery.py && cd tools/gallery && npm ci && npm run build && npx wrangler pages dev dist` → `/aefx/`. Gallery previews (`tools/gallery/public/aefx/media/`, ~8 MB) are git-ignored and regenerated on demand.

@@ -1,3 +1,7 @@
+> **Historical notes.** The Section 7 cleanup removed the example projects (`projects/maghale`, `projects/structural`),
+> `sdk/examples`, `sdk/templates`, the legacy v3 folders and the committed footage in `work/input`. Older text below
+> may still name them; start from `AGENTS.md`.
+
 # Motion Creator Brain SDK v11 Studio Pantheon — `mograph`
 
 Declarative engine for producing Persian vector motion graphics (@ENSAN.BESHAM style) for an LLM agent.

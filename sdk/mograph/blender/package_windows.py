@@ -1,6 +1,6 @@
 """Build the double-click Windows ZIP for a VE Blender project.  Needs Pillow (text plates).
 
-    python3 sdk/mograph/blender/package_windows.py --project projects/corner_column --out out/ve_corner_column.zip
+    python3 sdk/mograph/blender/package_windows.py --project projects/<name> --out out/ve_<name>.zip
 """
 import argparse
 import json

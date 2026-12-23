@@ -316,7 +316,7 @@ def _is_pure_typo(L):
 
 
 def _peer_specs(spec_path):
-    pats = [os.path.join(ROOT, "projects", "*", "edit_*.json"), os.path.join(SDK, "tests", "legacy_maghale", "*.json")]
+    pats = [os.path.join(ROOT, "projects", "*", "edit_*.json")]
     me = os.path.abspath(spec_path) if spec_path else None
     out = []
     for pat in pats:
@@ -349,7 +349,7 @@ def originality_report(spec, spec_path=None, clone_ratio=0.80, min_pure=0.55):
     blob = json.dumps(spec, ensure_ascii=False)
     if "style_bank/references" in blob or "style_bank\\references" in blob:
         E.append("REFERENCE PIXELS: a style_bank reference file is used as media — references are for study only")
-    # 2 clone vs other projects / legacy archive
+    # 2 clone vs other projects
     hero_txt = {_norm_txt(x) for L in hs for x in _layer_texts(L) if len(_norm_txt(x)) > 2}
     worst = (0.0, None)
     for p, other in _peer_specs(spec_path):

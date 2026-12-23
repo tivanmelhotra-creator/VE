@@ -2,7 +2,7 @@
 
 Sculta (GPL-3.0) is an *external* tool: it is called as a CLI, never vendored.
     npm i -g sculta-3d@0.4.7     (or set SCULTA_BIN)
-    python3 -m mograph.sculta.build --out ../projects/corner_column/assets/parts
+    python3 -m mograph.sculta.build --out ../projects/<name>/assets/parts
 """
 import argparse
 import json

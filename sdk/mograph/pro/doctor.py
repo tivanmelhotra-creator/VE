@@ -4,10 +4,8 @@ mograph.pro.doctor — ONE command after any sandbox reset:    python3 -m mograp
   1. python deps (cairo, harfbuzz, cv2, onnxruntime, mediapipe, numba, scipy, shapely…) → pip install
   2. big binaries kept out of git (effectcraft-cli, deep-filter, modnet.onnx) → mograph.fetch_assets
   3. fonts visible to fontconfig (~/.local/share/fonts)
-  4. projects/maghale/media/raw.mp4 ← work/input/raw.mp4 (media/ is git-ignored)
-  5. footage TRACKING CACHE (<video>.v14/: pose.json + matte/*.png — normally ~9 min of MODNet + MediaPipe):
-     restored in seconds from the PACK committed next to the original (work/input/raw.mp4.v14pack/:
-     pose.json + palette.json + matte.mkv = lossless FFV1 half-res gray video, a few MB).  No pack → prep runs.
+  4. footage registered in ORIGINALS is copied into its project (none is committed)
+  5. footage TRACKING CACHE (<video>.v14/): restored from <video>.v14pack/ when present, else prep runs
   6. all 5 selftest suites (v14 · aefx · aecomp · motion · pro) → must all pass
 
 Packing a new clip (after `python3 -m mograph.v14.track media/clip.mp4`):

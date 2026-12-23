@@ -1,3 +1,7 @@
+> **Historical notes.** The Section 7 cleanup removed the example projects (`projects/maghale`, `projects/structural`),
+> `sdk/examples`, `sdk/templates`, the legacy v3 folders and the committed footage in `work/input`. Older text below
+> may still name them; start from `AGENTS.md`.
+
 > **3D explainers: see [/AGENTS.md](/AGENTS.md)**
 
 # 🏗️ v8 TECHNICAL 3D EXPLAINER DIRECTOR (CPU Three.js — NO GPU/Blender) → READ `skills/technical-3d-director/SKILL.md` & `TECHNICAL_DIRECTOR_PLAYBOOK.md`

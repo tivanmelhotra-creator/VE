@@ -1,7 +1,7 @@
 """Headless Blender pipeline, in separate stages:  render -> PNG frames, encode -> MP4.
 
     blender -b --factory-startup --python-exit-code 1 -P pipeline.py -- \\
-        --project projects/corner_column --out out --mode draft [--stage all]
+        --project projects/<name> --out out --mode draft [--stage all]
 
 Project folder: film.json (meta), scene.py (build(project_dir)), assets/{narration.mp3, parts/,
 overlays/, plates/}.  Output: out/<id>/<mode>/{frames/, job.json, job_result.json}, out/<id>/<id>_<mode>.mp4,

@@ -1,3 +1,7 @@
+> **Historical notes.** The Section 7 cleanup removed the example projects (`projects/maghale`, `projects/structural`),
+> `sdk/examples`, `sdk/templates`, the legacy v3 folders and the committed footage in `work/input`. Older text below
+> may still name them; start from `AGENTS.md`.
+
 > **3D explainers: see [/AGENTS.md](/AGENTS.md)**
 
 # CONTINUE_HERE — v34 toonface field fixes (branch feat/v33-toonface-engine → PR to main)

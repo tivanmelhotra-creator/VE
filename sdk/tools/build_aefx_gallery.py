@@ -1,8 +1,8 @@
 """
 tools/build_aefx_gallery.py — static, searchable HTML gallery of all 703 AE-FX presets (animated WebP previews).
 
-    python3 tools/build_aefx_gallery.py [--out ../public/aefx] [--only motion|text]
-    → public/aefx/index.html (+ media/*.webp, ~7 MB, git-ignored; regenerate any time, ~2 min)
+    python3 tools/build_aefx_gallery.py [--out ../tools/gallery/public/aefx] [--only motion|text]
+    → tools/gallery/public/aefx/index.html (+ media/*.webp, ~7 MB, git-ignored; regenerate any time, ~2 min)
 
 Served by the Hono app at /aefx/ (wrangler pages dev) or open the file directly.  Each card shows the measured tags
 from catalog.json and a copy-ready JSON snippet ({"motion": key} / "preset": key).
@@ -94,7 +94,7 @@ document.getElementById('q').oninput=draw;document.getElementById('kind').onchan
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "aefx"))
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "gallery", "public", "aefx"))
     ap.add_argument("--only")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
