@@ -109,7 +109,8 @@ def make(project, modes=('draft', 'turbo'), out=None, keep=None):
                 from . import three_film
                 out_paths = [still_dir / f'still_{f / fps:07.2f}.png' for f in numbers]
                 three_film.render_frame_list(data, numbers, out_paths, size=SHOT_TILE,
-                                             options={'fastPreview': mode in ('draft', 'preview', 'turbo'), 'mode': mode})
+                                             options={'fastPreview': mode in ('draft', 'preview', 'turbo'), 'mode': mode},
+                                             assets_root=project)
             else:
                 doctor.run_bpy(doctor.SDK / 'mograph/blender/pipeline.py',
                                ['--project', str(project), '--out', str(work / 'out'), '--audio', 'none', '--mode', mode,
