@@ -36,7 +36,7 @@ async function setupPage(extraFiles = null, assetsRoot = null) {
   page=await browser.newPage({serviceWorkers:'block'});
   const local='http://ve-scene.invalid';
   const html=`<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>`;
-  const files=new Map(['scene.mjs','kit.mjs','player.mjs','film.mjs','blocks_three.mjs'].map(f=>['/'+f,new URL(f,import.meta.url)]));
+  const files=new Map(['scene.mjs','kit.mjs','player.mjs','film.mjs','blocks_three.mjs','pbr_textures.mjs'].map(f=>['/'+f,new URL(f,import.meta.url)]));
   for(const f of ['three.module.js','three.core.js']) files.set('/three/'+f,new URL('node_modules/three/build/'+f,import.meta.url));
   files.set('/RoomEnvironment.js',new URL('node_modules/three/examples/jsm/environments/RoomEnvironment.js',import.meta.url));
   files.set('/studio_lighting.json',new URL('../film/studio_lighting.json',import.meta.url));
@@ -86,7 +86,7 @@ try {
       const res=await page.evaluate(async ({compiled,w,h,options})=>{
         const {initialize,renderFrame,getLoadedParts}=await import('/film.mjs');
         const backend=await initialize(compiled,w||1080,h||1920,options||{});
-        window.veFrame=(f)=>({png:renderFrame(f)});
+        window.veFrame=(f,cam)=>({png:renderFrame(f,cam)});
         return {backend, loadedParts: getLoadedParts()};
       },msg);
       if(!res.backend || typeof res.backend !== 'string') throw Error('WebGL renderer backend unavailable');
@@ -96,7 +96,7 @@ try {
       let timer;
       try {
         const arg=msg.f!==undefined?msg.f:msg.t;
-        send(await Promise.race([page.evaluate(v=>window.veFrame(v),arg),new Promise((_,reject)=>{
+        send(await Promise.race([page.evaluate(([v,cam])=>window.veFrame(v,cam),[arg,msg.camera||null]),new Promise((_,reject)=>{
           timer=setTimeout(()=>reject(Error('frame exceeded 45 s')),45000);
         })]));
       } finally {clearTimeout(timer);}

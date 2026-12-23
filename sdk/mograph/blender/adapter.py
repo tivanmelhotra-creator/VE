@@ -163,10 +163,10 @@ def build(project, data=None):
     scene = L.reset()
     scene.render.fps = L.FPS = render['fps']
     scene.frame_start, scene.frame_end = 1, render['frames']
-    L.studio()
+    L.studio(look=data['render'].get('style'))
     ctx = Context(project)
     if render.get('blocks'):
-        blocks_bpy.build_blocks(ctx, render['blocks'])
+        blocks_bpy.build_blocks(ctx, render['blocks'], look=data['render'].get('style'))
     mod_path = project / render['module']
     if mod_path.is_file():
         load_module(mod_path).build_world(ctx)

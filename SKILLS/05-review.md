@@ -26,3 +26,39 @@ Viewing a tiny 400 px thumbnail and declaring "looks great" without checking clo
 ```bash
 PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 ```
+
+## Reference matching loop (required when the user gave reference images)
+**Unsure what to do? Run `python3 -m mograph.film next projects/<id>` and do the one line it prints. Repeat.**
+
+First get the camera and sizes from the picture — never guess them:
+1. `python3 -m mograph.film ref-points projects/<id>` writes `build/ref_points/grid_<shot>.jpg` and `assets/refs/points.json`.
+2. Mark 8+ block corners you can see (`"at": "tower.front_left_top"`, `"ref": [u, v]`), top and base, two depths.
+   In a close-up use floor lines: `tower.front_right_down0` (roof deck), `..._down1`, `..._down2`, on two corners.
+3. `ref-points projects/<id> --sizes <best shot> --apply` solves block sizes, camera, light and backdrop.
+   Exit 2 = a point is wrong; it names which. `--unwrap tower.right` gives a flat facade to read bays and floors.
+
+Then judge the render:
+`PYTHONPATH=sdk python3 -m mograph.film match-refs projects/<id> --fit-camera --apply` (first run), then without the two flags.
+`--fit-camera` rewrites `az`/`el`/`lens` of the matched shots. Exit code: 0 PASS, 2 REVISE, 3 STALLED.
+
+1. Open every `build/ref_diff/pair_<shot>.jpg`: reference, render, overlay with numbered hotspots.
+2. In `assets/refs/checklist.json` list at least 8 features **seen in the reference** (massing, openings, structure,
+   edges, materials, textures). Inventory the reference first, not your render.
+   `{"name": "deck access door", "weight": 2, "critical": true, "status": "missing", "note": "...", "render_sha": "<sha from report>"}`
+3. `status`: `match`, `partial`, `missing`, or `ref_error`. `ref_error` is only for parts of the reference that are
+   physically or architecturally illogical; say why in `note` and build the correct version. Limit: 10% of weight.
+4. Fix `world.blocks`, run again, re-judge. A changed render expires all verdicts.
+5. PASS = fidelity ≥ 90, every critical feature `match`, no ARCH errors, pixel score ≥ 65, and every strong colour
+   family of the reference (red, warm, cool) found in the render. STALLED = stop and show the user.
+6. The feature list locks once it has 8 entries (`assets/refs/inventory.lock.json`): you may add features, never
+   remove them or lower their weight. Only the user may delete the lock.
+
+Matching notes: the fit also tries low-angle views (elevation down to -45°); hide the plinth in such a shot.
+For a close-up reference, give the shot a small target around that detail first. `rc_building.balcony_faces`
+limits balconies to the faces that have them in the reference.
+
+The pixel score only locates differences: a render missing a whole pool can still score about 90.
+A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).
+
+## Orthographic 5-view turnaround sheet
+`PYTHONPATH=sdk python3 -m mograph.film ortho-sheet projects/<id> [--ref ortho_ref.png]` renders zero-perspective FRONT/RIGHT/BACK/LEFT/TOP views at unified metric scale to verify proportions and hidden faces before perspective shots.

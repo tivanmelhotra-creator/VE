@@ -51,11 +51,24 @@ def _corner_signs(code: str) -> tuple[int, int]:
     return sx, sy
 
 
+def rc_height(p: dict) -> float:
+    """Roof level of an rc_building (ground floor may be taller than the others)."""
+    return (p.get('ground_h') or p['storey_h']) + (p['storeys'] - 1) * p['storey_h']
+
+
+def _bad_bands(value: str, storeys: int) -> bool:
+    try:
+        groups = [int(v) for v in value.split(',')] if value.strip() else []
+    except ValueError:
+        return True
+    return bool(groups) and (min(groups) < 1 or sum(groups) != storeys)
+
+
 # ------------------------------------------------------------------ 14 v1 blocks
 def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
     gx = p['grid_x']
     gy = p['grid_y']
-    h = p['storeys'] * p['storey_h']
+    h = rc_height(p)
     sx, sy = _corner_signs(p['free_corner'])
     fc_x = max(gx) if sx > 0 else min(gx)
     fc_y = max(gy) if sy > 0 else min(gy)
@@ -69,12 +82,16 @@ def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
         'cr': (cr_x, cr_y, h + 0.35),
         'cm': (cx, cy, h + 0.35),
         'roof': (cx, cy, h),
+        'roof_edge_e': (max(gx) + 0.35, cy, h),
+        'roof_edge_w': (min(gx) - 0.35, cy, h),
+        'roof_edge_n': (cx, max(gy) + 0.35, h),
+        'roof_edge_s': (cx, min(gy) - 0.35, h),
     }
 
 
 def _rc_building_bounds(p: dict) -> Box:
     gx, gy = p['grid_x'], p['grid_y']
-    h = p['storeys'] * p['storey_h'] + (1.2 if p['roof'] else 0.25)
+    h = rc_height(p) + (1.2 if p['roof'] else 0.25)
     pad = 0.35
     return ((min(gx) - pad, min(gy) - pad, 0.0), (max(gx) + pad, max(gy) + pad, h))
 
@@ -246,17 +263,37 @@ REGISTRY: dict[str, Block] = {
             params={
                 'storeys': Param('int', 5, 1, 12, 'fl', 'Number of storeys'),
                 'storey_h': Param('float', 1.7, 1.2, 4.0, 'm', 'Storey-to-storey height'),
+                'ground_h': Param('float', 0.0, 0.0, 6.0, 'm', 'Ground-floor height when it is taller (0 = storey_h)'),
+                'bands': Param('str', '', help='Floor groups bottom-up, summing to storeys, e.g. "1,2,2,3": a concrete '
+                                    'band only between groups, dark spandrels inside a group'),
                 'grid_x': Param('list', [-3.6, 0.0, 3.6], help='Column X grid lines (m)'),
                 'grid_y': Param('list', [-3.2, 0.0, 3.2], help='Column Y grid lines (m)'),
                 'free_corner': Param('str', '+x-y', choices=('+x-y', '-x-y', '+x+y', '-x+y'),
                                      help='Corner column tagged as corner_col'),
                 'facade': Param('bool', True, help='Include exterior facade and glazing'),
+                'facade_style': Param('str', 'architectural', choices=('architectural', 'minimal', 'skeleton'),
+                                      help='Facade detail level: architectural windows/mullions, minimal corner pane, or bare skeleton'),
+                'interior_rooms': Param('str', 'auto', choices=('auto', 'off', 'day', 'warm'),
+                                        help='Parallax interior rooms behind windows: auto (follows style.mood), day, warm, or off'),
+                'balconies': Param('bool', True, help='Include recessed balconies with glass railings on architectural facades'),
+                'balcony_faces': Param('str', 'n,s,e,w',
+                                       help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
+                'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall", or one '
+                                     'style per bay with "|": "s:balcony|tall|tall". Faces n,s,e,w; styles balcony, '
+                                     'window, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
+                'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
+                                   help='Optional finished rooftop deck surface'),
+                'roof_railing': Param('bool', False, help='Include perimeter dark-metal rooftop safety railing (auto-clips at pools/penthouses)'),
+                'railing_style': Param('str', 'glass', choices=('glass', 'metal'),
+                                       help='Roof railing: framed glass panes, or two dark metal rails'),
+                'railing_open_sides': Param('str', '', help='Comma-separated roof sides with no railing (e.g. "e", "w", "n,s")'),
             },
             anchors=_rc_building_anchors,
             bounds=_rc_building_bounds,
             tags=('corner_col', 'edge_col', 'inner_col', 'col', 'slab', 'corner_slab', 'beam',
-                  'corner_beam', 'facade', 'corner_glass', 'interior', 'roof', 'core'),
+                  'corner_beam', 'facade', 'corner_glass', 'balcony', 'interior', 'roof', 'core', 'pier'),
             channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'sag'),
         ),
         Block(
@@ -281,7 +318,11 @@ REGISTRY: dict[str, Block] = {
             params={
                 'size': Param('vec3', [3.2, 2.6, 1.6], help='Width, depth, height (m)'),
                 'door': Param('bool', True, help='Include access door opening'),
+            'door_side': Param('str', 'e', choices=('e', 'w', 'n', 's'), help='Roof-deck facing side for access door(s)'),
+            'doors': Param('int', 1, min=1, max=2, help='Number of rooftop access doors (1 or 2)'),
+                'window_w': Param('float', 0.0, 0.0, 0.95, help='Glazed share of the front (-y) wall, 0 = small window'),
                 'window': Param('bool', True, help='Include front recessed window'),
+                'roof_hatch': Param('bool', False, help='Low raised hatch / skylight on the penthouse roof'),
             },
             anchors=_penthouse_anchors,
             bounds=_penthouse_bounds,
@@ -368,6 +409,7 @@ REGISTRY: dict[str, Block] = {
                               choices=('tension', 'compression', 'uplift', 'restraint', 'load'),
                               help='Structural colour role'),
                 'form': Param('str', 'round', choices=('round', 'flat'), help='Arrow cross-section'),
+                'thickness': Param('float', 1.0, 0.3, 6.0, help='Size multiplier of shaft and head'),
             },
             anchors=_force_arrow_anchors,
             bounds=_force_arrow_bounds,
@@ -502,12 +544,14 @@ REGISTRY.update({
             'shape': Param('str', 'box', choices=('box', 'sphere', 'cylinder', 'cone', 'torus'), help='Primitive shape'),
             'size': Param('vec3', [1.0, 1.0, 1.0], help='Dimensions [w, d, h] (m)'),
             'role': Param('str', 'load', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+            'material': Param('str', 'role', choices=('role', 'concrete', 'slab', 'plinth', 'wood', 'glass', 'acrylic', 'water', 'steel', 'frame', 'neoprene', 'teal_steel'),
+                              help='PBR surface material override (default role uses semantic role color)'),
         },
         anchors=_unit_anchors,
         bounds=_box_bounds_from_size,
         tags=('body',),
         channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
-        summary='General geometric primitive (box, sphere, cylinder, cone, torus)',
+        summary='General geometric primitive (box, sphere, cylinder, cone, torus) with optional PBR material',
     ),
     'lathe': Block(
         name='lathe',
@@ -532,6 +576,7 @@ REGISTRY.update({
             'points': Param('list', [[0.0, 0.0, 0.2], [1.2, 0.4, 0.8], [2.4, 0.0, 1.4]], help='3D polyline points'),
             'radius': Param('float', 0.06, min=0.01, max=0.5, unit='m', help='Tube radius'),
             'role': Param('str', 'tension', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+            'head': Param('bool', False, help='Arrow head at the last point (curved arrow)'),
         },
         anchors=lambda p: {'start': tuple(p['points'][0]), 'end': tuple(p['points'][-1])},
         bounds=lambda p: (
@@ -598,6 +643,50 @@ REGISTRY.update({
         channels=('visible', 'ghost', 'blink', 'loc', 'scale', 'grow'),
         summary='3D bar or line chart driven by numeric values',
     ),
+    'acrylic_pool': Block(
+        name='acrylic_pool',
+        params={
+            'size': Param('vec3', [10.0, 3.2, 2.8], help='Outer pool dimensions [span_x, width_y, depth_z] (m)'),
+            'wall_thick': Param('float', 0.20, min=0.05, max=0.6, unit='m', help='Side acrylic wall thickness'),
+            'bottom_thick': Param('float', 0.30, min=0.08, max=0.8, unit='m', help='Bottom acrylic slab thickness'),
+            'water_level': Param('float', 0.82, min=0.1, max=0.96, help='Fill ratio of water height inside pool'),
+            'steps': Param('bool', True, help='Include submerged entry steps at the pool ends'),
+            'steps_end': Param('str', 'both', choices=('both', 'w', 'e'), help='Which end(s) get the steps (w=-x, e=+x)'),
+            'cutaway': Param('bool', False, help='Open front U-channel section cutaway to show wall/floor thickness'),
+            'highlight_edges': Param('bool', False, help='Glowing cyan outline along U-channel acrylic cross-section'),
+            'caustics_drop': Param('float', -1.0, min=-1.0, max=60.0, unit='m', help='Water light on the surface below: -1 = automatic (highest plinth under it), 0 = off, else metres below the pool bottom'),
+            'coping': Param('bool', True, help='Stone edge around the part of the pool that is sunk into a roof deck'),
+        },
+        anchors=lambda p: {
+            'center': (0.0, 0.0, p['size'][2] / 2),
+            'surface': (0.0, 0.0, p['size'][2] * p['water_level']),
+            'left_end': (-p['size'][0] / 2, 0.0, p['size'][2] / 2),
+            'right_end': (p['size'][0] / 2, 0.0, p['size'][2] / 2),
+            'soffit': (0.0, 0.0, 0.0),
+        },
+        bounds=lambda p: ((-p['size'][0] / 2, -p['size'][1] / 2, 0.0), (p['size'][0] / 2, p['size'][1] / 2, p['size'][2])),
+        tags=('walls', 'bottom', 'water', 'steps', 'rim'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='Transparent cast-acrylic sky-pool bridge with rippled water, steps, optional cutaway and projected caustics',
+    ),
+    'bridge_bearing': Block(
+        name='bridge_bearing',
+        params={
+            'size': Param('vec3', [1.2, 1.2, 0.7], help='Bearing assembly footprint & height [w, d, h] (m)'),
+            'role': Param('str', 'restraint', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Accent coat color role'),
+            'slide_axis': Param('str', 'x', choices=('x', 'y'), help='Primary sliding / thermal expansion axis'),
+            'recess': Param('bool', False, help='Wrap bearing in a recessed concrete pocket/corbel seat'),
+        },
+        anchors=lambda p: {
+            'base': (0.0, 0.0, 0.0),
+            'center': (0.0, 0.0, p['size'][2] / 2),
+            'top': (0.0, 0.0, p['size'][2]),
+        },
+        bounds=_box_bounds_from_size,
+        tags=('base_plate', 'bolts', 'pad', 'slider', 'top_plate'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='Detailed mechanical sliding bridge bearing with anchor plates, bolts, elastomer pad, and rocker pin',
+    ),
 })
 
 
@@ -608,6 +697,23 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     if raw:
         out.update(raw)
     return out
+
+
+FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'small', 'wall')
+
+
+def _bad_faces(value, styled):
+    """The first offending item of a face list such as "s,w" or "e:narrow", else None."""
+    if not isinstance(value, str):
+        return repr(value)
+    seen = set()
+    for item in filter(None, (v.strip() for v in value.split(','))):
+        face, sep, style = (v.strip() for v in item.partition(':'))
+        if face not in ('n', 's', 'e', 'w') or face in seen or bool(sep) != styled \
+                or (styled and not all(v.strip() in FACE_STYLES for v in style.split('|'))):
+            return repr(item)
+        seen.add(face)
+    return None
 
 
 def validate_blocks(film: dict) -> list[dict]:
@@ -637,6 +743,11 @@ def validate_blocks(film: dict) -> list[dict]:
             problems.append({'where': f'{where}.type', 'message': f'unknown block type {kind!r}', 'fix': hint})
             continue
         spec = REGISTRY[kind]
+        only = entry.get('shots')
+        ids = [s.get('id') for s in film.get('shots', []) if isinstance(s, dict)]
+        if only is not None and not (isinstance(only, list) and only and all(s in ids for s in only)):
+            problems.append({'where': f'{where}.shots', 'message': f'shots must list shot ids, got {only!r}',
+                             'fix': f'use ids from {", ".join(map(str, ids))} or delete "shots"'})
         at = entry.get('at', [0.0, 0.0, 0.0])
         if not (isinstance(at, (list, tuple)) and len(at) == 3 and all(isinstance(v, (int, float)) for v in at)):
             problems.append({'where': f'{where}.at', 'message': 'at must be [x, y, z]',
@@ -663,6 +774,17 @@ def validate_blocks(film: dict) -> list[dict]:
             elif ps.type == 'bool' and not isinstance(v, bool):
                 problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be true or false',
                                  'fix': f'set {k} to {str(ps.default).lower()}'})
+            elif k == 'bands':
+                storeys = resolve_params(kind, {'storeys': (entry.get('params') or {}).get('storeys', 5)})['storeys']
+                if not isinstance(v, str) or _bad_bands(v, int(storeys)):
+                    problems.append({'where': f'{where}.params.bands', 'message': f'invalid bands: {v!r}',
+                                     'fix': f'list floor groups bottom-up summing to storeys={storeys}, e.g. "1,{int(storeys) - 1}"'})
+            elif k == 'face_styles' or k == 'balcony_faces':
+                bad = _bad_faces(v, styled=k == 'face_styles')
+                if bad is not None:
+                    problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}: {bad}',
+                                     'fix': 'use "e:narrow,s:balcony|tall" (balcony, window, tall, narrow, wall)'
+                                     if k == 'face_styles' else 'use faces from n,s,e,w, e.g. "s,w"'})
             elif ps.type == 'str':
                 if not isinstance(v, str) or (ps.choices and v not in ps.choices):
                     problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}={v!r}',
@@ -702,6 +824,57 @@ def validate_blocks(film: dict) -> list[dict]:
                                          'fix': f'use {ps.default}'})
     return problems
 
+
+def solid_box(kind: str, p: dict) -> Box:
+    """The visible volume of a block (local metres): what corner names such as front_left_top refer to.
+
+    front = -y, back = +y, left = -x, right = +x, i.e. as seen from az = 0.  `bounds` is padded for camera
+    framing; this follows the geometry the engines build.
+    """
+    if kind == 'rc_building':
+        gx, gy = p['grid_x'], p['grid_y']
+        h = rc_height(p) + (0.38 if p['roof'] else 0.0)        # parapet top
+        return ((min(gx) - 0.25, min(gy) - 0.25, 0.0), (max(gx) + 0.25, max(gy) + 0.25, h))
+    if kind == 'penthouse':
+        w, d, h = p['size']
+        return ((-w / 2 - 0.08, -d / 2 - 0.08, 0.0), (w / 2 + 0.08, d / 2 + 0.08, h + 0.15))
+    if kind == 'plinth':
+        w, d = p['size']
+        return ((-w / 2, -d / 2, -p['height']), (w / 2, d / 2, 0.0))
+    if kind in ('acrylic_pool', 'primitive'):
+        w, d, h = p['size']
+        return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+    return REGISTRY[kind].bounds(p)
+
+SIZEABLE = ('rc_building', 'penthouse', 'plinth', 'acrylic_pool', 'primitive')
+
+def place_box(kind: str, p: dict, box: Box) -> tuple[list[float], dict]:
+    """Inverse of solid_box: (at, changed params) that make the block fill the world `box`."""
+    lo, hi = box
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    w, d, h = (hi[i] - lo[i] for i in range(3))
+    r = lambda v: round(float(v), 2)
+    if kind == 'rc_building':
+        changes, centre = {}, []
+        for key, span in (('grid_x', w - 0.5), ('grid_y', d - 0.5)):
+            grid = p[key]
+            mid, old = (min(grid) + max(grid)) / 2, max(grid) - min(grid)
+            k = max(span, 0.5) / old if old > 1e-6 else 1.0
+            changes[key] = [r(mid + (g - mid) * k) for g in grid]
+            centre.append(mid)
+        # keep the ground-floor / upper-floor proportion
+        k = (h - (0.38 if p['roof'] else 0.0)) / rc_height(p)
+        changes['storey_h'] = r(min(4.0, max(1.2, p['storey_h'] * k)))
+        if p.get('ground_h'):
+            changes['ground_h'] = r(min(6.0, max(1.2, p['ground_h'] * k)))
+        return [r(cx - centre[0]), r(cy - centre[1]), r(lo[2])], changes
+    if kind == 'penthouse':
+        return [r(cx), r(cy), r(lo[2])], {'size': [r(w - 0.16), r(d - 0.16), r(h - 0.15)]}
+    if kind == 'plinth':
+        return [r(cx), r(cy), r(hi[2])], {'size': [r(w), r(d)], 'height': r(h)}
+    if kind in ('acrylic_pool', 'primitive'):
+        return [r(cx), r(cy), r(lo[2])], {'size': [r(w), r(d), r(h)]}
+    raise ValueError(f'block type {kind} has no solvable size')
 
 def expand_world_blocks(film: dict) -> tuple[dict, list[dict]]:
     """Compute world-space bounds and anchors for all world.blocks.

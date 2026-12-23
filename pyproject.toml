@@ -19,6 +19,7 @@ film = [
     "uharfbuzz>=0.39,<1.0",
     "python-bidi>=0.4,<1.0",
     "arabic-reshaper>=3.0,<4.0",
+    "numpy>=1.26,<3.0",
 ]
 edit = [
     "numpy>=1.26,<3.0",

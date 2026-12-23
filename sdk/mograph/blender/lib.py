@@ -44,7 +44,7 @@ def _attr(nodes, name):
 
 
 def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grain=None,
-             alpha=1.0, glow='#ff2a1f', emit=0.0):
+             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -57,6 +57,13 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     bsdf.inputs['Base Color'].default_value = srgb(color)
     bsdf.inputs['Roughness'].default_value = rough
     bsdf.inputs['Metallic'].default_value = metal
+    if transmission > 0.0:
+        for sock_name in ('Transmission Weight', 'Transmission'):
+            if sock_name in bsdf.inputs:
+                bsdf.inputs[sock_name].default_value = float(transmission)
+                break
+        if 'IOR' in bsdf.inputs:
+            bsdf.inputs['IOR'].default_value = float(ior)
     if noise or grain:
         # object space + rest position (tex_off): the grain stays on the part when it moves
         coord = nodes.new('ShaderNodeTexCoord')
@@ -87,6 +94,32 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
         bump.inputs['Distance'].default_value = 0.02
         link(tex.outputs['Fac'], bump.inputs['Height'])
         link(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    if veins:                                         # organic domain-warped caustic network
+        coord = nodes.new('ShaderNodeTexCoord')
+        warp = nodes.new('ShaderNodeTexNoise')
+        warp.inputs['Scale'].default_value = 1.2
+        warp.inputs['Detail'].default_value = 4
+        link(coord.outputs['Object'], warp.inputs['Vector'])
+        mix_v = nodes.new('ShaderNodeMix')
+        mix_v.data_type = 'VECTOR'
+        mix_v.inputs[0].default_value = 0.22
+        link(coord.outputs['Object'], mix_v.inputs[4])
+        link(warp.outputs['Color'], mix_v.inputs[5])
+        cells = nodes.new('ShaderNodeTexVoronoi')
+        cells.feature = 'DISTANCE_TO_EDGE'
+        cells.inputs['Scale'].default_value = 1.8
+        link(mix_v.outputs[1], cells.inputs['Vector'])
+        line = nodes.new('ShaderNodeMapRange')
+        line.inputs['From Max'].default_value = 0.09
+        line.inputs['To Min'].default_value = 0.75
+        line.inputs['To Max'].default_value = 0.0
+        link(cells.outputs['Distance'], line.inputs['Value'])
+        light = nodes.new('ShaderNodeMix')
+        light.data_type = 'RGBA'
+        light.inputs[6].default_value = srgb(color)
+        light.inputs[7].default_value = srgb(veins)
+        link(line.outputs['Result'], light.inputs[0])
+        link(light.outputs[2], bsdf.inputs['Base Color'])
     # blink: tint the surface red and add a modest glow, both controlled per object
     blink = _attr(nodes, 'blink')
     tint = nodes.new('ShaderNodeMix')
@@ -446,7 +479,22 @@ def floor_material(backdrop):
     link(mix.outputs[0], nodes['Material Output'].inputs['Surface'])
     return mat
 
-def studio(backdrop='#f3f0e9', floor_z=-0.46):
+def _load_mood_preset(mood):
+    if not mood or mood == 'studio':
+        return {}
+    import json
+    from pathlib import Path
+    cfg = Path(__file__).resolve().parent.parent / 'film' / 'studio_lighting.json'
+    if not cfg.is_file():
+        return {}
+    return (json.loads(cfg.read_text(encoding='utf-8')).get('mood_presets') or {}).get(mood, {})
+
+
+def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
+    look = look or {}
+    mood = look.get('mood', 'studio')
+    preset = _load_mood_preset(mood)
+    backdrop = (look.get('backdrop') or {}).get('bottom', preset.get('background', backdrop))
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
     scene.world = world
@@ -455,8 +503,9 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
     nodes, link = tree.nodes, tree.links.new
     out = nodes['World Output']
     ambient = nodes['Background']
-    ambient.inputs['Color'].default_value = srgb('#dfe4ea')
-    ambient.inputs['Strength'].default_value = 0.46
+    hemi = preset.get('hemisphere') or {}
+    ambient.inputs['Color'].default_value = srgb(hemi.get('sky', '#dfe4ea'))
+    ambient.inputs['Strength'].default_value = float(hemi.get('intensity', 0.46)) if preset else 0.46
     seen = nodes.new('ShaderNodeBackground')
     seen.inputs['Color'].default_value = srgb(backdrop)
     path = nodes.new('ShaderNodeLightPath')
@@ -473,11 +522,34 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
         obj.rotation_euler = [math.radians(v) for v in rot]
         return link_object(obj)
 
-    sun('key_warm', 2.7, (1.0, 0.93, 0.84), (48, 0, -18), 9)
-    sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
-    sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
+    # style.light uses the camera convention (az 0 = from the front, negative = from the left)
+    light = look.get('light')
+    pk = preset.get('key') or {}
+    if light:
+        key_rot = (90 - light.get('elevation', 45), 0, light.get('azimuth', 42))
+    elif 'elevation' in pk or 'azimuth' in pk:
+        key_rot = (90 - pk.get('elevation', 45), 0, pk.get('azimuth', 42))
+    else:
+        key_rot = (48, 0, -18)
+    key_col = srgb(pk['color'])[:3] if 'color' in pk else (1.0, 0.93, 0.84)
+    key_energy = float(pk['intensity']) * 1.45 if 'intensity' in pk else 2.7
+    pf = preset.get('fill') or {}
+    fill_col = srgb(pf['color'])[:3] if 'color' in pf else (0.82, 0.89, 1.0)
+    fill_energy = float(pf['intensity']) * 1.25 if 'intensity' in pf else 0.55
+    sun('key_warm', key_energy, key_col, key_rot, 9)
+    sun('fill_cool', fill_energy, fill_col, (62, 0, 76), 30)
+    sun('rim', 0.45 if mood in ('twilight', 'night') else 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
     plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)
-    scene.view_settings.view_transform = 'Standard'
+    grade = look.get('grade', 'filmic' if mood != 'studio' else 'none')
+    if grade == 'filmic':
+        for vt in ('AgX', 'Filmic', 'Standard'):
+            try:
+                scene.view_settings.view_transform = vt
+                break
+            except (TypeError, ValueError):
+                continue
+    else:
+        scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     scene.view_settings.exposure = -0.04
     return plane

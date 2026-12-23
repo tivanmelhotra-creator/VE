@@ -8,11 +8,12 @@ KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
          'annotations'),
     'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
-    'style': ('preset', 'accent'),
+    'style': ('preset', 'accent', 'light', 'backdrop', 'mood', 'grade'),
     'world': ('module', 'nodes', 'blocks'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
-    'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide'),
+    'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide', 'frame',
+              'ref_at'),
     'subs': ('t0', 't1', 'text'),
     'titles': ('t0', 't1', 'text', 'tone'),
     'chips': ('t0', 't1', 'text', 'tone', 'anchor', 'pos'),
@@ -61,6 +62,25 @@ def validate(film):
     for section in ('style', 'world'):
         if section in film:
             unknown(found, film[section], section, section)
+    look = film.get('style') or {}
+    light, backdrop = look.get('light'), look.get('backdrop')
+    if light is not None and not (isinstance(light, dict) and set(light) <= {'azimuth', 'elevation'}
+                                  and all(isinstance(v, (int, float)) for v in light.values())
+                                  and 5 <= light.get('elevation', 45) <= 85):
+        found.append(problem('style.light', f'bad light {light!r}',
+                             'write {"azimuth": -45, "elevation": 45} (azimuth: negative = from the left)'))
+    mood, grade = look.get('mood'), look.get('grade')
+    if mood is not None and mood not in ('studio', 'golden_hour', 'twilight', 'night'):
+        found.append(problem('style.mood', f'bad mood {mood!r}',
+                             'set style.mood to studio, golden_hour, twilight, or night'))
+    if grade is not None and grade not in ('none', 'filmic'):
+        found.append(problem('style.grade', f'bad grade {grade!r}',
+                             'set style.grade to none or filmic'))
+    if backdrop is not None and not (isinstance(backdrop, dict) and set(backdrop) <= {'top', 'bottom'} and all(
+            isinstance(v, str) and len(v) == 7 and v[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in v[1:])
+            for v in backdrop.values())):
+        found.append(problem('style.backdrop', f'bad backdrop {backdrop!r}',
+                             'write {"top": "#d8d4ca", "bottom": "#f2efe7"}'))
     for name, target in film.get('targets', {}).items():
         unknown(found, target, 'targets', f'targets.{name}')
     for name, item in film.get('annotations', {}).items():
@@ -96,6 +116,18 @@ def validate(film):
         for key in ('el',):
             if key in shot and max(shot[key]) > camera.MAX_ELEVATION:
                 found.append(problem(f'{where}.el', 'elevation above 82', 'use at most 82 degrees'))
+        if 'frame' in shot:
+            fv = shot['frame']
+            if not (isinstance(fv, list) and len(fv) == 3 and all(
+                    not isinstance(v, bool) and isinstance(v, (int, float)) and lo <= v <= hi
+                    for v, (lo, hi) in zip(fv, camera.FRAME_LIMITS))):
+                found.append(problem(f'{where}.frame', f'bad frame {fv!r}',
+                                     'use [zoom 0.3..8, x -2..2, y -2..2], e.g. [1.6, 0.1, -0.05]'))
+        if 'ref_at' in shot:
+            rv = shot['ref_at']
+            if isinstance(rv, bool) or not isinstance(rv, (int, float)) or not 0 <= rv <= 1:
+                found.append(problem(f'{where}.ref_at', f'ref_at must be 0..1, got {rv!r}',
+                                     'set the fraction of the shot that the reference image shows'))
         if 'lens' in shot:
             lv = shot['lens']
             if isinstance(lv, bool) or not isinstance(lv, (int, float)) or lv <= 0:

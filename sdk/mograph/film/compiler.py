@@ -45,6 +45,11 @@ class Film:
         self.fps = meta['fps']
         self.total = timing.frame_count(meta['duration'], self.fps)
         self.shots = camera.resolve_shots(self.film)
+        for entry in self.film.get('world', {}).get('blocks', []) or []:     # block "shots": shown only there
+            if entry.get('shots'):
+                for shot in self.shots:
+                    if shot['id'] not in entry['shots']:
+                        shot['hide'].append(entry['id'])
         self.poses = camera.bake(self.film, self.shots)
         blk_by_id = {b['id']: b for b in self.blocks}
         resolved = []
@@ -121,10 +126,12 @@ class Film:
             rows_yup.append([round(v, 6) for v in (*loc_y, *quat_y, pose.lens, near, far)])
         tracks = {node: {ch: cues.sparse(d) for ch, d in chans.items()} for node, chans in self.channels.items()}
         meta = self.film['meta']
+        look = {k: v for k, v in (self.film.get('style') or {}).items() if k in ('light', 'backdrop', 'mood', 'grade')}
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
                 'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,
-                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, 'module': self.film.get('world', {}).get('module',
+                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, **({'style': look} if look else {}),
+                           'module': self.film.get('world', {}).get('module',
                                                                                                     'scene.py')}}
 
 def compile_project(project, with_plates=True):

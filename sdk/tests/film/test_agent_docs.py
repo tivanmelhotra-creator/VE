@@ -36,6 +36,12 @@ class AgentDocs(unittest.TestCase):
         for bname in blocks.REGISTRY:
             self.assertIn(f'`{bname}`', btxt)
 
+    def test_building_blocks_document_every_option(self):
+        txt = (ROOT / 'SKILLS' / '02-blocks.md').read_text(encoding='utf-8')
+        for kind in ('rc_building', 'penthouse', 'acrylic_pool', 'plinth'):
+            for name in blocks.REGISTRY[kind].params:
+                self.assertIn(f'`{name}`', txt, f'{kind}.{name} is not documented')
+
     def test_old_guides_have_banner_and_no_webapp_path(self):
         for rel in ('AGENT_INDEX.md', 'CONTINUE_HERE.md', 'sdk/00_START_HERE_AGENT_BOOTLOADER.md'):
             txt = (ROOT / rel).read_text(encoding='utf-8')
