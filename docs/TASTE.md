@@ -30,3 +30,8 @@ Single source of truth for visual quality across 3D explainers, 2D motion, and t
 ## 5. Verification Before Delivery
 - Run `film doctor` (all 3 levels — zero errors, zero `SKIPPED`) and `film sheet` before final render or ZIP packaging.
 - On cloud Three.js renders, deliver a fast preview first and state estimated render time before full 1080p render.
+
+## 6. First-Principles Quality (Zero Legacy Examples)
+- Legacy demo projects are intentionally removed from `projects/` so agents do not anchor on early-version visual standards.
+- Treat `projects/_template` strictly as a structural skeleton and `sdk/tests/fixtures/` strictly as automated test data — never as an artistic ceiling.
+- Aim every new production at broadcast/cinema clarity, rich physical detail, purposeful motion, and clean typography from first principles.

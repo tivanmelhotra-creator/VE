@@ -34,4 +34,5 @@ Write the answer to `film.json` → `meta.engine` (`"three"` or `"blender"`). Ne
 - Never raise a `ve_doctor` limit or skip a level to get a pass.
 - Never write "done" with doctor errors or `SKIPPED` levels. Report them honestly.
 - If the same doctor error survives 3 attempts, stop and show the user the finding.
-- Do not copy content from `projects/_template` or `projects/corner_column`; `film new <id>` strips `"template": true`.
+- **No legacy examples / first-principles bar:** `projects/` intentionally contains no old demo projects so agents never anchor on early-version samples.
+- Never copy content from `projects/_template` or treat `sdk/tests/fixtures/` as a visual quality ceiling; build every project from first principles to full production cinema/engineering quality.
