@@ -88,6 +88,7 @@ class TestEDT08EditingUpgrade(unittest.TestCase):
             self.assertEqual(spec["source"]["src"], "../raw.mp4")
             self.assertEqual(spec["source"]["words"], "../words.json")
             self.assertEqual(spec["source"]["segments"], [[0.08, 0.72]])
+            self.assertEqual(spec["audio"]["lufs"], -16.0)  # the key v14/audio.py reads
             self.assertEqual(lint(str(out_spec))[0], [])
             self.assertTrue(evaluate_rhythm(spec)["has_hook_in_3s"])
 

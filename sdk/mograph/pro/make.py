@@ -94,7 +94,7 @@ def build_auto_edit(
         "meta": {"title": Path(video_path).stem, "generated_by": "ve make"},
         "source": source,
         "cuts": cuts,
-        "audio": {"target_lufs": target_lufs, "ducking_filter": duck_filter},
+        "audio": {"lufs": target_lufs, "target_lufs": target_lufs, "ducking_filter": duck_filter},  # renderer reads "lufs"
     }
     if words_path:
         spec["subtitles"] = {"anchor": "chest", "offset": [0, 0.35], "size": 46, "max_words": 4}
