@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "sdk"))
 
 class TestThreeGLTF(unittest.TestCase):
     def test_load_all_seven_corner_column_glb_parts(self):
-        parts_dir = ROOT / "projects" / "corner_column" / "assets" / "parts"
+        parts_dir = ROOT / "sdk" / "tests" / "fixtures" / "corner_column_fixture" / "assets" / "parts"
         glb_files = sorted(p.name for p in parts_dir.glob("*.glb"))
         self.assertEqual(len(glb_files), 7, f"expected 7 GLB parts, got {glb_files}")
 
@@ -37,7 +37,7 @@ class TestThreeGLTF(unittest.TestCase):
                 "compiled": compiled,
                 "w": 180,
                 "h": 320,
-                "assetsRoot": str(ROOT / "projects" / "corner_column"),
+                "assetsRoot": str(ROOT / "sdk" / "tests" / "fixtures" / "corner_column_fixture"),
             }) + "\n")
             proc.stdin.flush()
             resp = json.loads(proc.stdout.readline())

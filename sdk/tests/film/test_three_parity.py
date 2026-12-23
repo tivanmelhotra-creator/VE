@@ -87,7 +87,7 @@ class ThreeParity(unittest.TestCase):
         self.assertLessEqual(worst['err'], 2.0, f'worst parity error {worst}')
 
     def test_corner_column_parity_under_2px(self):
-        n, worst = _check_project_parity(ROOT / 'projects' / 'corner_column')
+        n, worst = _check_project_parity(ROOT / 'sdk' / 'tests' / 'fixtures' / 'corner_column_fixture')
         self.assertGreater(n, 200)
         self.assertLessEqual(worst['err'], 2.0, f'worst parity error {worst}')
 

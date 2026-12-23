@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'sdk'))
-CORNER = ROOT / 'projects/corner_column'
+CORNER = ROOT / 'sdk/tests/fixtures/corner_column_fixture'
 
 BASE = {
     'schema': 1,
