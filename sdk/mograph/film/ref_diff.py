@@ -206,8 +206,8 @@ def _cell_in_image(col, row, box, image_size, size=(192, 256)):
 def _accent_hint(name: str, sid: str) -> str:
     if name == 'wood':
         return ' - a timber roof: rc_building "roof_deck": "wood"'
-    return (f' - arrows, bars or cracks drawn on the picture: ref-points <project> --locate {sid} '
-            '--on <block>.<face> --at u,v u,v')
+    return (f' - if they are arrows, bars or cracks drawn on the picture: ref-points <project> --locate {sid} '
+            '--on <block>.<face> --at u,v u,v; otherwise compare the material colours in the pair image')
 
 def _accent_maps(a, mask):
     """Saturated pixels of the subject by colour family (cracks/arrows, wood, water/steel accents)."""
