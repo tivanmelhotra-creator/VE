@@ -6,8 +6,6 @@ ctx.add(obj, bid, f'{bid}.{tag}', ...), so cues in film.json animate blocks with
 import math
 from pathlib import Path
 
-import bpy
-
 from . import lib as L
 
 ROLE_HEX = {
@@ -123,6 +121,7 @@ class _Notched:
         if not cut:
             return self.ctx.add(obj, *tags, **kwargs)
         name, mat = obj.name, obj.data.materials[0]
+        import bpy  # here: this module must stay importable without Blender
         bpy.data.objects.remove(obj, do_unlink=True)
         for i, b in enumerate(parts):
             size = tuple(b[2 * a + 1] - b[2 * a] for a in range(3))

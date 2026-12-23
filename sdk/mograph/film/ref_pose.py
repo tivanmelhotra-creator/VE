@@ -13,11 +13,12 @@ import json
 import math
 from pathlib import Path
 
-from . import blocks, camera, compiler
+from . import blocks, camera, compiler, doctor
 
 POINTS_FILE = 'points.json'
 MIN_POINTS = 5
 GOOD_RMS = 12.0          # px on a 1080 px wide frame
+FLOOR_Z = doctor.FLOOR_Z
 
 CORNERS = {f'{fb}_{lr}_{tb}': (ix, iy, iz)
            for iy, fb in enumerate(('front', 'back')) for ix, lr in enumerate(('left', 'right'))
@@ -521,6 +522,16 @@ def _size_changes(film: dict, boxes: dict, resolved_blocks) -> list[str]:
         if max(map(abs, move)) > 0.03:
             entries[block['id']]['at'] = [round(a + m, 2) for a, m in zip(block['at'], move)]
             changes.append(f'{block["id"]}: moved with {under} -> at {entries[block["id"]]["at"]}')
+    # a solved plinth may reach below the studio floor (doctor G04): lift the whole world, shapes unchanged
+    bottoms = [box[0][2] for box in boxes.values()]
+    bottoms += [_solid(b)[0][2] for b in resolved_blocks if b['id'] not in boxes and b['type'] == 'plinth']
+    lift = round(FLOOR_Z - min(bottoms, default=0.0), 2)
+    if lift > 0.01:
+        for block in resolved_blocks:
+            if block['type'] != 'ground':
+                at = list(entries[block['id']].get('at', block['at']))
+                entries[block['id']]['at'] = [at[0], at[1], round(at[2] + lift, 2)]
+        changes.append(f'all blocks lifted {lift} m so that nothing is below the studio floor')
     return changes
 
 def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None, sizes: str | None = None,
