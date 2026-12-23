@@ -42,7 +42,9 @@ class TestDoctorThree(unittest.TestCase):
             self.assertNotEqual(rep["levels"]["3"], "SKIPPED", f"level 3 skipped: {rep['skipped']}")
             self.assertIn("G01", rep["checks"])
             self.assertNotEqual(rep["checks"]["G01"], "SKIPPED")
-            self.assertNotEqual(rep["checks"]["G06"], "SKIPPED")
+            self.assertNotEqual(rep["checks"]["G05"], "SKIPPED")
+            # not implemented for three: must be reported honestly, never as PASS
+            self.assertEqual(rep["checks"]["G06"], "SKIPPED")
             self.assertNotEqual(rep["checks"]["R01"], "SKIPPED")
 
 

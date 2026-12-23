@@ -1,6 +1,7 @@
 /**
  * Level-2 geometric & raycast doctor for engine="three" (no Blender required).
- * Reads compiled film JSON and checks G01-G08, M01, P01 using Three.js Box3 + Raycaster.
+ * Reads compiled film JSON and checks G01 (empty geometry), G04, G05, M01 and P01.
+ * G02, G03, G06, G07 and G08 are not implemented yet and are reported as SKIPPED.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import * as T from './node_modules/three/build/three.module.js';
@@ -29,8 +30,8 @@ buildBlocks(T, ctx, compiled.render?.blocks || []);
 root.updateMatrixWorld(true);
 
 const findings = [];
-const addFinding = (id, where, message, fix, got = null, limit = null, level = 'error') => {
-  findings.push({ id, level, where, message, fix, got, limit });
+const addFinding = (id, where, message, fix, measured = null, limit = null, level = 'error') => {
+  findings.push({ id, level, where, message, fix, measured, limit });
 };
 
 // G01: degenerate / empty meshes, M01: missing materials
@@ -63,16 +64,28 @@ for (const blk of compiled.render?.blocks || []) {
   }
 }
 
+// G04: nothing sinks below the studio floor (same limit as doctor_bpy.py)
+const FLOOR_Z = -0.46;
+const ground = new Set((compiled.render?.blocks || []).filter(b => b.type === 'ground').flatMap(b => byTag.get(b.id) || []));
+for (const { obj, box } of boxes) {
+  if (!ground.has(obj) && box.min.z < FLOOR_Z - 0.01) {
+    addFinding('G04', obj.name || 'mesh', 'goes below the floor', 'raise it above the studio floor',
+      Math.round(box.min.z * 1000) / 1000, `>= ${FLOOR_Z - 0.01}`);
+  }
+}
+
 // G05: camera inside solid mesh at shot start/mid/end (in Z-up coordinates)
-const posesZ = compiled.render?.camera_zup || [];
+const posesZ = compiled.render?.camera || [];
 for (const shot of compiled.render?.shots || []) {
   const frames = [shot.f0, Math.floor((shot.f0 + shot.f1) / 2), Math.max(shot.f0, shot.f1 - 1)];
   for (const f of frames) {
     const row = posesZ[f];
     if (!row) continue;
     const camPt = new T.Vector3(row[0], row[1], row[2]);
-    for (const { obj, box } of boxes) {
-      if (box.containsPoint(camPt)) {
+    for (const { obj } of boxes) {
+      // oriented box: a world AABB around a rotated part would report false hits
+      obj.geometry.computeBoundingBox();
+      if (obj.geometry.boundingBox.containsPoint(obj.worldToLocal(camPt.clone()))) {
         addFinding('G05', `${shot.id} f${f}`, `camera inside ${obj.name}`, 'pull camera back');
         break;
       }
@@ -85,5 +98,6 @@ const out = {
   meshes: boxes.length,
   triangles: Math.round(totalTris),
   findings,
+  unimplemented: ['G02', 'G03', 'G06', 'G07', 'G08'],
 };
 writeFileSync(outPath, JSON.stringify(out, null, 2), 'utf-8');

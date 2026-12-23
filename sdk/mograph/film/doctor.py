@@ -404,6 +404,8 @@ def level2(rep, project, work, film):
     data = json.loads(out.read_text(encoding='utf-8'))
     rep.ran.update(CHECKS[2])
     rep.findings += data.pop('findings')
+    for check in data.pop('unimplemented', []):
+        rep.skip(check, f"not implemented for engine={film.get('meta', {}).get('engine')}")
     return data
 
 # ------------------------------------------------------------------ level 3
@@ -617,13 +619,13 @@ def auto_fix(project):
             changes.append(f"aligned last shot t1 to meta.duration={dur}")
     # 2. Clamp blink hz <= 3.0
     for i, cue in enumerate(film.get('cues') or []):
-        if cue.get('verb') == 'blink' and float(cue.get('hz', 2.0)) > 3.0:
+        if cue.get('verb') in ('pulse', 'blink') and float(cue.get('hz', 1.0)) > LIMITS['pulse_max_hz']:
             old = cue['hz']
-            cue['hz'] = 3.0
-            changes.append(f"clamped cue[{i}] blink hz {old} -> 3.0")
+            cue['hz'] = LIMITS['pulse_max_hz']
+            changes.append(f"clamped cue[{i}] {cue['verb']} hz {old} -> {cue['hz']}")
     # 3. Extend overly fast subtitles without overlapping next subtitle
     subs = film.get('subs') or []
-    max_cps = LIMITS.get('sub_cps', 18)
+    max_cps = LIMITS['sub_max_cps']
     for i, sub in enumerate(subs):
         if 't0' in sub and 't1' in sub and 'text' in sub:
             needed = len(sub['text'].strip()) / max_cps
