@@ -18,6 +18,8 @@ from . import blocks, camera, compiler, doctor
 POINTS_FILE = 'points.json'
 MIN_POINTS = 5
 GOOD_RMS = 12.0          # px on a 1080 px wide frame
+SOUND_POINTS = 8         # below this a solve that misses or has an odd lens is not trusted
+SOUND_LENS = (16.0, 250.0)
 FLOOR_Z = doctor.FLOOR_Z
 
 CORNERS = {f'{fb}_{lr}_{tb}': (ix, iy, iz)
@@ -324,6 +326,15 @@ def suspect(points, fit, frame_size) -> str | None:
                 for i, p in enumerate(placed)))
     return best[1] if best[0] < 0.4 * fit['rms'] else None
 
+def unsound(fit: dict) -> str | None:
+    """Why this camera must not be written: too few marks to tell a wrong camera from a wrong model."""
+    n = len(fit['errors'])
+    odd = not SOUND_LENS[0] <= fit['lens'] <= SOUND_LENS[1]
+    if n >= SOUND_POINTS or not (odd or fit['rms'] > GOOD_RMS):
+        return None
+    what = f'lens {fit["lens"]:.0f} mm is implausible' if odd else f'error {fit["rms"]:.0f} px'
+    return f'{what} with only {n} points - mark {SOUND_POINTS}+ spots, on two different sides of a block'
+
 def advice(error: dict) -> str:
     """Where the model's point lands relative to the marked spot, in words."""
     sides = [f'{abs(error[k]):.0f} px {a if error[k] > 0 else b}'
@@ -368,6 +379,9 @@ def shot_fit(compiled: dict, shot_id: str, ref_path, entries) -> dict:
         wrong = suspect(points, fit, frame_size)
         misses = ([f're-check {wrong} (spot or corner name)'] if wrong else []) + \
             [advice(e) for e in sorted(fit['errors'], key=lambda e: -e['px'])[:3]]
+    bad = unsound(fit)
+    if bad:
+        misses.insert(0, bad)
     camera_of_shot = to_shot(shot['points'], fit)
     camera_of_shot.pop('clipped')
     return {**camera_of_shot, 'method': 'points', 'rms_px': round(fit['rms'], 1), 'misses': misses}
@@ -732,14 +746,19 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
             if resolved[sid].get('slide'):
                 lines.append(f'{sid}: sliding shot, camera not written')
                 continue
+            bad = unsound(fit)
+            if bad:
+                lines.append(f'{sid}: camera NOT written: {bad}')
+                status = 'CHECK'
+                continue
             engine[sid] = to_shot(shots[sid]['points'], fit)
             if engine[sid]['clipped']:
                 lines.append(f'{sid}: the reference framing is outside shot.frame limits; use a wider target')
         ref_diff._apply_cameras(project, engine, resolved)
         lines.append(f'cameras written to film.json: {", ".join(engine)}')
-        if fits:
+        if engine:
             # the most accurately solved shot describes the studio best
-            best = min(fits, key=lambda sid: fits[sid]['rms'])
+            best = min(engine, key=lambda sid: fits[sid]['rms'])
             look = apply_look(project, dict((s['id'], r) for s, r in ready)[best], fits[best], resolved_blocks,
                               frame_size)
             if look:

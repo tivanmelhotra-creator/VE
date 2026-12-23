@@ -135,5 +135,11 @@ class RefPointsTest(unittest.TestCase):
         (self.refs / 'S01.png').unlink()
         self.assertIsNone(ref_diff.next_step(self.project))
 
+    def test_a_guessed_camera_is_not_written(self):
+        few = {'errors': [{}] * 5, 'lens': 490.0, 'rms': 39.0}
+        self.assertIn('implausible', ref_pose.unsound(few))
+        self.assertIsNone(ref_pose.unsound(dict(few, lens=60.0, rms=4.0)))
+        self.assertIsNone(ref_pose.unsound(dict(few, errors=[{}] * 9)))
+
 if __name__ == '__main__':
     unittest.main()
