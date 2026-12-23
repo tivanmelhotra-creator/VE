@@ -54,6 +54,21 @@ class ReviewFixes(unittest.TestCase):
                         "sine=frequency=440:duration=3", str(wav)], check=True)
         self.assertGreater(measure_lufs(str(wav))["integrated_lufs"], -40.0)
 
+    def test_rot_z_spins_a_tilted_part_about_the_vertical(self):
+        script = """
+import * as T from './node_modules/three/build/three.module.js';
+import { applyChannelsToObject, rememberBasePose } from './film.mjs';
+const part = new T.Group();
+part.rotation.x = Math.PI / 2;  // Y-up GLB inside the Z-up world
+rememberBasePose(part);
+applyChannelsToObject(T, part, { rot_z: Math.PI / 2 }, {});
+console.log(JSON.stringify(new T.Vector3(0, 1, 0).applyQuaternion(part.quaternion).toArray()));
+"""
+        res = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True,
+                             cwd=str(ROOT / "sdk" / "mograph" / "three_scene"))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for got, want in zip(json.loads(res.stdout), (0.0, 0.0, 1.0)):
+            self.assertAlmostEqual(got, want, delta=1e-6)
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,6 +137,17 @@ export function evaluateMerged(channels, tags, f) {
 }
 
 /**
+ * Record the pose the channels animate from. Three's 'ZYX' order equals Blender's XYZ euler,
+ * so rot_z spins about the parent's Z even on tilted objects (GLB parts, struts).
+ */
+export function rememberBasePose(obj) {
+  obj.rotation.reorder('ZYX');
+  obj.userData.veBasePos = obj.position.clone();
+  obj.userData.veBaseRotZ = obj.rotation.z;
+  obj.userData.veBaseScale = obj.scale.clone();
+}
+
+/**
  * Apply all 8 evaluated channels to a single Three.js Object3D / Mesh.
  */
 export function applyChannelsToObject(T, obj, vals, pivots = {}) {
@@ -343,9 +354,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
       if (!obj.parent) world.add(obj);
       const cleanTags = tags.filter(Boolean);
       obj.userData.veTags = cleanTags;
-      obj.userData.veBasePos = obj.position.clone();
-      obj.userData.veBaseRotZ = obj.rotation.z;
-      obj.userData.veBaseScale = obj.scale.clone();
+      rememberBasePose(obj);
       if (obj.material) {
         obj.userData.veBaseOpacity = obj.material.opacity ?? 1.0;
         obj.userData.veBaseTransparent = Boolean(obj.material.transparent);
