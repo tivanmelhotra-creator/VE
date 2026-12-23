@@ -365,6 +365,31 @@ def to_shot(shot_points, fit: dict) -> dict:
     return {'az': az, 'el': el, 'lens': lens, 'frame': frame, 'exact': True,
             'clipped': any(abs(v - f) > 1e-3 for v, f in zip(raw, frame))}
 
+def place_shot(shot_points, fit: dict) -> tuple[dict, list | None]:
+    """(shot camera, target box to use instead or None).
+
+    A close-up cannot be framed around a large target (shot.frame has limits); the box of the marked
+    points can, so no agent has to invent a small target by hand.
+    """
+    cam = to_shot(shot_points, fit)
+    if not cam['clipped']:
+        return cam, None
+    world = fit['world']
+    lo = [round(min(p[i] for p in world) - 0.25, 2) for i in range(3)]
+    hi = [round(max(p[i] for p in world) + 0.25, 2) for i in range(3)]
+    near = to_shot([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])], fit)
+    return (near, [[lo, hi]]) if not near['clipped'] else (cam, None)
+
+def retarget(project: Path, boxes: dict) -> None:
+    """Give these shots explicit target boxes in film.json."""
+    path = project / 'film.json'
+    film = json.loads(path.read_text(encoding='utf-8'))
+    for raw in film['shots']:
+        if raw['id'] in boxes:
+            raw.pop('target', None)
+            raw['boxes'] = boxes[raw['id']]
+    path.write_text(json.dumps(film, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
 def shot_fit(compiled: dict, shot_id: str, ref_path, entries) -> dict:
     """The camera of one marked reference, plus how well the model's geometry agrees with the marks."""
     from PIL import Image
@@ -379,12 +404,13 @@ def shot_fit(compiled: dict, shot_id: str, ref_path, entries) -> dict:
         wrong = suspect(points, fit, frame_size)
         misses = ([f're-check {wrong} (spot or corner name)'] if wrong else []) + \
             [advice(e) for e in sorted(fit['errors'], key=lambda e: -e['px'])[:3]]
-    bad = unsound(fit)
+    camera_of_shot, box = place_shot(shot['points'], fit)
+    bad = unsound(fit) or ('this framing is outside the engine limits' if camera_of_shot['clipped'] else None)
     if bad:
         misses.insert(0, bad)
-    camera_of_shot = to_shot(shot['points'], fit)
     camera_of_shot.pop('clipped')
-    return {**camera_of_shot, 'method': 'points', 'rms_px': round(fit['rms'], 1), 'misses': misses}
+    return {**camera_of_shot, 'method': 'points', 'rms_px': round(fit['rms'], 1), 'misses': misses,
+            'usable': not bad, 'boxes': box}
 
 # ------------------------------------------------------------------ pictures the agent reads
 def canvas(ref_path, frame_size):
@@ -722,6 +748,9 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
                 lines.append(f'  most likely mistake: re-check the spot or the corner name of {wrong}')
             worst = sorted(fit['errors'], key=lambda e: -e['px'])[:3]
             lines += [f'  {advice(e)}' for e in worst]
+            if len(points) >= SOUND_POINTS:
+                lines.append('  if every mark is right, no camera can make this picture (common with AI '
+                             'references): put that part in checklist.json as "ref_error" and go on')
         image = out / f'overlay_{sid}.jpg'
         overlay_image(ref, fit, fit['points'], resolved_blocks, frame_size).save(image, quality=90)
         files.append(str(image))
@@ -739,7 +768,7 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
         fits[sid] = fit
 
     if apply:
-        engine = {}
+        engine, boxes = {}, {}
         solved = compiler.Film(compiler.read(project), compiler.timing.load_words(project))
         resolved = {s['id']: s for s in solved.shots}
         for sid, fit in fits.items():
@@ -751,9 +780,16 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
                 lines.append(f'{sid}: camera NOT written: {bad}')
                 status = 'CHECK'
                 continue
-            engine[sid] = to_shot(shots[sid]['points'], fit)
-            if engine[sid]['clipped']:
-                lines.append(f'{sid}: the reference framing is outside shot.frame limits; use a wider target')
+            cam, box = place_shot(shots[sid]['points'], fit)
+            if cam['clipped']:
+                lines.append(f'{sid}: camera NOT written: this framing is outside the engine limits')
+                status = 'CHECK'
+                continue
+            engine[sid] = cam
+            if box:
+                boxes[sid] = box
+                lines.append(f'{sid}: close-up, target replaced by the box of the marked points')
+        retarget(project, boxes)
         ref_diff._apply_cameras(project, engine, resolved)
         lines.append(f'cameras written to film.json: {", ".join(engine)}')
         if engine:

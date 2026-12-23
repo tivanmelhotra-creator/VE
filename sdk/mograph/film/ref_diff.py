@@ -924,10 +924,13 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
 
     fits, pending = {}, []
     if fit:
-        fits, pending = _fit_all(compiled, project, [p for p in pairs if p[0]['id'] not in by_points], resolved,
+        # a point camera that cannot be trusted falls back to the silhouette search
+        trusted = {sid for sid, f in by_points.items() if f['usable']}
+        fits, pending = _fit_all(compiled, project, [p for p in pairs if p[0]['id'] not in trusted], resolved,
                                  mask_of, out / 'fit_cache.json', fit_budget, progress)
-        fits.update(by_points)
+        fits.update({sid: by_points[sid] for sid in trusted})
         if apply and fits:
+            ref_pose.retarget(project, {sid: f['boxes'] for sid, f in fits.items() if f.get('boxes')})
             _apply_cameras(project, fits, resolved)
             compiled = compiler.compile_project(project)
 
@@ -942,7 +945,12 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
     with three_film.ThreeFilmWorker(compiled, size=size, assets_root=project, options={'samples': 8}) as worker:
         for shot, ref_path in pairs:
             sid = shot['id']
-            row = _camera_row(compiled, resolved[sid], **{k: fits[sid][k] for k in ('az', 'el', 'lens', 'frame')}) \
+            subject = resolved[sid]
+            if fits.get(sid, {}).get('boxes'):                   # close-up fitted around its own box
+                lo, hi = fits[sid]['boxes'][0]
+                subject = dict(subject, points=[(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                                for z in (lo[2], hi[2])])
+            row = _camera_row(compiled, subject, **{k: fits[sid][k] for k in ('az', 'el', 'lens', 'frame')}) \
                 if sid in fits and not apply else None
             png = worker.render_frame_png(at[sid], row)
             sha = hashlib.sha256(png).hexdigest()[:12]

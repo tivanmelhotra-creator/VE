@@ -141,5 +141,16 @@ class RefPointsTest(unittest.TestCase):
         self.assertIsNone(ref_pose.unsound(dict(few, lens=60.0, rms=4.0)))
         self.assertIsNone(ref_pose.unsound(dict(few, errors=[{}] * 9)))
 
+    def test_a_close_up_gets_its_own_target(self):
+        compiled, pose = self.truth()
+        shot_points = compiled['render']['shots'][0]['points']
+        far = [(x * 40, y * 40, z * 40) for x, y, z in shot_points]          # a target much too large
+        entries = self.mark(compiled, MARKS, pose)
+        points = ref_pose.resolve_points(entries, compiled['render']['blocks'], SIZE, SIZE, 'S01')
+        fit = ref_pose.solve(points, SIZE, compiled['render']['blocks'])
+        camera_of_shot, box = ref_pose.place_shot(far, fit)
+        self.assertFalse(camera_of_shot['clipped'])
+        self.assertIsNotNone(box)
+
 if __name__ == '__main__':
     unittest.main()
