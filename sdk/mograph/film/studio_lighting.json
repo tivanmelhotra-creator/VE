@@ -6,7 +6,7 @@
   "studio_grid": true,
   "key": {
     "color": "#fffaf0",
-    "intensity": 1.6,
+    "intensity": 1.75,
     "position_yup": [
       16,
       24,
@@ -26,5 +26,16 @@
       13,
       -12
     ]
-  }
+  },
+  "backdrop_top": "#d8d4ca",
+  "backdrop_reach": 0.42,
+  "grid_color": "#c4beb1",
+  "grid_cell": 8.5,
+  "soft_sky": {
+    "intensity": 0.62,
+    "hemisphere_scale": 0.55,
+    "sun_angle": 4,
+    "floor_shadow": 0.24
+  },
+  "grid_strength": 0.5
 }

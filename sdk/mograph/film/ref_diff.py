@@ -901,7 +901,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
     trimmed = lock_inventory(checklist_path.with_name('inventory.lock.json'), checklist)
 
     report_pairs, sheets = [], []
-    with three_film.ThreeFilmWorker(compiled, size=size, assets_root=project) as worker:
+    # supersampled like the final render, so the agent judges the look it will deliver
+    with three_film.ThreeFilmWorker(compiled, size=size, assets_root=project, options={'samples': 8}) as worker:
         for shot, ref_path in pairs:
             sid = shot['id']
             row = _camera_row(compiled, resolved[sid], **{k: fits[sid][k] for k in ('az', 'el', 'lens', 'frame')}) \

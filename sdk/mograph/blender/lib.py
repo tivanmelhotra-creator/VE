@@ -470,7 +470,9 @@ def floor_material(backdrop):
     link(mix.outputs[0], nodes['Material Output'].inputs['Surface'])
     return mat
 
-def studio(backdrop='#f3f0e9', floor_z=-0.46):
+def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
+    look = look or {}
+    backdrop = (look.get('backdrop') or {}).get('bottom', backdrop)
     scene = bpy.context.scene
     world = bpy.data.worlds.new('studio')
     scene.world = world
@@ -497,7 +499,10 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46):
         obj.rotation_euler = [math.radians(v) for v in rot]
         return link_object(obj)
 
-    sun('key_warm', 2.7, (1.0, 0.93, 0.84), (48, 0, -18), 9)
+    # style.light uses the camera convention (az 0 = from the front, negative = from the left)
+    light = look.get('light')
+    key_rot = (90 - light.get('elevation', 45), 0, light.get('azimuth', 42)) if light else (48, 0, -18)
+    sun('key_warm', 2.7, (1.0, 0.93, 0.84), key_rot, 9)
     sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
     sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
     plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)

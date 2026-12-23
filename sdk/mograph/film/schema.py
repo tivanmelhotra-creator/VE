@@ -8,7 +8,7 @@ KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
          'annotations'),
     'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
-    'style': ('preset', 'accent'),
+    'style': ('preset', 'accent', 'light', 'backdrop'),
     'world': ('module', 'nodes', 'blocks'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
@@ -62,6 +62,18 @@ def validate(film):
     for section in ('style', 'world'):
         if section in film:
             unknown(found, film[section], section, section)
+    look = film.get('style') or {}
+    light, backdrop = look.get('light'), look.get('backdrop')
+    if light is not None and not (isinstance(light, dict) and set(light) <= {'azimuth', 'elevation'}
+                                  and all(isinstance(v, (int, float)) for v in light.values())
+                                  and 5 <= light.get('elevation', 45) <= 85):
+        found.append(problem('style.light', f'bad light {light!r}',
+                             'write {"azimuth": -45, "elevation": 45} (azimuth: negative = from the left)'))
+    if backdrop is not None and not (isinstance(backdrop, dict) and set(backdrop) <= {'top', 'bottom'} and all(
+            isinstance(v, str) and len(v) == 7 and v[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in v[1:])
+            for v in backdrop.values())):
+        found.append(problem('style.backdrop', f'bad backdrop {backdrop!r}',
+                             'write {"top": "#d8d4ca", "bottom": "#f2efe7"}'))
     for name, target in film.get('targets', {}).items():
         unknown(found, target, 'targets', f'targets.{name}')
     for name, item in film.get('annotations', {}).items():

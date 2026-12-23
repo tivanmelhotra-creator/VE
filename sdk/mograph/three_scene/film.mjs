@@ -246,6 +246,50 @@ export function haltonJitter(samples = 4) {
 }
 
 
+// Unit vector (Y-up) towards the light. azimuth/elevation use the camera convention: az 0 = from the front (-y),
+// negative = from the left, positive = from the right.
+export function lightDirection(azimuth, elevation) {
+  const a = (azimuth * Math.PI) / 180, e = (elevation * Math.PI) / 180;
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
+}
+
+// Studio backdrop: darker far away (top of the frame), clean near the camera.
+function gradientTexture(T, top, bottom, reach) {
+  const n = 256, data = new Uint8Array(n * 4);
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = rgb(top), b = rgb(bottom);
+  for (let y = 0; y < n; y++) {
+    const fromTop = 1 - y / (n - 1);
+    const u = Math.min(1, fromTop / reach), t = u * u * (3 - 2 * u);
+    for (let c = 0; c < 3; c++) data[y * 4 + c] = Math.round(a[c] + (b[c] - a[c]) * t);
+    data[y * 4 + 3] = 255;
+  }
+  const tex = new T.DataTexture(data, 1, n, T.RGBAFormat);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.magFilter = T.LinearFilter;
+  tex.minFilter = T.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Thin drafting grid on the studio floor, computed per pixel so it stays crisp at any distance.
+function studioGrid(T, color, cell, strength) {
+  return new T.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { line: { value: new T.Vector3(...[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)) },
+      cell: { value: cell }, strength: { value: strength } },
+    vertexShader: 'varying vec2 p; void main() { p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 line; uniform float cell; uniform float strength; varying vec2 p;
+      void main() {
+        vec2 q = p / cell, w = fwidth(q);
+        vec2 d = abs(fract(q - 0.5) - 0.5) / max(w, vec2(1e-5));
+        float ink = 1.0 - min(min(d.x, d.y), 1.0);
+        float fade = 1.0 - smoothstep(35.0, 120.0, length(p));
+        gl_FragColor = vec4(line, ink * fade * strength);
+      }`,
+  });
+}
+
 export function resolvePostStyle(compiled, options = {}) {
   const fast = Boolean(options.fastPreview);
   const style = (compiled && compiled.style) || (compiled && compiled.meta && compiled.meta.style) || {};
@@ -312,7 +356,12 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   renderer.toneMappingExposure = lighting.exposure ?? 1.0;
 
   const scene = new T.Scene();
-  scene.background = new T.Color(lighting.background || '#f3f0e9');
+  const look = compiled.render.style || {};
+  const backdrop = look.backdrop || {};
+  const bottom = backdrop.bottom || lighting.background || '#f3f0e9';
+  const top = backdrop.top || lighting.backdrop_top || bottom;
+  scene.background = top === bottom || options.paritySpheres ? new T.Color(bottom)
+    : gradientTexture(T, top, bottom, lighting.backdrop_reach ?? 0.42);
   if (!options.paritySpheres) {
     try {
       const { RoomEnvironment } = await import('/RoomEnvironment.js');
@@ -324,7 +373,9 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   }
 
   const key = new T.DirectionalLight(lighting.key?.color || 0xfffaf0, lighting.key?.intensity ?? 2.2);
-  const kp = lighting.key?.position_yup || [14, 22, 16];
+  const kp = look.light
+    ? lightDirection(look.light.azimuth ?? 42, look.light.elevation ?? 45).map((v) => v * 34)
+    : (lighting.key?.position_yup || [14, 22, 16]);
   key.position.set(kp[0], kp[1], kp[2]);
   key.castShadow = !fastPreview;
   key.shadow.mapSize.set(2048, 2048);
@@ -332,11 +383,27 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   key.shadow.normalBias = 0.02;
   scene.add(key);
   scene.add(key.target);
-  scene.add(new T.HemisphereLight(
+  const hemi = new T.HemisphereLight(
     lighting.hemisphere?.sky || 0xf6f3ec,
     lighting.hemisphere?.ground || 0xc8c0b4,
     lighting.hemisphere?.intensity ?? 0.95,
-  ));
+  );
+  scene.add(hemi);
+  // Soft sky: with supersampling every sub-frame lights the model from another point of the sky, which
+  // accumulates into real soft shadows and contact darkening in recesses.
+  const soft = !fastPreview && lighting.soft_sky && Number(options.samples || 1) >= 8 ? lighting.soft_sky : null;
+  let sky = null;
+  if (soft) {
+    sky = new T.DirectionalLight(soft.color || '#f4f6fa', soft.intensity ?? 0.6);
+    sky.castShadow = true;
+    sky.shadow.mapSize.set(1024, 1024);
+    sky.shadow.bias = -0.0006;
+    sky.shadow.normalBias = 0.05;
+    sky.position.set(0, 34, 0);
+    scene.add(sky);
+    scene.add(sky.target);
+    hemi.intensity *= soft.hemisphere_scale ?? 0.6;
+  }
   if (lighting.fill) {
     const fill = new T.DirectionalLight(lighting.fill.color || 0xeef3f8, lighting.fill.intensity ?? 0.55);
     const fp = lighting.fill.position_yup || [-14, 12, -10];
@@ -443,23 +510,21 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
     // Architectural maquette studio cyclorama floor: subtle grid + soft contact shadows
     if (lighting.studio_grid !== false) {
       try {
-        const { makeStudioGridTexture } = await import('./pbr_textures.mjs');
-        const gridTex = makeStudioGridTexture(T, lighting.background || '#f2efe7', '#ddd7ca', { size: 512, divisions: 28 });
-        const gridMat = new T.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false });
-        const gridPlane = new T.Mesh(new T.PlaneGeometry(110, 110), gridMat);
+        const gridMat = studioGrid(T, lighting.grid_color || '#c9c3b6', lighting.grid_cell ?? 8.5, lighting.grid_strength ?? 0.5);
+        const gridPlane = new T.Mesh(new T.PlaneGeometry(260, 260), gridMat);
         gridPlane.position.set(0, 0, -0.462);
         gridPlane.renderOrder = -3;
         world.add(gridPlane);
       } catch {}
     }
     const shadowOpacity = postStyle.ao ? 0.24 : 0.16;
-    const gMat = new T.ShadowMaterial({ opacity: shadowOpacity });
+    const gMat = new T.ShadowMaterial({ opacity: soft ? (lighting.soft_sky.floor_shadow ?? 0.24) : shadowOpacity });
     const gPlane = new T.Mesh(new T.PlaneGeometry(240, 240), gMat);
     gPlane.position.set(0, 0, -0.46);
     gPlane.receiveShadow = true;
     world.add(gPlane);
   }
-  state = { T, renderer, scene, world, camera, key, compiled, w, h, nodes, objects, options, loadedParts, mixers, postStyle };
+  state = { T, renderer, scene, world, camera, key, sky, keyHome: key.position.clone(), soft, compiled, w, h, nodes, objects, options, loadedParts, mixers, postStyle };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -502,6 +567,8 @@ export function renderFrame(f, cameraRow = null) {
     const radius = shot && shot.radius ? Math.max(4.0, shot.radius * 1.4)
       : computeShadowRadius(compiled.render.bounds || [[-8, -8, 0], [8, 8, 12]]);
     fitShadowCamera(key, radius, [0, 0, 0]);
+    if (state.sky) fitShadowCamera(state.sky, radius, [0, 0, 0]);
+    key.position.copy(state.keyHome);
   }
   const fastPreview = Boolean(state.options?.fastPreview);
   const samples = fastPreview ? 1 : Math.max(1, Math.min(16, Number(state.options?.samples || 1)));
@@ -527,6 +594,18 @@ export function renderFrame(f, cameraRow = null) {
   renderer.shadowMap.needsUpdate = true;
   for (let s = 0; s < jitter.length; s++) {
     const [jx, jy] = jitter[s];
+    if (state.sky) {
+      // cosine-weighted sky direction, kept above the horizon; the sun gets a small disc (soft edge)
+      const u = _halton(s + 1, 5), v = _halton(s + 1, 7) * 2 * Math.PI;
+      const r = Math.sqrt(u) * 0.92;
+      state.sky.position.set(r * Math.cos(v) * 34, Math.sqrt(1 - r * r) * 34, r * Math.sin(v) * 34);
+      const spread = ((state.soft.sun_angle ?? 4) * Math.PI) / 180 * state.keyHome.length();
+      const a = _halton(s + 1, 11) * 2 * Math.PI, d = Math.sqrt(_halton(s + 1, 13)) * spread;
+      key.position.copy(state.keyHome);
+      key.position.x += Math.cos(a) * d;
+      key.position.z += Math.sin(a) * d;
+      renderer.shadowMap.needsUpdate = true;
+    }
     camera.setViewOffset(w, h, jx, -render.shift_y * h + jy, w, h);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
