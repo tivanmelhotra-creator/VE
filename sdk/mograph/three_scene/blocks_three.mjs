@@ -136,6 +136,8 @@ function makePalette(T) {
       depthWrite: false,
     }),
     interior_dark: mat('#2b2824', 0.94, 0.0),
+    spandrel: mat('#343d4a', 0.55, 0.2),
+    tie: mat('#6f6a60', 0.9, 0.0),
     wood: new T.MeshStandardMaterial({
       color: new T.Color('#ffffff'),
       map: woodMaps.map,
@@ -376,6 +378,16 @@ function edgeCutsFromNeighbors(bid, at, axis, fixedCoord, zMin, zMax, allBlocks,
   return cuts;
 }
 
+const PIER_W = 0.3;    // pier width along the face
+const PIER_OUT = 0.33;  // reach outward from the column line (slab edges stop at 0.25)
+
+function parseFaceStyles(raw) {
+  return Object.fromEntries(String(raw ?? '').split(',').filter((v) => v.includes(':')).map((v) => {
+    const [face, seq] = v.split(':');
+    return [face.trim(), seq.split('|').map((t) => t.trim())];
+  }));
+}
+
 function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
   const gx = p.grid_x;
   const gy = p.grid_y;
@@ -471,9 +483,10 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
-        const styles = Object.fromEntries(String(p.face_styles ?? '').split(',')
-          .filter((v) => v.includes(':')).map((v) => v.split(':').map((t) => t.trim())));
-        const balconyOn = (face) => s > 0 && (styles[face] ? styles[face] === 'balcony'
+        const styles = parseFaceStyles(p.face_styles);
+        const styleAt = (face, k) => (styles[face] ? styles[face][k % styles[face].length]
+          : (useBalc && balcFaces.has(face) ? 'balcony' : 'window'));
+        const balconyOn = (face) => s > 0 && (styles[face] ? styles[face].includes('balcony')
           : useBalc && balcFaces.has(face));
         // "narrow" = one tall slot window between concrete panels; "wall" = closed panel
         const addPanelBay = (tagName, posX, posY, span, alongX, signOut, slot) => {
@@ -483,16 +496,27 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
             const size = alongX ? [width, depth, height] : [depth, width, height];
             ctx.add(makeBox(T, `${bid}_${name}_${tagName}`, vadd(at, [x, y, z]), size, mat), bid, `${bid}.facade`, ...sTags);
           };
-          const full = winH - 0.015;
+          const full = sh - slabT - 0.004, midZ = zBot + full / 2 + 0.002;
+          // form-tie holes of exposed concrete, proud of the panel face by a hair
+          const ties = (tag, offset, width) => {
+            if (width < 0.22) return;
+            for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+              put(`tie_${tag}_${u}_${v}`, offset + u * width * 0.3, 0.045, 0.012, 0.045, midZ + v * full * 0.28, mats.tie, -0.163);
+            }
+          };
           if (!slot) {
-            put('panel', 0, span - 0.015, 0.12, full, winZ, mats.concrete, 0.04);
+            put('panel', 0, span - 0.015, 0.12, full, midZ, mats.concrete, -0.10);
+            ties('c', 0, span);
             return;
           }
           const ww = Math.min(0.42, span * 0.3);
           const side = (span - ww) / 2;
-          for (const sg of [-1, 1]) put(`panel${sg}`, sg * (ww + side) / 2, side - 0.008, 0.12, full, winZ, mats.concrete, 0.04);
-          put('slot', 0, ww, 0.025, full, winZ, mats.glass, 0.13);
-          put('slotbar', 0, ww, 0.05, 0.05, zBot + winH * 0.34, mats.frame, 0.12);
+          for (const sg of [-1, 1]) {
+            put(`panel${sg}`, sg * (ww + side) / 2, side - 0.008, 0.12, full, midZ, mats.concrete, -0.10);
+            ties(`${sg}`, sg * (ww + side) / 2, side);
+          }
+          put('slot', 0, ww, 0.025, full, midZ, mats.glass, -0.145);
+          put('slotbar', 0, ww, 0.05, 0.05, zBot + full * 0.3, mats.frame, -0.15);
         };
         const winH = sh - slabT - 0.04;
         const winZ = zBot + winH / 2 + 0.01;
@@ -536,6 +560,27 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           }
         };
 
+        // "tall" = full-width glazing above a dark spandrel band, the slender window of a curtain bay
+        const addTallBay = (tagName, posX, posY, span, alongX, isCorner, signOut) => {
+          const put = (name, offset, width, depth, height, z, mat, inward, extra = []) => {
+            const x = alongX ? posX + offset : posX - signOut * inward;
+            const y = alongX ? posY - signOut * inward : posY + offset;
+            const size = alongX ? [width, depth, height] : [depth, width, height];
+            const obj = makeBox(T, `${bid}_${name}_${tagName}`, vadd(at, [x, y, z]), size, mat);
+            if (mat === mats.glass) obj.castShadow = false;
+            ctx.add(obj, bid, `${bid}.facade`, ...extra, ...sTags);
+          };
+          const full = sh - slabT - 0.004;
+          const spH = full * 0.16;
+          const glassH = full - spH - 0.02;
+          const glassZ = zBot + spH + glassH / 2 + 0.01;
+          put('tall', 0, span - 0.05, 0.025, glassH, glassZ, mats.glass, -0.145, isCorner ? [`${bid}.corner_glass`] : []);
+          put('tallmul', 0, 0.045, 0.06, glassH, glassZ, mats.frame, -0.15);
+          for (const sg of [-1, 1]) put(`talljmb${sg}`, sg * (span / 2 - 0.03), 0.05, 0.07, glassH, glassZ, mats.frame, -0.15);
+          put('spandrel', 0, span - 0.015, 0.05, spH, zBot + spH / 2 + 0.01, mats.spandrel, -0.145);
+          put('sill', 0, span - 0.02, 0.07, 0.035, zBot + spH + 0.01, mats.frame, -0.15);
+        };
+
         // Front/Back facades along X (at minY and maxY)
         for (const [yVal, signY, sideTag] of [[minY, -1, 's'], [maxY, 1, 'n']]) {
           for (let i = 0; i < gx.length - 1; i++) {
@@ -545,13 +590,20 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const isCornerBay = (i === 0 || i === gx.length - 2);
               const isFreeC = Math.abs(yVal - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
               // Recessed balcony bays stop short of the corner so perpendicular panes do not cross.
-              const fb = balconyOn(sideTag);
-              if (styles[sideTag] === 'narrow' || styles[sideTag] === 'wall') {
-                addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, styles[sideTag] === 'narrow');
+              const style = styleAt(sideTag, i);
+              if (style === 'narrow' || style === 'wall') {
+                addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, style === 'narrow');
                 continue;
               }
+              if (style === 'tall') {
+                addTallBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, isFreeC, signY);
+                continue;
+              }
+              // one style for a whole face keeps balconies on the corner bays; a bay list is taken literally
+              const fb = balconyOn(sideTag) && style === 'balcony';
+              const deep = fb && (isCornerBay || styles[sideTag]?.length > 1);
               const lo = fb && i === 0 ? 0.35 : 0, hi = fb && i === gx.length - 2 ? 0.35 : 0;
-              addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, fb && isCornerBay, isFreeC, signY);
+              addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, deep, isFreeC, signY);
             }
           }
         }
@@ -563,13 +615,19 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const my = (gy[j] + gy[j + 1]) / 2;
               const isCornerBay = (j === 0 || j === gy.length - 2);
               const isFreeC = Math.abs(xVal - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
-              const fb = balconyOn(sideTag);
-              if (styles[sideTag] === 'narrow' || styles[sideTag] === 'wall') {
-                addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, styles[sideTag] === 'narrow');
+              const style = styleAt(sideTag, j);
+              if (style === 'narrow' || style === 'wall') {
+                addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, style === 'narrow');
                 continue;
               }
+              if (style === 'tall') {
+                addTallBay(`${sideTag}${s}_${j}`, xVal, my, span, false, isFreeC, signX);
+                continue;
+              }
+              const fb = balconyOn(sideTag) && style === 'balcony';
+              const deep = fb && (isCornerBay || styles[sideTag]?.length > 1);
               const lo = fb && j === 0 ? 0.35 : 0, hi = fb && j === gy.length - 2 ? 0.35 : 0;
-              addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, fb && isCornerBay, isFreeC, signX);
+              addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, deep, isFreeC, signX);
             }
           }
         }
@@ -580,6 +638,35 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         const inD = Math.max(0.4, sd - inset);
         const backing = makeBox(T, `${bid}_back_s${s}`, vadd(at, [cx, cy, zBot + colH / 2 + 0.004]), [inW, inD, colH - 0.04], mats.interior_dark);
         ctx.add(backing, bid, `${bid}.interior`, ...sTags);
+      }
+    }
+
+    if (p.piers) {
+      // Vertical piers standing proud of the slab edges; a pier that would pierce a pool or bearing is left out.
+      const solids = (allBlocks || []).filter((nb) => nb && ['acrylic_pool', 'bridge_bearing'].includes(nb.type))
+        .map(blockWorldAabb);
+      const pier = (tag, x, y, w, d) => {
+        const lo = vadd(at, [x - w / 2, y - d / 2, zBot]);
+        const hi = vadd(at, [x + w / 2, y + d / 2, zBot + sh]);
+        if (solids.some(([ax0, ax1, ay0, ay1, az0, az1]) => lo[0] < ax1 && hi[0] > ax0
+          && lo[1] < ay1 && hi[1] > ay0 && lo[2] < az1 && hi[2] > az0)) return;
+        ctx.add(makeBox(T, `${bid}_pier_s${s}_${tag}`, vadd(at, [x, y, zBot + sh / 2]), [w, d, sh - 0.006], mats.concrete),
+          bid, `${bid}.pier`, `${bid}.facade`, ...sTags);
+      };
+      const lastX = gx.length - 1, lastY = gy.length - 1;
+      for (let i = 1; i < lastX; i++) {
+        pier(`s${i}`, gx[i], minY - PIER_OUT / 2, PIER_W, PIER_OUT);
+        pier(`n${i}`, gx[i], maxY + PIER_OUT / 2, PIER_W, PIER_OUT);
+      }
+      for (let j = 1; j < lastY; j++) {
+        pier(`w${j}`, minX - PIER_OUT / 2, gy[j], PIER_OUT, PIER_W);
+        pier(`e${j}`, maxX + PIER_OUT / 2, gy[j], PIER_OUT, PIER_W);
+      }
+      const half = PIER_W / 2, side = PIER_OUT + half;
+      for (const [x, ox] of [[minX, -1], [maxX, 1]]) {
+        for (const [y, oy] of [[minY, -1], [maxY, 1]]) {
+          pier(`c${ox}${oy}`, x + ox * (PIER_OUT - half) / 2, y + oy * (PIER_OUT - half) / 2, side, side);
+        }
       }
     }
 
@@ -1200,7 +1287,7 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats) {
     const nSteps = 4;
     const stepD = 0.36;
     const stepH = (waterH * 0.78) / nSteps;
-    const ends = cutaway ? [1] : [-1, 1];
+    const ends = (cutaway ? [1] : [-1, 1]).filter((d) => ({ w: -1, e: 1 }[p.steps_end] ?? d) === d);
     for (const dir of ends) {
       for (let k = 0; k < nSteps; k++) {
         const sH = stepH * (nSteps - k);

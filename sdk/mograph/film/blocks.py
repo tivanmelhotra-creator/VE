@@ -260,8 +260,10 @@ REGISTRY: dict[str, Block] = {
                 'balconies': Param('bool', True, help='Include recessed balconies with glass railings on architectural facades'),
                 'balcony_faces': Param('str', 'n,s,e,w',
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
-                'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall". '
-                                     'Faces n,s,e,w; styles balcony, window, narrow, wall'),
+                'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall", or one '
+                                     'style per bay with "|": "s:balcony|tall|tall". Faces n,s,e,w; styles balcony, '
+                                     'window, tall, narrow, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
                                    help='Optional finished rooftop deck surface'),
@@ -271,7 +273,7 @@ REGISTRY: dict[str, Block] = {
             anchors=_rc_building_anchors,
             bounds=_rc_building_bounds,
             tags=('corner_col', 'edge_col', 'inner_col', 'col', 'slab', 'corner_slab', 'beam',
-                  'corner_beam', 'facade', 'corner_glass', 'balcony', 'interior', 'roof', 'core'),
+                  'corner_beam', 'facade', 'corner_glass', 'balcony', 'interior', 'roof', 'core', 'pier'),
             channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'sag'),
         ),
         Block(
@@ -624,7 +626,8 @@ REGISTRY.update({
             'wall_thick': Param('float', 0.20, min=0.05, max=0.6, unit='m', help='Side acrylic wall thickness'),
             'bottom_thick': Param('float', 0.30, min=0.08, max=0.8, unit='m', help='Bottom acrylic slab thickness'),
             'water_level': Param('float', 0.82, min=0.1, max=0.96, help='Fill ratio of water height inside pool'),
-            'steps': Param('bool', True, help='Include submerged entry steps at both pool ends'),
+            'steps': Param('bool', True, help='Include submerged entry steps at the pool ends'),
+            'steps_end': Param('str', 'both', choices=('both', 'w', 'e'), help='Which end(s) get the steps (w=-x, e=+x)'),
             'cutaway': Param('bool', False, help='Open front U-channel section cutaway to show wall/floor thickness'),
             'highlight_edges': Param('bool', False, help='Glowing cyan outline along U-channel acrylic cross-section'),
             'caustics_drop': Param('float', 0.0, min=0.0, max=60.0, unit='m', help='If >0, project animated water caustics onto surface this distance below pool bottom'),
@@ -670,7 +673,7 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     return out
 
 
-FACE_STYLES = ('balcony', 'window', 'narrow', 'wall')
+FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'wall')
 
 
 def _bad_faces(value, styled):
@@ -681,7 +684,7 @@ def _bad_faces(value, styled):
     for item in filter(None, (v.strip() for v in value.split(','))):
         face, sep, style = (v.strip() for v in item.partition(':'))
         if face not in ('n', 's', 'e', 'w') or face in seen or bool(sep) != styled \
-                or (styled and style not in FACE_STYLES):
+                or (styled and not all(v.strip() in FACE_STYLES for v in style.split('|'))):
             return repr(item)
         seen.add(face)
     return None
@@ -744,7 +747,7 @@ def validate_blocks(film: dict) -> list[dict]:
                 bad = _bad_faces(v, styled=k == 'face_styles')
                 if bad is not None:
                     problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}: {bad}',
-                                     'fix': 'use "e:narrow,n:wall" (balcony, window, narrow, wall)'
+                                     'fix': 'use "e:narrow,s:balcony|tall" (balcony, window, tall, narrow, wall)'
                                      if k == 'face_styles' else 'use faces from n,s,e,w, e.g. "s,w"'})
             elif ps.type == 'str':
                 if not isinstance(v, str) or (ps.choices and v not in ps.choices):

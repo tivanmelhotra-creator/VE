@@ -38,9 +38,10 @@ STALL_RUNS = 3
 MIN_ELEVATION = -45.0                           # references may look up at the subject
 ACCENTS = ('red', 'warm', 'green', 'cool', 'violet')
 MIN_REGION = 45.0                               # a 'match' verdict needs at least this much in its feature box
-FIT_VERSION = 2                                 # bump to drop cached camera fits
+FIT_VERSION = 3                                 # bump to drop cached camera fits
 FIT_SIZE = (135, 240)
 FIT_BUDGET = 240.0                              # seconds of camera search per run; the rest resumes next run
+FRONT_PRIOR = 0.04                              # fitness a back view must win by to beat its front twin
 MIN_ACCENT_RECALL = 0.5
 
 
@@ -443,6 +444,12 @@ ZOOMS = (0.5, 0.64, 0.8, 1.0, 1.25, 1.55, 1.95, 2.45, 3.1, 4.0, 5.2)
 
 
 # ------------------------------------------------------------------ camera fit
+def _front_penalty(az) -> float:
+    """Near-symmetric buildings look alike from front and back, and references are drawn from the front
+    (az 0). A small penalty that grows towards the back breaks that tie without hiding a real back view."""
+    return FRONT_PRIOR * (1 - math.cos(math.radians(az))) / 2
+
+
 def fit_camera(render_row, shot, compare_row, az_span=180, progress=None):
     """Coarse-to-fine search over (az, el, lens). compare_row(row) -> fitness, larger is better.
 
@@ -454,7 +461,7 @@ def fit_camera(render_row, shot, compare_row, az_span=180, progress=None):
         el = max(MIN_ELEVATION, min(camera.MAX_ELEVATION, el))
         key = (round(az, 1), round(el, 1), round(lens, 1))
         if key not in seen:
-            seen[key] = compare_row(render_row(shot, *key))
+            seen[key] = compare_row(render_row(shot, *key)) - _front_penalty(key[0])
         return seen[key]
 
     def climb(start, steps):
@@ -488,6 +495,12 @@ def fit_camera(render_row, shot, compare_row, az_span=180, progress=None):
         if s > best[0] + 1e-9:
             best = (s, best[1], best[2], float(lens))
     best = climb(best, (2,))
+    # the coarse grid can miss a look-alike view: try the front/back and left/right twins of the winner
+    for twin in (180 - best[1], -best[1]):
+        twin = (twin + 180) % 360 - 180
+        other = climb((score(twin, best[2], best[3]), twin, best[2], best[3]), (6, 3))
+        if other[0] > best[0] + 1e-9:
+            best = other
     return {'az': round(best[1], 1), 'el': round(best[2], 1), 'lens': round(best[3], 1),
             'fitness': round(best[0], 4), 'tried': len(seen)}
 

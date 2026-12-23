@@ -32,6 +32,8 @@ def _palette():
         'glass': L.material('blk_glass', '#2e4350', rough=0.06, metal=0.12, alpha=0.78),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
         'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
+        'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
+        'tie': L.material('blk_tie', '#6f6a60', rough=0.9),
         'wood': L.material('blk_wood', '#b0906f', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
         'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82, emit=0.35),
@@ -150,6 +152,47 @@ def _edge_cuts_from_neighbors(bid, at, axis, fixed, z_min, z_max, all_blocks, pa
     return cuts
 
 
+PIER_W, PIER_OUT = 0.3, 0.33       # width along the face; reach from the column line (slabs stop at 0.25)
+
+
+def _parse_face_styles(raw):
+    out = {}
+    for item in str(raw or '').split(','):
+        face, sep, seq = item.partition(':')
+        if sep:
+            out[face.strip()] = [v.strip() for v in seq.split('|')]
+    return out
+
+
+def _build_piers(ctx, bid, at, mats, grid, s, sh, all_blocks):
+    """Vertical piers of one storey; a pier that would pierce a pool or bearing is left out."""
+    gx, gy = grid
+    z_bot = s * sh
+    solids = [_block_world_aabb(nb) for nb in all_blocks or ()
+              if nb.get('type') in ('acrylic_pool', 'bridge_bearing')]
+
+    def pier(tag, x, y, w, d):
+        lo = _vadd(at, (x - w / 2, y - d / 2, z_bot))
+        hi = _vadd(at, (x + w / 2, y + d / 2, z_bot + sh))
+        if any(lo[0] < b[1] and hi[0] > b[0] and lo[1] < b[3] and hi[1] > b[2] and lo[2] < b[5] and hi[2] > b[4]
+               for b in solids):
+            return
+        ctx.add(L.box(f'{bid}_pier_s{s}_{tag}', _vadd(at, (x, y, z_bot + sh / 2)), (w, d, sh - 0.006),
+                      mats['concrete'], bevel=0.008), bid, f'{bid}.pier', f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
+
+    min_x, max_x, min_y, max_y = min(gx), max(gx), min(gy), max(gy)
+    for i in range(1, len(gx) - 1):
+        pier(f's{i}', gx[i], min_y - PIER_OUT / 2, PIER_W, PIER_OUT)
+        pier(f'n{i}', gx[i], max_y + PIER_OUT / 2, PIER_W, PIER_OUT)
+    for j in range(1, len(gy) - 1):
+        pier(f'w{j}', min_x - PIER_OUT / 2, gy[j], PIER_OUT, PIER_W)
+        pier(f'e{j}', max_x + PIER_OUT / 2, gy[j], PIER_OUT, PIER_W)
+    half, side = PIER_W / 2, PIER_OUT + PIER_W / 2
+    for x, ox in ((min_x, -1), (max_x, 1)):
+        for y, oy in ((min_y, -1), (max_y, 1)):
+            pier(f'c{ox}{oy}', x + ox * (PIER_OUT - half) / 2, y + oy * (PIER_OUT - half) / 2, side, side)
+
+
 def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
     gx, gy = p['grid_x'], p['grid_y']
     storeys, sh = int(p['storeys']), float(p['storey_h'])
@@ -240,13 +283,17 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
             elif gh > 0.3:
                 use_balc = p.get('balconies', True) and s > 0
                 balc_faces = {v.strip() for v in str(p.get('balcony_faces', 'n,s,e,w')).split(',')}
-                styles = dict(tuple(t.strip() for t in v.split(':', 1))
-                              for v in str(p.get('face_styles', '')).split(',') if ':' in v)
+                styles = _parse_face_styles(p.get('face_styles', ''))
+
+                def _style_at(face, k):
+                    if face in styles:
+                        return styles[face][k % len(styles[face])]
+                    return 'balcony' if use_balc and face in balc_faces else 'window'
 
                 def _balcony_on(face):
                     if s == 0:
                         return False
-                    return styles[face] == 'balcony' if face in styles else use_balc and face in balc_faces
+                    return 'balcony' in styles[face] if face in styles else use_balc and face in balc_faces
 
                 def _panel_bay(tag_name, pos_x, pos_y, span, along_x, sign_out, slot):
                     def put(name, offset, width, depth, height, z, mat, inward):
@@ -255,19 +302,48 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                         size = (width, depth, height) if along_x else (depth, width, height)
                         ctx.add(L.box(f'{bid}_{name}_{tag_name}', _vadd(at, (x, y, z)), size, mats[mat], bevel=0.004),
                                 bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
-                    full = win_h - 0.015
+                    full = sh - slab_t - 0.004
+                    mid_z = z_bot + full / 2 + 0.002
+
+                    def ties(tag, offset, width):             # form-tie holes of exposed concrete
+                        if width < 0.22:
+                            return
+                        for u, v in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                            put(f'tie_{tag}_{u}_{v}', offset + u * width * 0.3, 0.045, 0.012, 0.045,
+                                mid_z + v * full * 0.28, 'tie', -0.163)
                     if not slot:
-                        put('panel', 0.0, span - 0.015, 0.12, full, win_z, 'concrete', 0.04)
+                        put('panel', 0.0, span - 0.015, 0.12, full, mid_z, 'concrete', -0.10)
+                        ties('c', 0.0, span)
                         return
                     ww = min(0.42, span * 0.3)
                     side = (span - ww) / 2
                     for sg in (-1, 1):
-                        put(f'panel{sg}', sg * (ww + side) / 2, side - 0.008, 0.12, full, win_z, 'concrete', 0.04)
-                    put('slot', 0.0, ww, 0.025, full, win_z, 'glass', 0.13)
-                    put('slotbar', 0.0, ww, 0.05, 0.05, z_bot + win_h * 0.34, 'frame', 0.12)
+                        put(f'panel{sg}', sg * (ww + side) / 2, side - 0.008, 0.12, full, mid_z, 'concrete', -0.10)
+                        ties(sg, sg * (ww + side) / 2, side)
+                    put('slot', 0.0, ww, 0.025, full, mid_z, 'glass', -0.145)
+                    put('slotbar', 0.0, ww, 0.05, 0.05, z_bot + full * 0.3, 'frame', -0.15)
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
+
+                def _tall_bay(tag_name, pos_x, pos_y, span, along_x, is_corner, sign_out):
+                    def put(name, offset, width, depth, height, z, mat, inward, extra=()):
+                        x = pos_x + offset if along_x else pos_x - sign_out * inward
+                        y = pos_y - sign_out * inward if along_x else pos_y + offset
+                        size = (width, depth, height) if along_x else (depth, width, height)
+                        ctx.add(L.box(f'{bid}_{name}_{tag_name}', _vadd(at, (x, y, z)), size, mats[mat], bevel=0.0),
+                                bid, f'{bid}.facade', *extra, f'{bid}.s{s}', f'{bid}.{s}')
+                    full = sh - slab_t - 0.004
+                    sp_h = full * 0.16
+                    glass_h = full - sp_h - 0.02
+                    glass_z = z_bot + sp_h + glass_h / 2 + 0.01
+                    put('tall', 0.0, span - 0.05, 0.025, glass_h, glass_z, 'glass', -0.145,
+                        (f'{bid}.corner_glass',) if is_corner else ())
+                    put('tallmul', 0.0, 0.045, 0.06, glass_h, glass_z, 'frame', -0.15)
+                    for sg in (-1, 1):
+                        put(f'talljmb{sg}', sg * (span / 2 - 0.03), 0.05, 0.07, glass_h, glass_z, 'frame', -0.15)
+                    put('spandrel', 0.0, span - 0.015, 0.05, sp_h, z_bot + sp_h / 2 + 0.01, 'spandrel', -0.145)
+                    put('sill', 0.0, span - 0.02, 0.07, 0.035, z_bot + sp_h + 0.01, 'frame', -0.15)
                 def _add_bay(tag_name, pos_x, pos_y, span, along_x, is_balc, is_corner, sign_out):
                     recess = 0.52 if is_balc else 0.10
                     gx_p = pos_x + (0.0 if along_x else -sign_out * recess)
@@ -301,13 +377,19 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             mx = (gx[i] + gx[i + 1]) / 2
                             is_c = (i == 0 or i == len(gx) - 2)
                             is_fc = (abs(y_val - fc_y) < 1e-4) and (abs(gx[i] - fc_x) < 1e-4 or abs(gx[i + 1] - fc_x) < 1e-4)
-                            fb = _balcony_on(stag)
-                            if styles.get(stag) in ('narrow', 'wall'):
-                                _panel_bay(f'{stag}{s}_{i}', mx, y_val, span, True, sign_y, styles[stag] == 'narrow')
+                            style = _style_at(stag, i)
+                            if style in ('narrow', 'wall'):
+                                _panel_bay(f'{stag}{s}_{i}', mx, y_val, span, True, sign_y, style == 'narrow')
                                 continue
+                            if style == 'tall':
+                                _tall_bay(f'{stag}{s}_{i}', mx, y_val, span, True, is_fc, sign_y)
+                                continue
+                            # one style for a whole face keeps balconies on the corner bays; a list is literal
+                            fb = _balcony_on(stag) and style == 'balcony'
+                            deep = fb and (is_c or len(styles.get(stag, ())) > 1)
                             lo = 0.35 if fb and i == 0 else 0.0
                             hi = 0.35 if fb and i == len(gx) - 2 else 0.0
-                            _add_bay(f'{stag}{s}_{i}', mx + (lo - hi) / 2, y_val, span - lo - hi, True, fb and is_c, is_fc, sign_y)
+                            _add_bay(f'{stag}{s}_{i}', mx + (lo - hi) / 2, y_val, span - lo - hi, True, deep, is_fc, sign_y)
                 for x_val, sign_x, stag in ((min(gx), -1, 'w'), (max(gx), 1, 'e')):
                     for j in range(len(gy) - 1):
                         span = (gy[j + 1] - gy[j]) - col_w - 0.01
@@ -315,19 +397,27 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             my = (gy[j] + gy[j + 1]) / 2
                             is_c = (j == 0 or j == len(gy) - 2)
                             is_fc = (abs(x_val - fc_x) < 1e-4) and (abs(gy[j] - fc_y) < 1e-4 or abs(gy[j + 1] - fc_y) < 1e-4)
-                            fb = _balcony_on(stag)
-                            if styles.get(stag) in ('narrow', 'wall'):
-                                _panel_bay(f'{stag}{s}_{j}', x_val, my, span, False, sign_x, styles[stag] == 'narrow')
+                            style = _style_at(stag, j)
+                            if style in ('narrow', 'wall'):
+                                _panel_bay(f'{stag}{s}_{j}', x_val, my, span, False, sign_x, style == 'narrow')
                                 continue
+                            if style == 'tall':
+                                _tall_bay(f'{stag}{s}_{j}', x_val, my, span, False, is_fc, sign_x)
+                                continue
+                            # one style for a whole face keeps balconies on the corner bays; a list is literal
+                            fb = _balcony_on(stag) and style == 'balcony'
+                            deep = fb and (is_c or len(styles.get(stag, ())) > 1)
                             lo = 0.35 if fb and j == 0 else 0.0
                             hi = 0.35 if fb and j == len(gy) - 2 else 0.0
-                            _add_bay(f'{stag}{s}_{j}', x_val, my + (lo - hi) / 2, span - lo - hi, False, fb and is_c, is_fc, sign_x)
+                            _add_bay(f'{stag}{s}_{j}', x_val, my + (lo - hi) / 2, span - lo - hi, False, deep, is_fc, sign_x)
                 # behind the deepest glazing plane, or the backing swallows the recessed windows
                 inset = 1.8 if any(map(_balcony_on, 'nsew')) else 1.15
                 in_w, in_d = max(0.4, sw - inset), max(0.4, sd - inset)
                 ctx.add(L.box(f'{bid}_back_s{s}', _vadd(at, (cx, cy, z_bot + col_h / 2 + 0.004)),
                               (in_w, in_d, col_h - 0.04), mats['interior_dark'], bevel=0.0),
                         bid, f'{bid}.interior', f'{bid}.s{s}', f'{bid}.{s}')
+        if p.get('piers', False):
+            _build_piers(ctx, bid, at, mats, (gx, gy), s, sh, all_blocks)
         # Stiff shear core opposite free corner + interior partition
         core_x = cx - sx * (sw * 0.22)
         core_y = cy - sy * (sd * 0.22)
@@ -757,7 +847,8 @@ def _build_acrylic_pool(ctx, bid, at, p, mats):
     if p.get('steps', True) and L_len > 4.0:
         n_steps, step_d = 4, 0.36
         step_h = (water_h * 0.78) / n_steps
-        for d_sgn in ((1,) if cutaway else (-1, 1)):
+        only = {'w': -1, 'e': 1}.get(p.get('steps_end'))
+        for d_sgn in (d for d in ((1,) if cutaway else (-1, 1)) if only in (None, d)):
             for k in range(n_steps):
                 sh_k = step_h * (n_steps - k)
                 sx = d_sgn * (L_len / 2 - wt - step_d * (k + 0.5) - 0.02)
