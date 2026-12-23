@@ -152,5 +152,15 @@ class RefPointsTest(unittest.TestCase):
         self.assertFalse(camera_of_shot['clipped'])
         self.assertIsNotNone(box)
 
+    def test_floor_lines_can_be_marked_in_a_close_up(self):
+        compiled, pose = self.truth()
+        blocks = compiled['render']['blocks']
+        names = [f'tower.{c}_down{k}' for c in ('front_left', 'front_right', 'back_right') for k in (0, 1, 2)]
+        points = ref_pose.resolve_points(self.mark(compiled, names, pose), blocks, SIZE, SIZE, 'S01')
+        self.assertLess(points[1]['world'][2], points[0]['world'][2])
+        self.assertLess(ref_pose.solve(points, SIZE, blocks)['rms'], 1.0)
+        with self.assertRaises(ValueError):
+            ref_pose.resolve_points([{'at': 'tower.front_left_down99', 'ref': [.5, .5]}] * 6, blocks, SIZE, SIZE, 'S01')
+
 if __name__ == '__main__':
     unittest.main()

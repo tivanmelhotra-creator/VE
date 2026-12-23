@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 from . import blocks, camera, compiler, doctor
@@ -76,7 +77,17 @@ def resolve_points(entries, resolved_blocks, image_size, frame_size, shot_id) ->
             if block is None:
                 raise ValueError(f'{where}: no block {bid!r} in "{at}" (blocks: {", ".join(by_id) or "none"}; '
                                  'write "<block id>.<corner>")')
-            if key in CORNERS:
+            down = re.fullmatch(r'(front|back)_(left|right)_down(\d+)', key)
+            if down and block['type'] == 'rc_building':       # floor lines: what a close-up can still show
+                par, floor = block['params'], int(down[3])
+                if floor >= par['storeys']:
+                    raise ValueError(f'{where}: "{at}" - {bid} has {par["storeys"]} storeys, use down0..down{par["storeys"] - 1}')
+                lo, hi = blocks.solid_box(block['type'], par)
+                part = (blocks.rc_height(par) - floor * par['storey_h']) / (hi[2] - lo[2])
+                corner = (int(down[2] == 'right'), int(down[1] == 'back'), part)
+                world = tuple(block['at'][a] + lo[a] + (hi[a] - lo[a]) * corner[a] for a in range(3))
+                point.update(block=bid, corner=corner)
+            elif key in CORNERS:
                 lo, hi = blocks.solid_box(block['type'], block['params'])
                 world = tuple(block['at'][a] + lo[a] + (hi[a] - lo[a]) * CORNERS[key][a] for a in range(3))
                 point.update(block=bid, corner=CORNERS[key])
@@ -620,7 +631,8 @@ def _template(resolved_blocks, shot_ids) -> dict:
     return {'_how': f'For every shot list 8+ spots you can see: "at" = "<block>.<corner>" and "ref" = [u, v] '
                     f'read from grid_<shot>.jpg. Blocks: {", ".join(ids)}. Corners: {", ".join(CORNERS)} '
                     '(front = the side facing az 0, left = its left). Use both top and base corners and two '
-                    'different depths.',
+                    'different depths. Close-up where no block corner is in view: "<building>.front_right_down2" '
+                    '= that corner at the floor line 2 storeys below the roof deck (down0 = the deck).',
             **{sid: [] for sid in shot_ids}}
 
 def _size_changes(film: dict, boxes: dict, resolved_blocks) -> list[str]:
