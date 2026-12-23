@@ -12,7 +12,7 @@
 
 ## 0. Enforcement (mechanical, not optional)
 ```bash
-cd /home/user/webapp/sdk
+cd <repo>/sdk
 python3 -m mograph.pro style-bank --list                         # read the principles (never a "recipe")
 python3 -m mograph.pro originality ../projects/<p>/edit.json     # MUST end "originality ✓" before render
 ```

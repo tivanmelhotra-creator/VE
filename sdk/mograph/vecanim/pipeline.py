@@ -22,7 +22,7 @@ from . import anim as A, audio, props
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, 'templates')
-WORK = os.environ.get('VEC_WORK', '/home/user/vec_work')
+WORK = os.environ.get('VEC_WORK', os.path.expanduser('~/.cache/ve/vec_work'))
 
 
 def log(*a):

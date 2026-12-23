@@ -1,0 +1,20 @@
+{
+  "background": "#f3f0e9",
+  "tone_mapping": "Standard",
+  "exposure": 1.0,
+  "key": {
+    "color": "#fffaf0",
+    "intensity": 2.2,
+    "position_yup": [14, 22, 16]
+  },
+  "hemisphere": {
+    "sky": "#f6f3ec",
+    "ground": "#c8c0b4",
+    "intensity": 0.95
+  },
+  "fill": {
+    "color": "#eef3f8",
+    "intensity": 0.55,
+    "position_yup": [-14, 12, -10]
+  }
+}

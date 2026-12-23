@@ -138,3 +138,136 @@ Describe 'mirror download' {
         Get-VerifiedDownload 'Blender5.2' 'c.zip' ('0' * 64) @("$base/good") (Join-Path "$TestDrive" 'dl2') | Should -BeNullOrEmpty
     }
 }
+
+Describe 'WIN-01 Invoke-Main after Draft and AST check' {
+    AfterEach { $script:Keys = $null }
+    It 'runs Invoke-Main through Draft then Q with exit code 0' {
+        $tmpRoot = Join-Path "$TestDrive" 'win01_proj'
+        New-Item -ItemType Directory -Force -Path (Join-Path $tmpRoot 'project') | Out-Null
+        '{"meta":{"id":"demo_win01"}}' | Set-Content -LiteralPath (Join-Path $tmpRoot 'project/film.json') -Encoding UTF8
+        $oldRoot = $Root; $oldOut = $Out; $oldRuntime = $Runtime; $oldMode = $Mode; $oldNoOpen = $NoOpen
+        try {
+            $script:Root = $tmpRoot
+            $script:Out = Join-Path $tmpRoot 'out'
+            $script:Runtime = Join-Path $tmpRoot '_runtime'
+            $script:Mode = ''
+            $script:NoOpen = $true
+            $script:Keys = '1q'
+            function Find-Narration { $null }
+            function Resolve-Blender { [pscustomobject]@{ Exe = 'blender.exe'; Version = [version]'5.2.6'; Score = 100 } }
+            function Test-Interactive { $true }
+            function Switch-Gpu($Exe, $Probe, $RenderMode) { $Probe }
+            function Invoke-Pipeline($Exe, $RenderMode, $Stage, $Extra) {
+                if ($Stage -eq 'probe') {
+                    return [pscustomobject]@{ status = 'ok'; state = 'none'; gpu = 'GPU'; video = $false; done = 0; total = 10; same_overlay = $true; estimates = @{} }
+                }
+                return [pscustomobject]@{ status = 'ok'; video_path = 'out/demo.mp4' }
+            }
+            Invoke-Main | Should -Be 0
+        } finally {
+            $script:Root = $oldRoot; $script:Out = $oldOut; $script:Runtime = $oldRuntime; $script:Mode = $oldMode; $script:NoOpen = $oldNoOpen
+        }
+    }
+    It 'defines every custom function invoked in render.ps1' {
+        $ps1Path = Join-Path $PSScriptRoot '../../mograph/blender/windows/render.ps1'
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($ps1Path, [ref]$tokens, [ref]$errors)
+        $errors | Should -BeNullOrEmpty
+        $defined = @{}
+        $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $defined[$_.Name] = $true }
+        $cmds = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) |
+            ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -and $_ -match '^[A-Za-z]+-[A-Za-z]+' } | Sort-Object -Unique
+        $missing = @()
+        foreach ($c in $cmds) {
+            if (-not $defined.ContainsKey($c) -and -not (Get-Command $c -ErrorAction SilentlyContinue)) {
+                $missing += $c
+            }
+        }
+        $missing | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'WIN-03 shared Blender cache' {
+    It 'caches Blender in LOCALAPPDATA\VE\blender and finds it from Get-QuickCandidates' {
+        $tmpLocal = Join-Path $TestDrive 'localappdata'
+        $oldLocal = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = $tmpLocal
+            $cache = Get-BlenderCacheDir
+            $cache | Should -Be (Join-Path $tmpLocal 'VE\blender')
+            $fakeDir = Join-Path $cache 'blender-5.2.6-windows-x64'
+            New-Item -ItemType Directory -Force -Path $fakeDir | Out-Null
+            $fakeExe = Join-Path $fakeDir 'blender.exe'
+            Set-Content -LiteralPath $fakeExe -Value 'stub'
+            $cands = @(Get-QuickCandidates)
+            $cands | Should -Contain $fakeExe
+        } finally {
+            $env:LOCALAPPDATA = $oldLocal
+        }
+    }
+}
+
+Describe 'WIN-04 staged menu and eevee_hd mode' {
+    AfterEach { $script:Keys = $null }
+    It 'selects all 5 modes and supports B (Back) at both levels' {
+        $probe = [pscustomobject]@{ state = 'none'; estimates = [pscustomobject]@{ draft = 1; turbo = 4; eevee_hd = 12; fast = 20; final = 60 } }
+        $script:Keys = '1'
+        Select-Mode $probe | Should -Be 'draft'
+        $script:Keys = '211'
+        Select-Mode $probe | Should -Be 'turbo'
+        $script:Keys = '212'
+        Select-Mode $probe | Should -Be 'eevee_hd'
+        $script:Keys = '221'
+        Select-Mode $probe | Should -Be 'fast'
+        $script:Keys = '222'
+        Select-Mode $probe | Should -Be 'final'
+        $script:Keys = '2b1'
+        Select-Mode $probe | Should -Be 'draft'
+        $script:Keys = '21b22'
+        Select-Mode $probe | Should -Be 'final'
+        $script:Keys = 'q'
+        Select-Mode $probe -AllowQuit | Should -Be 'quit'
+    }
+}
+
+Describe 'WIN-06 prerequisites check' {
+    It 'passes when project/film.json exists and output is writable, fails when missing' {
+        $tmpOk = Join-Path $TestDrive 'win06_ok'
+        New-Item -ItemType Directory -Force -Path (Join-Path $tmpOk 'project') | Out-Null
+        '{}' | Set-Content -LiteralPath (Join-Path $tmpOk 'project/film.json') -Encoding UTF8
+        $oldRoot = $Root; $oldOut = $Out
+        try {
+            $script:Root = $tmpOk; $script:Out = Join-Path $tmpOk 'out'
+            Test-Prerequisites | Should -Be $true
+            Remove-Item -LiteralPath (Join-Path $tmpOk 'project/film.json') -Force
+            Test-Prerequisites | Should -Be $false
+        } finally {
+            $script:Root = $oldRoot; $script:Out = $oldOut
+        }
+    }
+}
+
+Describe 'WIN-09 feedback bundle' {
+    It 'creates feedback_for_agent.zip and redacts Windows usernames from render.log' {
+        $tmpRoot = Join-Path $TestDrive 'win09_proj'
+        $oldRoot = $Root; $oldOut = $Out; $oldId = $script:Id
+        try {
+            $script:Root = $tmpRoot
+            $script:Out = Join-Path $tmpRoot 'out'
+            $script:Id = 'demo_fb'
+            $modeDir = Join-Path $script:Out 'demo_fb/draft'
+            New-Item -ItemType Directory -Force -Path $modeDir | Out-Null
+            '{"status":"ok"}' | Set-Content -LiteralPath (Join-Path $modeDir 'job_result.json') -Encoding UTF8
+            'Path: C:\Users\AliceSecret\Desktop\ve\render.ps1' | Set-Content -LiteralPath (Join-Path $modeDir 'render.log') -Encoding UTF8
+            $zipPath = New-FeedbackBundle 'draft' ([pscustomobject]@{ Version = [version]'5.2.6' }) 'RTX 4070'
+            Test-Path -LiteralPath $zipPath | Should -Be $true
+            $ext = Join-Path $tmpRoot 'extracted_fb'
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $ext -Force
+            $logOut = Get-Content -LiteralPath (Join-Path $ext 'render.log') -Raw -Encoding UTF8
+            $logOut | Should -Not -Match 'AliceSecret'
+            $logOut | Should -Match '<USER>'
+        } finally {
+            $script:Root = $oldRoot; $script:Out = $oldOut; $script:Id = $oldId
+        }
+    }
+}

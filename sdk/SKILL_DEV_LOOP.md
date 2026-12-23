@@ -1,6 +1,6 @@
 # SKILL_DEV_LOOP — the project is ALWAYS under development (mandatory for every agent, every session)
 
-The user's #1 meta-rule: **making a video and improving the engine are the same job.** Every session must leave
+**Scope rule (aligned with `AGENTS.md`):** During a video-production job, **do not edit `sdk/**`** — log engine ideas and bugs in `BACKLOG.md` instead. Apply this loop to `sdk/**` only when the user explicitly requests an engine task (`SKILLS/07-engine.md`). Every session must leave
 the SDK smarter than it found it. A weaker/cheaper model will run this project later — whatever you learn and do
 not write down or automate is lost, and the user will have to repeat themselves (they hate that).
 

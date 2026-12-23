@@ -8,8 +8,7 @@
 ## 1. Who the user is & how to communicate
 - Persian speaker, often voice-to-text → typos/half-words; read for intent, not letters.
 - **Reply in Persian, short, concrete.** End with: what changed + why + links.
-- Standing order: **«سوال نپرس، به استدلالت اعتماد کن، برو.»** Never block on questions. Pick the professional
-  default and state it in the report.
+- Standing order: **«سوال نپرس، به استدلالت اعتماد کن، برو.»** Pick the professional default and state it in the report — **except** render location, engine (`three` vs `blender`), and preview approval, which must always be asked per `AGENTS.md`.
 - They send reference images/videos. Treat each one as a **style study**: extract the principle, never the
   pixels (law 1).
 - They praise rarely and briefly («بقیه عالی بود») — that means: don't touch the rest.

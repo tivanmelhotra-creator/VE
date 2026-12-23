@@ -1,3 +1,4 @@
+import os
 """CLI:  python3 -m mograph.vecanim <command>
 
   make PANEL --shot NAME|FILE -o OUT [--preview] [--lottie] [--jobs N] [--rerig]
@@ -17,9 +18,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='python3 -m mograph.vecanim', description='line art -> animated vector film')
     sub = ap.add_subparsers(dest='cmd', required=True)
     m = sub.add_parser('make'); m.add_argument('panel'); m.add_argument('--shot', default='duo_affection')
-    m.add_argument('-o', '--out', default='/home/user/vec_out'); m.add_argument('--preview', action='store_true')
+    m.add_argument('-o', '--out', default=os.path.expanduser('~/.cache/ve/vec_out')); m.add_argument('--preview', action='store_true')
     m.add_argument('--lottie', action='store_true'); m.add_argument('--jobs', type=int); m.add_argument('--rerig', action='store_true')
-    r = sub.add_parser('rig'); r.add_argument('panel'); r.add_argument('-o', '--out', default='/home/user/vec_out')
+    r = sub.add_parser('rig'); r.add_argument('panel'); r.add_argument('-o', '--out', default=os.path.expanduser('~/.cache/ve/vec_out'))
     r.add_argument('--rerig', action='store_true')
     sub.add_parser('templates')
     a = ap.parse_args(argv)

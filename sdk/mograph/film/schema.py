@@ -49,8 +49,15 @@ def validate(film):
     if meta.get('engine') not in ('blender', 'three'):
         found.append(problem('meta.engine', 'engine is required', 'set meta.engine to "blender" or "three"'))
     for key in ('fps', 'duration'):
-        if not isinstance(meta.get(key), (int, float)) or meta.get(key, 0) <= 0:
+        if isinstance(meta.get(key), bool) or not isinstance(meta.get(key), (int, float)) or meta.get(key, 0) <= 0:
             found.append(problem(f'meta.{key}', f'{key} must be a positive number', f'set meta.{key}'))
+    if meta.get('fps') not in (24, 30, 60) and not any(x['where'] == 'meta.fps' for x in found):
+        found.append(problem('meta.fps', f'unsupported fps {meta.get("fps")!r}', 'set meta.fps to 24, 30, or 60'))
+    if 'size' in meta:
+        sz = meta.get('size')
+        if not (isinstance(sz, list) and len(sz) == 2 and sz == [1080, 1920]):
+            found.append(problem('meta.size', f'unsupported size {sz!r} (only [1080, 1920] vertical is supported)',
+                                 'set meta.size to [1080, 1920]'))
     for section in ('style', 'world'):
         if section in film:
             unknown(found, film[section], section, section)
@@ -89,6 +96,10 @@ def validate(film):
         for key in ('el',):
             if key in shot and max(shot[key]) > camera.MAX_ELEVATION:
                 found.append(problem(f'{where}.el', 'elevation above 82', 'use at most 82 degrees'))
+        if 'lens' in shot:
+            lv = shot['lens']
+            if isinstance(lv, bool) or not isinstance(lv, (int, float)) or lv <= 0:
+                found.append(problem(f'{where}.lens', f'lens must be > 0, got {lv!r}', 'set lens to a positive mm value (e.g. 50)'))
     for i, cue in enumerate(film.get('cues', [])):
         where = f'cues[{i}]'
         verb = cue.get('verb')
@@ -104,6 +115,22 @@ def validate(film):
         for key in ('at', 'node'):
             if key not in cue:
                 found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
+        if 'dur' in cue:
+            dv = cue['dur']
+            if isinstance(dv, bool) or not isinstance(dv, (int, float)) or dv < 0:
+                found.append(problem(f'{where}.dur', f'dur must be >= 0, got {dv!r}', 'set dur to a non-negative duration in seconds'))
+        # ANI-01: validate cue.node against declared blocks/tags when project is block-only
+        world = film.get('world') or {}
+        if 'node' in cue and world.get('blocks') and not world.get('module') and not block_problems:
+            valid_nodes = blocks.valid_cue_nodes(film)
+            node_val = str(cue['node'])
+            # Allow indexed sub-node like "<id>.<tag>.0" or "<id>.0" if base is valid
+            parts = node_val.split('.')
+            base_ok = (node_val in valid_nodes) or (len(parts) >= 2 and parts[-1].isdigit() and '.'.join(parts[:-1]) in valid_nodes)
+            if not base_ok:
+                near = difflib.get_close_matches(node_val, sorted(valid_nodes), 1, 0.0)
+                hint = f'use "{near[0]}"' if near else 'use a declared block id or <block_id>.<tag>'
+                found.append(problem(f'{where}.node', f'unknown cue node "{node_val}"', hint))
     for i, chip in enumerate(film.get('chips', [])):
         if 'anchor' in chip and chip['anchor'] not in targets:
             found.append(problem(f'chips[{i}].anchor', f'no target "{chip["anchor"]}"',

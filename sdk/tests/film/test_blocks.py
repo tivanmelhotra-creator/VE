@@ -16,7 +16,7 @@ EXPECTED_V1_BLOCKS = {
 
 class BlocksRegistry(unittest.TestCase):
     def test_all_14_v1_blocks_registered(self):
-        self.assertEqual(set(blocks.REGISTRY), EXPECTED_V1_BLOCKS)
+        self.assertTrue(EXPECTED_V1_BLOCKS.issubset(set(blocks.REGISTRY)))
 
     def test_every_block_has_valid_defaults_bounds_and_anchors(self):
         for name, spec in blocks.REGISTRY.items():
@@ -48,15 +48,64 @@ class BlocksRegistry(unittest.TestCase):
         for name in EXPECTED_V1_BLOCKS:
             self.assertIn(f'`{name}`', md)
 
-    def test_film_new_strips_template_flag_and_passes_l1(self):
+    def test_film_new_strips_template_assets_and_guards_k02(self):
         with tempfile.TemporaryDirectory() as tmp:
-            dst = scaffold_new('soft_storey_demo', dest_root=tmp)
+            dst = scaffold_new('soft_storey_demo', dest_root=tmp, engine='blender')
+            self.assertFalse((dst / 'assets' / 'narration.mp3').exists(), 'sample narration must not be copied')
+            self.assertFalse((dst / 'narration.txt').exists(), 'sample narration.txt must not be copied')
+            self.assertFalse((dst / 'timing.json').exists(), 'sample timing.json must not be copied')
             data = json.loads((dst / 'film.json').read_text(encoding='utf-8'))
             self.assertEqual(data['meta']['id'], 'soft_storey_demo')
             self.assertNotIn('template', data['meta'])
-            self.assertNotEqual(data['meta']['title'], doctor.TEMPLATE_TITLE)
+            self.assertIn('TODO', data['meta']['title'])
+            self.assertTrue(all('TODO' in b['title'] for b in data['beats']))
+            self.assertTrue(all('TODO' in s['text'] for s in data['subs']))
+            self.assertTrue(all('TODO' in c['text'] for c in data['chips']))
+            # Unedited scaffold must fail K02
             rep = doctor.run(dst, level=1)
-            self.assertEqual(rep['summary']['errors'], 0, rep)
+            self.assertIn('K02', {f['id'] for f in rep['findings']})
+            # Replacing TODOs with original text must pass L1
+            data['meta']['title'] = 'پروژه آزمایشی جدید'
+            for i, b in enumerate(data['beats']):
+                b['title'] = f'بخش تازه {i + 1}'
+                b['claim'] = f'ادعای تازه {i + 1}'
+            for i, s in enumerate(data['subs']):
+                s['text'] = f'جمله اختصاصی شماره {i + 1} برای این فیلم.'
+            for i, c in enumerate(data['chips']):
+                c['text'] = f'برچسب {i + 1}'
+            (dst / 'film.json').write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            rep_ok = doctor.run(dst, level=1)
+            self.assertEqual(rep_ok['summary']['errors'], 0, rep_ok)
+
+    def test_k02_catches_copied_template_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = scaffold_new('copied_copy_demo', dest_root=tmp, engine='blender')
+            tpl = json.loads((Path(__file__).resolve().parents[3] / 'projects/_template/film.json').read_text(encoding='utf-8'))
+            tpl['meta']['id'] = 'copied_copy_demo'
+            tpl['meta'].pop('template', None)
+            tpl['meta']['title'] = 'عنوان کاملاً متفاوت'
+            (dst / 'film.json').write_text(json.dumps(tpl, ensure_ascii=False, indent=2), encoding='utf-8')
+            rep = doctor.run(dst, level=1)
+            self.assertIn('K02', {f['id'] for f in rep['findings']}, 'K02 must catch copied template beats/subs/chips')
+
+
+    def test_film_new_requires_engine_and_prints_render_target_question(self):
+        import io, contextlib
+        from mograph.film.__main__ import main as film_main
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = film_main(['new', 'missing_engine_demo', '--dir', tmp])
+            self.assertNotEqual(rc, 0)
+            self.assertIn('Where will this video be rendered?', err.getvalue())
+            self.assertFalse((Path(tmp) / 'missing_engine_demo').exists())
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc2 = film_main(['new', 'three_demo', '--dir', tmp, '--engine', 'three'])
+            self.assertEqual(rc2, 0)
+            film = json.loads((Path(tmp) / 'three_demo' / 'film.json').read_text(encoding='utf-8'))
+            self.assertEqual(film['meta']['engine'], 'three')
 
 
 if __name__ == '__main__':

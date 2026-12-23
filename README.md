@@ -1,6 +1,6 @@
 # VE — mograph: automatic video editor & motion-graphics SDK (v22)
 
-> **Agents: read [`AGENT_INDEX.md`](AGENT_INDEX.md) first** (one page: request → file → key). After any reset:
+> **Agents: read [`AGENTS.md`](AGENTS.md) first** (for 2D/talking-head editing, see [`AGENT_INDEX.md`](AGENT_INDEX.md)) (one page: request → file → key). After any reset:
 > `cd sdk && python3 -m mograph.pro doctor --fix` → `ALL GOOD ✓` (88 selftests).
 
 An agent-driven engine for editing **Persian talking-head footage** and making **vector motion graphics**,

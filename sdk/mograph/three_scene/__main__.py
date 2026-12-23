@@ -69,6 +69,8 @@ def selftest():
 
 
 def main():
+    from ..engine_registry import warn_if_legacy
+    warn_if_legacy('three_scene', stderr=True)
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('cmd',choices=['selftest','sheet'])
     p.add_argument('spec',nargs='?')

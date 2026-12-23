@@ -3,6 +3,7 @@ are written as plain LINEAR keyframes (no handlers), so the saved .blend stays e
 
 world.module contract:  build_world(ctx) creates geometry and registers it with ctx.add(obj, *nodes)."""
 import importlib.util
+import math
 from pathlib import Path
 
 import bpy
@@ -45,7 +46,7 @@ def _keys(obj, path, keys, value=lambda v: v, index=-1):
         setattr(obj, path, value(v))
         obj.keyframe_insert(path, frame=f + 1, index=index)
 
-def apply_channels(ctx, channels, total):
+def apply_channels(ctx, channels, total, pivots=None):
     cache = {}
     for obj, nodes in ctx.entries.values():
         key = tuple(nodes)
@@ -68,7 +69,28 @@ def apply_channels(ctx, channels, total):
                     obj[name] = float(v)
                     obj.keyframe_insert(f'["{name}"]', frame=f + 1)
         base_loc, base_rot, base_scale = obj.location.copy(), obj.rotation_euler.copy(), obj.scale.copy()
-        if 'loc' in tracks:
+        pivot = None
+        if pivots and 'rot_z' in tracks and obj.parent is None:
+            for n in nodes:
+                if n in pivots:
+                    pivot = pivots[n]
+                    break
+        if 'rot_z' in tracks and pivot is not None:
+            cx, cy = pivot[0], pivot[1]
+            dx, dy = base_loc.x - cx, base_loc.y - cy
+            if abs(dx) > 1e-5 or abs(dy) > 1e-5:
+                rot_dense = cues.dense(tracks['rot_z'], total)
+                loc_dense = cues.dense(tracks['loc'], total) if 'loc' in tracks else [(0.0, 0.0, 0.0)] * total
+                comb = []
+                for f in range(total):
+                    ang = rot_dense[f]
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    lx, ly, lz = loc_dense[f]
+                    comb.append((cx + dx * ca - dy * sa + lx, cy + dx * sa + dy * ca + ly, base_loc.z + lz))
+                _keys(obj, 'location', cues.sparse(comb))
+            elif 'loc' in tracks:
+                _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
+        elif 'loc' in tracks:
             _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
         if 'rot_z' in tracks:
             _keys(obj, 'rotation_euler', tracks['rot_z'], lambda v: (base_rot.x, base_rot.y, base_rot.z + v))
@@ -152,7 +174,7 @@ def build(project, data=None):
     for obj, _ in ctx.entries.values():
         obj['tex_off'] = tuple(obj.matrix_world.translation)
     apply_channels(ctx, {node: {ch: cues.dense(k, render['frames']) for ch, k in tracks.items()}
-                         for node, tracks in render['channels'].items()}, render['frames'])
+                         for node, tracks in render['channels'].items()}, render['frames'], pivots=render.get('pivots'))
     bake_camera(data)
     bake_cyc(data)
     scene.frame_set(1)

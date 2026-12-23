@@ -18,11 +18,11 @@ Use this decision table instead of typing camera coordinates:
 | Show bolts or glazing slip-joint gap | `bolt_macro`, `slip_macro` | macro |
 | Show CR vs CM / plan twist from above | `plan_top`, `torsion_3q` | plan / wide |
 
-Variety rules (enforced by `ve_doctor`):
+Variety rules (enforced by `ve_doctor`, `doctor.LIMITS`):
 1. Wide shots must be **≤ 35%** of total film duration (`C04`).
-2. Never place two consecutive shots with the same angle/size class (`C05`–`C06`).
-3. Every shot must last between `1.8 s` and `7.5 s` (`C01`–`C02`), and tiles must cover `0..duration` with zero gaps (`T01`).
-4. Never exceed elevation `82°` (`C08`).
+2. Never place two consecutive same-grammar shots (`C03`) or same-class jump cuts `< 20°` (`C05`).
+3. Every shot must last `2.0 s` to `6.7 s` (`C01`), average `<= 4.5 s` (`C02`), and cover `0..duration` with zero gaps (`T01`).
+4. Subject must cover `>= 17%` of the frame (`C08`) and stay inside the safe frame (`C07`).
 
 ## One good example
 ```json

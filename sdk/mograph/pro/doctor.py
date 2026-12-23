@@ -155,10 +155,10 @@ def doctor(fix=False, tests=True, log=print, *, scene=False):
     fd = os.path.expanduser("~/.local/share/fonts")
     if fix:
         os.makedirs(fd, exist_ok=True)
-        for f in glob.glob(os.path.join(SDK, "fonts", "*.ttf")):
+        for f in glob.glob(os.path.join(SDK, "fonts", "*.[tT][tT][fF]")):
             if not os.path.exists(os.path.join(fd, os.path.basename(f))):
                 shutil.copy2(f, fd)
-    nf = len(glob.glob(os.path.join(fd, "*.ttf")))
+    nf = len(glob.glob(os.path.join(fd, "*.[tT][tT][fF]")))
     log(f"{_ok(nf >= 50)} fonts in fontconfig: {nf}")
     for v, orig in ORIGINALS.items():
         if not os.path.exists(v) and os.path.exists(orig) and fix:

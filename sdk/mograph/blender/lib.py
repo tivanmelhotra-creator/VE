@@ -493,6 +493,8 @@ def set_denoiser(scene, device):
 MODES = {
     'draft': {'engine': 'WORKBENCH', 'w': 360, 'h': 640, 'out': (540, 960), 'step': 2, 'samples': 0},
     'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 12},
+    'eevee_hd': {'engine': 'EEVEE', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 48,
+                 'raytracing': True, 'fill_shadows': True, 'transparent_shadows': True},
     'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24},
     'final': {'engine': 'CYCLES', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 64},
     'smoke': {'engine': 'WORKBENCH', 'w': 180, 'h': 320, 'out': (180, 320), 'step': 2, 'samples': 0},  # tests only
@@ -529,7 +531,8 @@ def configure(scene, mode, cpu_ok=False):
     device = 'GPU-raster'
     compat.engine(scene, cfg['engine'])
     if cfg['engine'] == 'EEVEE':
-        eevee_settings(scene, cfg['samples'], **TURBO)
+        switches = {k: cfg.get(k, TURBO[k]) for k in TURBO}
+        eevee_settings(scene, cfg['samples'], **switches)
     elif cfg['engine'] == 'WORKBENCH':
         shading = scene.display.shading
         shading.light, shading.color_type = 'STUDIO', 'OBJECT'
@@ -554,3 +557,10 @@ def export_fbx(path):
     bpy.ops.export_scene.fbx(filepath=str(path), object_types={'MESH', 'EMPTY', 'OTHER'}, use_mesh_modifiers=True,
                              bake_anim=False, use_visible=True, apply_scale_options='FBX_SCALE_ALL',
                              axis_forward='-Z', axis_up='Y')
+
+
+def load_studio_lighting():
+    """Load shared studio lighting parameters from sdk/mograph/film/studio_lighting.json."""
+    import json
+    cfg_path = Path(__file__).resolve().parents[1] / 'film' / 'studio_lighting.json'
+    return json.loads(cfg_path.read_text(encoding='utf-8'))

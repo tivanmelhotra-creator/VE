@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import time
 
@@ -97,7 +98,11 @@ def main(argv=None):
             return
         from .audio import build_audio
         wav = build_audio(R, os.path.splitext(out)[0] + ".wav", a.start, a.end)
-        os.system(f'ffmpeg -y -v error -i "{silent}" -i "{wav}" -c:v copy -c:a aac -b:a 192k -shortest "{out}"')
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", silent, "-i", wav,
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out],
+            check=True,
+        )
         os.remove(silent)
         print(out)
 

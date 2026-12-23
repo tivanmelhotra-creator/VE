@@ -1,3 +1,5 @@
+> **LEGACY / DEPRECATED:** Do not use this as a starting point. Read [`AGENTS.md`](../AGENTS.md) and [`docs/TASTE.md`](../docs/TASTE.md) instead.
+
 # راهنمای کارگردانی ویدیوهای فنی و سازه‌ای سه‌بعدی (VE v8 Technical Director Playbook)
 
 این سند قانون دائمی پروژهٔ **VE** برای تولید ویدیوهای آموزشی، مهندسی، معماری و سازه‌ای سه‌بعدی (کاملاً روی **Three.js + CPU** و بدون نیاز به GPU/Blender) است. هدف ما ساخت ویدیوهایی در سطح موشن‌گرافیک‌های حرفه‌ای معماری و مهندسی است، نه نمایش مکعب‌ها و فلش‌های ساده.

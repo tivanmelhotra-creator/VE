@@ -1,6 +1,6 @@
 # VE film renderer. Keep this file pure ASCII with CRLF line endings (Windows PowerShell 5.1).
 param(
-    [ValidateSet('', 'fast', 'final', 'turbo', 'draft', 'smoke')][string]$Mode = '',
+    [ValidateSet('', 'fast', 'final', 'turbo', 'eevee_hd', 'draft', 'smoke')][string]$Mode = '',
     [string]$Frames = '',
     [switch]$Fresh,
     [switch]$Resume,
@@ -147,10 +147,32 @@ function Select-BestBlender($Infos) {
         Select-Object -First 1
 }
 
+function Get-BlenderCacheDir {
+    if ($env:LOCALAPPDATA) {
+        $shared = Join-Path $env:LOCALAPPDATA 'VE\blender'
+        try {
+            New-Item -ItemType Directory -Force -Path $shared | Out-Null
+            $probe = Join-Path $shared '.ve_write_test'
+            [System.IO.File]::WriteAllText($probe, 'ok', $Utf8)
+            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+            return $shared
+        } catch { }
+    }
+    $fallback = Join-Path $Runtime 'blender'
+    New-Item -ItemType Directory -Force -Path $fallback | Out-Null
+    return $fallback
+}
+
 function Get-QuickCandidates {
     if ($env:VE_BLENDER) { $env:VE_BLENDER }
     $saved = Join-Path $Runtime 'blender_path.txt'
     if (Test-Path -LiteralPath $saved) { ([string](Get-Content -LiteralPath $saved -Encoding UTF8 | Select-Object -First 1)).Trim() }
+    if ($env:LOCALAPPDATA) {
+        $shared = Join-Path $env:LOCALAPPDATA 'VE\blender'
+        if (Test-Path -LiteralPath $shared) {
+            Get-ChildItem -Path $shared -Filter blender.exe -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+        }
+    }
     Get-ChildItem -Path (Join-Path $Runtime 'blender') -Filter blender.exe -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
     $cmd = Get-Command blender -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { $cmd.Source }
@@ -249,6 +271,12 @@ function Get-VerifiedDownload([string]$Dir, [string]$File, [string]$Sha, [string
         $ErrorActionPreference = 'Continue'
         & $curl.Source -L --fail --retry 2 --connect-timeout 10 --speed-limit 50000 --speed-time 20 -C - -A $agent --progress-bar -o $target $url
         $code = $LASTEXITCODE
+        if (($code -eq 22 -or $code -eq 33 -or $code -eq 36) -and (Test-Path -LiteralPath $target)) {
+            Say "  partial file rejected (curl exit $code), restarting fresh from the same mirror"
+            Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+            & $curl.Source -L --fail --retry 2 --connect-timeout 10 --speed-limit 50000 --speed-time 20 -A $agent --progress-bar -o $target $url
+            $code = $LASTEXITCODE
+        }
         $ErrorActionPreference = $old
         if ($code -ne 0) { Say "  failed (curl exit $code), trying the next mirror"; continue }
         if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq $Sha) { return $target }
@@ -259,13 +287,26 @@ function Get-VerifiedDownload([string]$Dir, [string]$File, [string]$Sha, [string
 }
 
 function Install-Blender {
+    $cache = Get-BlenderCacheDir
     foreach ($d in $Downloads) {
-        $zip = Get-VerifiedDownload $d.Dir $d.File $d.Sha $Mirrors $Runtime
+        $zip = Get-VerifiedDownload $d.Dir $d.File $d.Sha $Mirrors $cache
         if (-not $zip) { continue }
-        Say 'Extracting Blender...'
-        $dest = Join-Path $Runtime 'blender'
+        Say "Extracting Blender to $cache ..."
+        $dest = $cache
         New-Item -ItemType Directory -Force -Path $dest | Out-Null
-        Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+        $tar = Get-Command tar.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $extracted = $false
+        if ($tar) {
+            $old = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & $tar.Source -xf $zip -C $dest
+            $tarCode = $LASTEXITCODE
+            $ErrorActionPreference = $old
+            if ($tarCode -eq 0) { $extracted = $true }
+        }
+        if (-not $extracted) {
+            Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+        }
         $exe = Get-ChildItem -LiteralPath $dest -Filter blender.exe -Recurse | Sort-Object FullName -Descending | Select-Object -First 1
         if ($exe) { return Get-BlenderInfo $exe.FullName }
     }
@@ -426,25 +467,52 @@ function Get-Estimate($Probe, [string]$Name) {
 function Select-Mode($DraftProbe, [switch]$AllowQuit) {
     $default = 'draft'
     if ($DraftProbe.state -eq 'complete') { $default = 'turbo' }
-    $key = @{ fast = '1'; final = '2'; turbo = '3'; draft = '4' }
-    $names = @{ '1' = 'fast'; '2' = 'final'; '3' = 'turbo'; '4' = 'draft'; 'Q' = 'quit' }
-    $promptLine = if ($AllowQuit) {
-        "  Q) Quit`nPress 1, 2, 3, 4 or Q:"
-    } else {
-        "Press 1, 2, 3 or 4. Starting '$default' automatically in 15 seconds..."
-    }
-    $text = @"
+    while ($true) {
+        $step1Text = @"
 
-  1) Fast    720p   Cycles, needs a good GPU         ($(Get-Estimate $DraftProbe 'fast'))
-  2) Final   1080p  Cycles, best quality, slowest    ($(Get-Estimate $DraftProbe 'final'))
-  3) Turbo   720p   EEVEE, much faster               ($(Get-Estimate $DraftProbe 'turbo'))
-  4) Draft   540p   quick check of motion and text   ($(Get-Estimate $DraftProbe 'draft'))
-$promptLine
+Step 1 - Choose workflow:
+  1) Preview       540p   Workbench, fast motion/text check  ($(Get-Estimate $DraftProbe 'draft'))
+  2) Final render         choose EEVEE or Cycles (720p/1080p)
 "@
-    if ($AllowQuit) {
-        return $names[(Read-Choice $text @('1', '2', '3', '4', 'Q') 'Q' 0)]
+        if ($AllowQuit) {
+            $step1Text += "`n  Q) Quit`nPress 1, 2 or Q:"
+            $k1 = Read-Choice $step1Text @('1', '2', 'Q') 'Q' 0
+            if ($k1 -eq 'Q') { return 'quit' }
+        } else {
+            $step1Text += "`nPress 1 or 2. Starting '$default' automatically in 15 seconds..."
+            $k1 = Read-Choice $step1Text @('1', '2') 'DEFAULT' 15
+            if ($k1 -eq 'DEFAULT') { return $default }
+        }
+        if ($k1 -eq '1') { return 'draft' }
+
+        while ($true) {
+            $step2Text = @"
+
+Step 2 - Choose render engine:
+  1) EEVEE   fast GPU raster   720p ($(Get-Estimate $DraftProbe 'turbo')) / 1080p ($(Get-Estimate $DraftProbe 'eevee_hd'))
+  2) Cycles  realistic, slower 720p ($(Get-Estimate $DraftProbe 'fast')) / 1080p ($(Get-Estimate $DraftProbe 'final'))
+  B) Back
+Press 1, 2 or B:
+"@
+            $k2 = Read-Choice $step2Text @('1', '2', 'B') '1' 0
+            if ($k2 -eq 'B') { break }
+            $m720 = if ($k2 -eq '1') { 'turbo' } else { 'fast' }
+            $m1080 = if ($k2 -eq '1') { 'eevee_hd' } else { 'final' }
+            $eng = if ($k2 -eq '1') { 'EEVEE' } else { 'Cycles' }
+            $step3Text = @"
+
+Step 3 - Choose $eng resolution:
+  1) 720p   ($m720)   ($(Get-Estimate $DraftProbe $m720))
+  2) 1080p  ($m1080)  ($(Get-Estimate $DraftProbe $m1080))
+  B) Back
+Press 1, 2 or B:
+"@
+            $k3 = Read-Choice $step3Text @('1', '2', 'B') '1' 0
+            if ($k3 -eq 'B') { continue }
+            if ($k3 -eq '1') { return $m720 }
+            return $m1080
+        }
     }
-    return $names[(Read-Choice $text @('1', '2', '3', '4') $key[$default] 15)]
 }
 
 function Test-OtherGpu {
@@ -544,6 +612,115 @@ function Invoke-Film($Blender, [string]$RenderMode, $Plan, [string[]]$AudioArgs)
     }
 }
 
+function Test-Prerequisites {
+    $ok = $true
+    # 1. Check extracted folder (not run directly inside ZIP)
+    if (Test-Path -LiteralPath (Join-Path $Root 'project/film.json')) {
+        Say '[OK]   Project folder extracted'
+    } else {
+        Say '[FAIL] project/film.json not found - extract the entire ZIP before running run_render.bat'
+        $ok = $false
+    }
+    # 2. Check folder writability
+    try {
+        New-Item -ItemType Directory -Force -Path $Out | Out-Null
+        $probeFile = Join-Path $Out '.ve_write_check'
+        [System.IO.File]::WriteAllText($probeFile, 'ok', $Utf8)
+        Remove-Item -LiteralPath $probeFile -Force -ErrorAction SilentlyContinue
+        Say '[OK]   Output folder is writable'
+    } catch {
+        Say "[FAIL] Output folder is not writable: $Out (move the folder out of Program Files)"
+        $ok = $false
+    }
+    # 3. Check path length
+    if ($Root.Length -gt 140) {
+        Say "[WARN] Folder path is long ($($Root.Length) chars); consider moving closer to C:\VE"
+    } else {
+        Say "[OK]   Folder path length ($($Root.Length) chars)"
+    }
+    # 4. Check free disk space
+    try {
+        $driveRoot = [System.IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Out).Path)
+        $di = New-Object System.IO.DriveInfo($driveRoot)
+        $freeGb = [Math]::Round($di.AvailableFreeSpace / 1GB, 1)
+        if ($freeGb -lt 0.5) {
+            Say "[FAIL] Free disk space is critically low ($freeGb GB). Free at least 3 GB."
+            $ok = $false
+        } elseif ($freeGb -lt 3.0) {
+            Say "[WARN] Low free disk space ($freeGb GB); downloading Blender and rendering may need 3+ GB."
+        } else {
+            Say "[OK]   Free disk space ($freeGb GB)"
+        }
+    } catch { }
+    # 5. Check GPU presence on Windows
+    if ($env:OS -eq 'Windows_NT') {
+        try {
+            $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            if ($gpus -match 'NVIDIA|AMD|Radeon') {
+                Say "[OK]   Discrete GPU detected: $($gpus -join ', ')"
+            } elseif ($gpus.Count -gt 0) {
+                Say "[WARN] No discrete NVIDIA/AMD GPU detected ($($gpus -join ', ')); prefer Preview or EEVEE (Cycles will be slow)."
+            } else {
+                Say '[WARN] Could not detect a GPU; Cycles rendering will be very slow.'
+            }
+        } catch { }
+    }
+    return $ok
+}
+
+function New-FeedbackBundle([string]$ModeName, $BlenderInfo, [string]$GpuName) {
+    try {
+        $projOut = Join-Path $Out $script:Id
+        $modeDir = Join-Path $projOut $ModeName
+        $stage = Join-Path $projOut '_feedback_stage'
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+        $infoObj = [ordered]@{
+            project_id      = $script:Id
+            mode            = $ModeName
+            blender_version = if ($BlenderInfo) { "$($BlenderInfo.Version)" } else { 'unknown' }
+            gpu             = if ($GpuName) { $GpuName } else { 'unknown' }
+            timestamp       = (Get-Date -Format s)
+        }
+        [System.IO.File]::WriteAllText((Join-Path $stage 'system_info.json'), ($infoObj | ConvertTo-Json -Depth 4), $Utf8)
+
+        $jr = Join-Path $modeDir 'job_result.json'
+        if (Test-Path -LiteralPath $jr) { Copy-Item -LiteralPath $jr -Destination (Join-Path $stage 'job_result.json') -Force }
+
+        $logSrc = Join-Path $modeDir 'render.log'
+        if (Test-Path -LiteralPath $logSrc) {
+            $logText = Get-Content -LiteralPath $logSrc -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+            if ($logText) {
+                $logText = $logText -replace '([A-Za-z]:\\Users\\)[^\\/\s"]+', '$1<USER>'
+                $logText = $logText -replace '([A-Za-z]:/Users/)[^/\\\s"]+', '$1<USER>'
+                if ($env:USERNAME) {
+                    $esc = [regex]::Escape($env:USERNAME)
+                    $logText = $logText -replace "(?i)(Users[\\/])$esc", '$1<USER>'
+                }
+                [System.IO.File]::WriteAllText((Join-Path $stage 'render.log'), $logText, $Utf8)
+            }
+        }
+
+        $qaDir = Join-Path $Root 'qa'
+        if (Test-Path -LiteralPath $qaDir) {
+            Get-ChildItem -LiteralPath $qaDir -Filter '*.png' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stage $_.Name) -Force
+            }
+        }
+
+        $bundlePath = Join-Path $projOut 'feedback_for_agent.zip'
+        if (Test-Path -LiteralPath $bundlePath) { Remove-Item -LiteralPath $bundlePath -Force }
+        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $bundlePath -Force
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Say "Feedback bundle ready: $bundlePath"
+        return $bundlePath
+    } catch {
+        Say "NOTE: could not create feedback_for_agent.zip ($($_.Exception.Message))"
+        return $null
+    }
+}
+
 function Invoke-Main {
     New-Item -ItemType Directory -Force -Path $Out | Out-Null
     $lock = $null
@@ -551,6 +728,7 @@ function Invoke-Main {
         try { $lock = [System.IO.File]::Open((Join-Path $Out '.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
         catch { Write-Host 'Another render window is already open for this folder.'; return 1 }
         Say "VE renderer $(Get-Date -Format s)"
+        if (-not (Test-Prerequisites)) { return 1 }
         $meta = (Get-Content -LiteralPath (Join-Path $Root 'project/film.json') -Raw -Encoding UTF8 | ConvertFrom-Json).meta
         $script:Id = $meta.id
         $audio = Find-Narration
@@ -589,9 +767,12 @@ function Invoke-Main {
             if ($plan.Do -eq 'open') { $done = @{ Code = 0; Mode = $chosen }; Say "VIDEO: $($probe.video_path)" }
             else { $done = Invoke-Film $info.Exe $chosen $plan $audioArgs }
             if ($done.Code -ne 0) { Say "Log file: $($script:LogPath)"; return 1 }
+            if ($done.Mode -eq 'draft') {
+                [void](New-FeedbackBundle $done.Mode $info $probe.gpu)
+            }
             if ($done.Mode -eq 'draft' -and (Test-Interactive) -and -not $Mode) {
                 Say 'Draft is ready. Choose the next render mode (or Q to quit):'
-                $next = Select-Mode (Invoke-Probe $info.Exe 'draft' $audioArgs) -AllowQuit
+                $next = Select-Mode (Invoke-Pipeline $info.Exe 'draft' 'probe' $audioArgs) -AllowQuit
                 if ($next -ne 'quit') { $chosen = $next; continue }
             }
             Say "DONE. Output folder: $(Join-Path $Out $script:Id)"

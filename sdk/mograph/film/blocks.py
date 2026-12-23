@@ -444,6 +444,163 @@ REGISTRY: dict[str, Block] = {
 }
 
 
+
+
+# ------------------------------------------------------------------ ANI-11 General-purpose blocks
+def _unit_anchors(p):
+    s = p.get('size', [1.0, 1.0, 1.0])
+    h = s[2] if isinstance(s, (list, tuple)) and len(s) >= 3 else float(p.get('height', 1.0))
+    return {'center': (0.0, 0.0, h / 2), 'top': (0.0, 0.0, h), 'base': (0.0, 0.0, 0.0)}
+
+def _box_bounds_from_size(p):
+    s = p.get('size', [1.0, 1.0, 1.0])
+    w, d, h = (float(s[0]), float(s[1]), float(s[2])) if isinstance(s, (list, tuple)) and len(s) >= 3 else (1.0, 1.0, 1.0)
+    return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+
+REGISTRY.update({
+    'glb_model': Block(
+        name='glb_model',
+        params={
+            'file': Param('str', 'model.glb', help='GLB filename under assets/parts/'),
+            'size': Param('vec3', [1.0, 1.0, 1.0], help='Target fit bounding box [w, d, h] (m)'),
+        },
+        anchors=_unit_anchors,
+        bounds=_box_bounds_from_size,
+        tags=('mesh',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='External GLB model auto-fitted to target bounding box',
+    ),
+    'text3d': Block(
+        name='text3d',
+        params={
+            'text': Param('str', 'VE', help='3D extruded text label'),
+            'size': Param('vec3', [2.0, 0.2, 0.6], help='Text bounding box [w, depth, h] (m)'),
+            'role': Param('str', 'load', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=_unit_anchors,
+        bounds=_box_bounds_from_size,
+        tags=('glyphs',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow'),
+        summary='3D extruded typography block',
+    ),
+    'svg_extrude': Block(
+        name='svg_extrude',
+        params={
+            'file': Param('str', 'logo.svg', help='SVG filename under assets/'),
+            'size': Param('vec3', [1.6, 0.15, 1.6], help='Extruded logo bounding box [w, depth, h] (m)'),
+            'role': Param('str', 'restraint', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=_unit_anchors,
+        bounds=_box_bounds_from_size,
+        tags=('shape',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow'),
+        summary='Extruded 3D SVG logo or icon',
+    ),
+    'primitive': Block(
+        name='primitive',
+        params={
+            'shape': Param('str', 'box', choices=('box', 'sphere', 'cylinder', 'cone', 'torus'), help='Primitive shape'),
+            'size': Param('vec3', [1.0, 1.0, 1.0], help='Dimensions [w, d, h] (m)'),
+            'role': Param('str', 'load', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=_unit_anchors,
+        bounds=_box_bounds_from_size,
+        tags=('body',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='General geometric primitive (box, sphere, cylinder, cone, torus)',
+    ),
+    'lathe': Block(
+        name='lathe',
+        params={
+            'profile': Param('list', [[0.2, 0.0], [0.5, 0.4], [0.35, 1.0], [0.45, 1.4]], help='2D profile [[r, z], ...] (m)'),
+            'segments': Param('int', 24, min=8, max=64, help='Radial segments'),
+            'role': Param('str', 'tension', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=lambda p: {'center': (0.0, 0.0, max((pt[1] for pt in p['profile']), default=1.0) / 2),
+                           'top': (0.0, 0.0, max((pt[1] for pt in p['profile']), default=1.0))},
+        bounds=lambda p: (
+            (-max((pt[0] for pt in p['profile']), default=0.5), -max((pt[0] for pt in p['profile']), default=0.5), 0.0),
+            (max((pt[0] for pt in p['profile']), default=0.5), max((pt[0] for pt in p['profile']), default=0.5), max((pt[1] for pt in p['profile']), default=1.0)),
+        ),
+        tags=('body',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='Revolved solid (lathe) from a 2D [radius, height] profile',
+    ),
+    'tube_path': Block(
+        name='tube_path',
+        params={
+            'points': Param('list', [[0.0, 0.0, 0.2], [1.2, 0.4, 0.8], [2.4, 0.0, 1.4]], help='3D polyline points'),
+            'radius': Param('float', 0.06, min=0.01, max=0.5, unit='m', help='Tube radius'),
+            'role': Param('str', 'tension', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=lambda p: {'start': tuple(p['points'][0]), 'end': tuple(p['points'][-1])},
+        bounds=lambda p: (
+            (min(q[0] for q in p['points']) - p['radius'], min(q[1] for q in p['points']) - p['radius'], min(q[2] for q in p['points']) - p['radius']),
+            (max(q[0] for q in p['points']) + p['radius'], max(q[1] for q in p['points']) + p['radius'], max(q[2] for q in p['points']) + p['radius']),
+        ),
+        tags=('tube',),
+        channels=('visible', 'ghost', 'blink', 'grow', 'loc'),
+        summary='Smooth 3D tube along a polyline path',
+    ),
+    'instances': Block(
+        name='instances',
+        params={
+            'layout': Param('str', 'grid', choices=('grid', 'circle', 'line'), help='Instance layout'),
+            'count': Param('int', 6, min=1, max=64, help='Number of instances'),
+            'spacing': Param('float', 0.8, min=0.1, max=10.0, unit='m', help='Spacing or circle radius'),
+            'size': Param('vec3', [0.25, 0.25, 0.5], help='Single instance size [w, d, h] (m)'),
+        },
+        anchors=lambda p: {'center': (0.0, 0.0, p['size'][2] / 2)},
+        bounds=lambda p: ((-p['spacing'] * 2, -p['spacing'] * 2, 0.0), (p['spacing'] * 2, p['spacing'] * 2, p['size'][2])),
+        tags=('items',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='Repeated instances arranged on a grid, circle, or line',
+    ),
+    'particles': Block(
+        name='particles',
+        params={
+            'count': Param('int', 24, min=4, max=200, help='Particle count'),
+            'seed': Param('int', 42, min=0, max=99999, help='Deterministic random seed'),
+            'spread': Param('vec3', [2.0, 2.0, 2.0], help='Distribution box [w, d, h] (m)'),
+            'radius': Param('float', 0.05, min=0.01, max=0.5, unit='m', help='Particle sphere radius'),
+            'role': Param('str', 'load', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=lambda p: {'center': (0.0, 0.0, p['spread'][2] / 2)},
+        bounds=lambda p: ((-p['spread'][0] / 2, -p['spread'][1] / 2, 0.0), (p['spread'][0] / 2, p['spread'][1] / 2, p['spread'][2])),
+        tags=('dots',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'scale'),
+        summary='Deterministic seeded 3D particle cloud',
+    ),
+    'device_mockup': Block(
+        name='device_mockup',
+        params={
+            'kind': Param('str', 'phone', choices=('phone', 'laptop'), help='Device form factor'),
+            'size': Param('vec3', [0.75, 0.08, 1.55], help='Device dimensions [w, thickness, h] (m)'),
+        },
+        anchors=_unit_anchors,
+        bounds=_box_bounds_from_size,
+        tags=('body', 'screen'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        summary='3D phone or laptop mockup with framed display screen',
+    ),
+    'chart3d': Block(
+        name='chart3d',
+        params={
+            'values': Param('list', [1.2, 2.4, 1.8, 3.1], help='Bar values'),
+            'kind': Param('str', 'bar', choices=('bar', 'line'), help='Chart type'),
+            'width': Param('float', 3.2, min=0.5, max=12.0, unit='m', help='Total chart width'),
+            'role': Param('str', 'tension', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+        },
+        anchors=lambda p: {'center': (0.0, 0.0, max((float(v) for v in p['values']), default=1.0) / 2),
+                           'top': (0.0, 0.0, max((float(v) for v in p['values']), default=1.0))},
+        bounds=lambda p: ((-p['width'] / 2, -0.4, 0.0), (p['width'] / 2, 0.4, max((float(v) for v in p['values']), default=1.0))),
+        tags=('bars', 'base'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'scale', 'grow'),
+        summary='3D bar or line chart driven by numeric values',
+    ),
+})
+
+
 def resolve_params(kind: str, raw: dict | None = None) -> dict:
     """Fill defaults for a block type; does not mutate raw."""
     spec = REGISTRY[kind]
@@ -510,12 +667,39 @@ def validate_blocks(film: dict) -> list[dict]:
                 if not isinstance(v, str) or (ps.choices and v not in ps.choices):
                     problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}={v!r}',
                                      'fix': f'use one of {", ".join(ps.choices)}'})
-            elif ps.type == 'vec2' and not (isinstance(v, (list, tuple)) and len(v) == 2):
-                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y]',
+            elif ps.type == 'vec2' and not (isinstance(v, (list, tuple)) and len(v) == 2
+                                            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)):
+                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y] numbers',
                                  'fix': f'use {ps.default}'})
-            elif ps.type == 'vec3' and not (isinstance(v, (list, tuple)) and len(v) == 3):
-                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y, z]',
+            elif ps.type == 'vec3' and not (isinstance(v, (list, tuple)) and len(v) == 3
+                                            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)):
+                problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be [x, y, z] numbers',
                                  'fix': f'use {ps.default}'})
+            elif ps.type == 'list':
+                if not isinstance(v, (list, tuple)):
+                    problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be a list',
+                                     'fix': f'use {ps.default}'})
+                elif k in ('grid_x', 'grid_y'):
+                    if len(v) < 2 or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+                        problems.append({'where': f'{where}.params.{k}',
+                                         'message': f'{k} must be a list of at least 2 numbers',
+                                         'fix': f'use {ps.default}'})
+                elif k == 'opening':
+                    if len(v) != 4 or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+                        problems.append({'where': f'{where}.params.{k}',
+                                         'message': f'{k} must be [x, z, w, h] numbers',
+                                         'fix': f'use {ps.default}'})
+                elif k in ('path', 'bay'):
+                    want_dim = 3 if k == 'path' else 2
+                    min_len = 2
+                    ok = (len(v) >= min_len and all(
+                        isinstance(pt, (list, tuple)) and len(pt) == want_dim
+                        and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in pt)
+                        for pt in v))
+                    if not ok:
+                        problems.append({'where': f'{where}.params.{k}',
+                                         'message': f'{k} must be at least {min_len} points of {want_dim} numbers',
+                                         'fix': f'use {ps.default}'})
     return problems
 
 
@@ -560,3 +744,23 @@ def markdown_table() -> str:
         a_str = ' '.join(f'`{a}`' for a in sample_anchors)
         rows.append(f'| `{name}` | {p_str} | {t_str} | {a_str} |')
     return '\n'.join(rows)
+
+
+def valid_cue_nodes(film: dict) -> set[str]:
+    """Return all valid cue node identifiers (<id>, <id>.<tag>, <id>.s<k>, <id>.<k>) for world.blocks."""
+    valid: set[str] = set()
+    for entry in film.get('world', {}).get('blocks', []) or []:
+        bid = entry.get('id')
+        kind = entry.get('type')
+        if not bid or kind not in REGISTRY:
+            continue
+        spec = REGISTRY[kind]
+        valid.add(bid)
+        for tag in spec.tags:
+            valid.add(f'{bid}.{tag}')
+        if kind == 'rc_building':
+            params = resolve_params(kind, entry.get('params'))
+            for s in range(int(params['storeys'])):
+                valid.add(f'{bid}.s{s}')
+                valid.add(f'{bid}.{s}')
+    return valid

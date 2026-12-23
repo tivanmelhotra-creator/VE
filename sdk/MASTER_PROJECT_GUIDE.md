@@ -25,7 +25,7 @@
 در این پروژه، اولین قدم همیشه این دو فرمان است:
 
 ```bash
-cd /home/user/webapp/sdk && python3 -m mograph.pro doctor --fix              # محیط، کش ردیابی و همهٔ تست‌ها
+cd <repo>/sdk && python3 -m mograph.pro doctor --fix              # محیط، کش ردیابی و همهٔ تست‌ها
 python3 -m mograph.motion resolve "<جملهٔ کاربر>"                            # تبدیل درخواست به کلیدهای موتور
 ```
 

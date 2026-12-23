@@ -1,4 +1,4 @@
-> **3D explainers: see [/AGENTS.md](/AGENTS.md)**
+> **3D explainers: see [/AGENTS.md](/AGENTS.md) — use `mograph.film` (not legacy `three_scene` v8).**
 
 # AGENT_INDEX — one page: "user asks X → open file Y, use key Z"   (VE / mograph v22 · Concat-inspired kit on v21 Style Bank)
 

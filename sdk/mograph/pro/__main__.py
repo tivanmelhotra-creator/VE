@@ -57,6 +57,7 @@ def main(argv=None):
     ap.add_argument("-j", "--jobs", type=int, default=2)
     ap.add_argument("--chunk", type=float, default=4.0)
     ap.add_argument("--preview", action="store_true")
+    ap.add_argument("--allow-silent", action="store_true", help="allow silent master if audio build fails")
     ap.add_argument("--start", type=float)
     ap.add_argument("--end", type=float)
     ap.add_argument("--crf", type=int)
@@ -187,9 +188,14 @@ def main(argv=None):
                 print(f"{'✓' if not iss else '⚠'} {pf:<16} {P['aspect']:<5} safe: {P['safe']}" +
                       "".join(f"\n     - {x}" for x in iss))
         return 0
+    if cmd == "make":
+        from .make import build_auto_edit
+        res = build_auto_edit(A[0], words_path=A[1] if len(A) > 1 else None, out_spec=a.out or "edit_auto.json")
+        print(f"ve make -> {res['spec_path']} ({len(res['cuts'])} cuts, hook_3s={res['rhythm']['has_hook_in_3s']})")
+        return 0
     if cmd == "render":
         from .render import render
-        render(A[0], a.jobs, a.chunk, a.preview, a.crf, a.start, a.end, profile=a.profile, preset=a.x264_preset)
+        render(A[0], a.jobs, a.chunk, a.preview, a.crf, a.start, a.end, profile=a.profile, preset=a.x264_preset, allow_silent=a.allow_silent)
         return 0
     if cmd == "reformat":
         from .export import reformat

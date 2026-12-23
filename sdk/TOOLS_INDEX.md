@@ -3292,7 +3292,7 @@ Only numbers and our own renders are kept; the vendor preview is read, never cop
 - `tools/render_chunks.sh` — Resumable chunked render:  bash render_chunks.sh <spec.json> [chunk_seconds] Each chunk → out/chunks/cNN.mp4 (skipped if it exists), then concat + audio → out/<name>.mp4
 - `tools/restore_human.sh` — One-shot environment restore for mograph.human (v25) after a sandbox reset (~40 s): pip moderngl + pycairo, libEGL (headless GL), MakeHuman CC0 assets → ~/.cache/mograph_models/human
 - `tools/restore_vecanim.sh` — v27 vecanim: restore after a sandbox reset (~15 s). pycairo only; mediapipe is OPTIONAL (needs ~600 MB RAM; the 1 GB sandbox froze running it next to other work).
-- `tools/setup_env.sh` — One-shot environment restore for mograph v14 (run after ANY sandbox reset): bash /home/user/webapp/sdk/tools/setup_env.sh
+- `tools/setup_env.sh` — One-shot environment restore for mograph v14 (run after ANY sandbox reset): bash <repo>/sdk/tools/setup_env.sh
 
 ## models / binaries / assets
 

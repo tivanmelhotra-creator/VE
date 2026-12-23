@@ -15,8 +15,17 @@ SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
 
 
-def scaffold_new(project_id, dest_root=None):
+RENDER_TARGET_QUESTION = (
+    'Where will this video be rendered?\n'
+    ' A) In the cloud / agent sandbox -> Three.js   (--engine three)\n'
+    ' B) On your Windows PC -> Blender ZIP          (--engine blender)'
+)
+
+
+def scaffold_new(project_id, dest_root=None, engine=None):
     """Copy projects/_template to projects/<project_id>, clearing template flag and title."""
+    if engine not in ('three', 'blender'):
+        raise ValueError(f'--engine is required (three or blender).\n{RENDER_TARGET_QUESTION}')
     if not re.match(r'^[a-z][a-z0-9_]{2,40}$', project_id):
         raise ValueError(f'bad project id {project_id!r}: use ^[a-z][a-z0-9_]{{2,40}}$')
     root = Path(dest_root) if dest_root else ROOT / 'projects'
@@ -26,12 +35,26 @@ def scaffold_new(project_id, dest_root=None):
     dst = root / project_id
     if dst.exists():
         raise FileExistsError(f'project already exists: {dst}')
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns('build', '__pycache__'))
+    shutil.copytree(
+        src, dst,
+        ignore=shutil.ignore_patterns('build', '__pycache__', 'narration.*', 'timing.json'),
+    )
+    (dst / 'assets').mkdir(exist_ok=True)
     fp = dst / 'film.json'
     film = json.loads(fp.read_text(encoding='utf-8'))
     film['meta']['id'] = project_id
+    film['meta']['engine'] = engine
     film['meta'].pop('template', None)
-    film['meta']['title'] = f'عنوان پروژه {project_id}'
+    film['meta'].pop('narration', None)
+    film['meta']['title'] = f'TODO: عنوان پروژه {project_id}'
+    for i, beat in enumerate(film.get('beats', []), start=1):
+        beat['title'] = f'TODO: عنوان بخش {i}'
+        if 'claim' in beat:
+            beat['claim'] = f'TODO: ادعای بخش {i}'
+    for i, sub in enumerate(film.get('subs', []), start=1):
+        sub['text'] = f'TODO: زیرنویس شماره {i}'
+    for i, chip in enumerate(film.get('chips', []), start=1):
+        chip['text'] = f'TODO: برچسب {i}'
     fp.write_text(json.dumps(film, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return dst
 
@@ -42,23 +65,40 @@ def main(argv=None):
     p_new = sub.add_parser('new', help='create projects/<id> from projects/_template')
     p_new.add_argument('project_id')
     p_new.add_argument('--dir', dest='dest_root', help='override projects parent folder')
+    p_new.add_argument('--engine', choices=('three', 'blender'),
+                       help='render target engine (required): three or blender')
     sub.add_parser('blocks-doc', help='print Markdown block table from blocks.py')
-    for name in ('compile', 'doctor', 'sheet', 'render', 'package'):
+    for name in ('compile', 'doctor', 'sheet', 'render', 'package', 'next', 'preview', 'align', 'voice'):
         p = sub.add_parser(name)
         p.add_argument('project')
         if name == 'doctor':
             p.add_argument('--level', type=int, default=3, choices=(1, 2, 3))
             p.add_argument('--json', dest='json_out')
             p.add_argument('--work', help='keep logs and frames here')
+            p.add_argument('--fix', action='store_true', help='auto-fix unambiguous shot gaps, fast subs, blink > 3 Hz')
         if name == 'sheet':
             p.add_argument('--modes', default='draft,turbo')
             p.add_argument('--out', help='folder for the sheets (default <project>/build/qa)')
+        if name == 'preview':
+            p.add_argument('--out', help='folder for interactive HTML preview (default <project>/build/preview)')
+        if name == 'align':
+            p.add_argument('--audio', help='path to narration audio')
+            p.add_argument('--script', help='path to narration script text')
+            p.add_argument('--lang', default='fa')
+            p.add_argument('--model', default='small')
+            p.add_argument('--apply', action='store_true', help='write draft subs into film.json')
+        if name == 'voice':
+            p.add_argument('--provider', default='local', choices=('local', 'draft'))
+            p.add_argument('--voice', default='amir')
+            p.add_argument('--lang', default='fa')
         if name == 'render':
             p.add_argument('--mode', default='draft')
             p.add_argument('--out', default='out')
         if name == 'package':
             p.add_argument('--out')
-            p.add_argument('--with-narration', action='store_true')
+            p.add_argument('--with-narration', action='store_true', help='(default) include narration')
+            p.add_argument('--without-narration', action='store_true', help='omit narration from ZIP')
+            p.add_argument('--force', action='store_true', help='package even if doctor level 1 fails (with warning)')
     args, extra = ap.parse_known_args(argv)
     if extra and args.command != 'render':
         ap.error(f'unknown arguments: {" ".join(extra)}')
@@ -67,7 +107,7 @@ def main(argv=None):
         return 0
     if args.command == 'new':
         try:
-            dst = scaffold_new(args.project_id, args.dest_root)
+            dst = scaffold_new(args.project_id, args.dest_root, engine=args.engine)
         except (ValueError, FileExistsError) as exc:
             print(f'error: {exc}', file=sys.stderr)
             return 1
@@ -80,17 +120,86 @@ def main(argv=None):
             data = compiler.compile_project(project)
             print(f"compiled {data['render']['frames']} frames, {len(data['render']['shots'])} shots -> "
                   f"{project / 'build'}")
+            print(f'next: python3 -m mograph.film doctor {project}')
         elif args.command == 'doctor':
+            if args.fix:
+                changes = doctor.auto_fix(project)
+                if changes:
+                    print('auto-fixed: ' + '; '.join(changes))
             report = doctor.run(project, args.level, args.work)
             print(doctor.text(report))
             if args.json_out:
                 Path(args.json_out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
+            if not report['summary']['errors']:
+                print(f'next: python3 -m mograph.film sheet {project}')
             return 1 if report['summary']['errors'] else 0
+        elif args.command == 'next':
+            film = compiler.read(project)
+            raw = (project / 'film.json').read_text(encoding='utf-8')
+            engine = film.get('meta', {}).get('engine', 'blender')
+            if 'TODO:' in raw:
+                print(f'next: replace all TODO: placeholders in {project / "film.json"} (title, beats, subs, chips)')
+                return 0
+            rep = doctor.run(project, level=1)
+            if rep['summary']['errors']:
+                print(f'next: fix {rep["summary"]["errors"]} doctor level-1 error(s) — run: python3 -m mograph.film doctor {project} --level 1 --fix')
+                return 0
+            qa_dir = project / 'build' / 'qa'
+            if not qa_dir.is_dir() or not list(qa_dir.glob('*_sheet.jpg')):
+                print(f'next: generate QA contact sheet — run: python3 -m mograph.film sheet {project}')
+                return 0
+            if engine == 'blender':
+                print(f'next: package Windows Blender ZIP — run: python3 -m mograph.film package {project}')
+            else:
+                print(f'next: render Three.js draft preview — run: python3 -m mograph.film render {project} --mode draft')
+            return 0
+        elif args.command == 'preview':
+            from . import preview
+            dst = preview.build_preview(project, args.out)
+            print(f'interactive preview -> {dst}')
+            print(f'next: python3 -m http.server -d {dst} 8080')
+        elif args.command == 'align':
+            from . import align_bridge
+            info = align_bridge.align_project(
+                project,
+                audio_path=args.audio,
+                script_path=args.script,
+                language=args.lang,
+                model_size=args.model,
+                apply_subs=args.apply,
+            )
+            print(f"aligned {info['word_count']} words -> {info['timing']} ({info['sub_count']} draft subs -> {info['draft_subs']})")
+            print(f'next: python3 -m mograph.film doctor {project}')
+        elif args.command == 'voice':
+            from . import align_bridge
+            wav = align_bridge.voice_project(project, provider=args.provider, voice=args.voice, lang=args.lang)
+            print(f'synthesized narration -> {wav}')
+            print(f'next: python3 -m mograph.film align {project}')
         elif args.command == 'sheet':
             for path in sheet.make(project, args.modes.split(','), args.out):
                 print(path)
         elif args.command == 'render':
-            compiler.compile_project(project)
+            compiled = compiler.compile_project(project)
+            engine = compiled.get('meta', {}).get('engine', 'blender')
+            if engine == 'three':
+                from . import three_film
+                ep = argparse.ArgumentParser(add_help=False)
+                ep.add_argument('--frames', default=None)
+                ep.add_argument('--size', default=None)
+                ep.add_argument('--audio', default='auto')
+                ep.add_argument('--stage', default='all')
+                ea, _ = ep.parse_known_args(extra)
+                sz = tuple(int(v) for v in ea.size.lower().split('x')) if ea.size else None
+                res = three_film.render_project(
+                    project,
+                    mode=args.mode,
+                    out_root=Path(args.out).resolve(),
+                    frames_spec=ea.frames,
+                    size=sz,
+                    audio_mode=ea.audio,
+                    stage=ea.stage,
+                )
+                return 0 if res.get('ok') else 1
             command = doctor.bpy_command(SDK / 'mograph/blender/pipeline.py',
                                          ['--project', str(project), '--out', str(Path(args.out).resolve()),
                                           '--mode', args.mode, *extra])
@@ -99,7 +208,16 @@ def main(argv=None):
             return subprocess.run(command).returncode
         else:
             from ..blender import package_windows
-            print(package_windows.build(project, args.out, args.with_narration))
+            report = doctor.run(project, level=1)
+            errs = report['summary']['errors']
+            if errs and not args.force:
+                print(doctor.text(report), file=sys.stderr)
+                print(f'error: package blocked by {errs} doctor level-1 error(s); fix them or pass --force', file=sys.stderr)
+                return 1
+            if errs and args.force:
+                print(f'WARNING: --force used despite {errs} doctor level-1 error(s)', file=sys.stderr)
+            print(package_windows.build(project, args.out, with_narration=not args.without_narration,
+                                        doctor_report=report))
     except doctor.CouldNotRun as exc:
         print(f'could not run: {exc}', file=sys.stderr)
         return 2
