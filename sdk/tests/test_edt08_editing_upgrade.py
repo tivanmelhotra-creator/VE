@@ -80,7 +80,9 @@ class TestEDT08EditingUpgrade(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            (d / "raw.mp4").write_bytes(b"0")  # lint only checks that the file exists
+            import subprocess
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=180x320:rate=30:duration=1",
+                            "-pix_fmt", "yuv420p", str(d / "raw.mp4")], check=True)  # lint opens the video
             (d / "words.json").write_text('[{"w": "a", "t": 0.2, "end": 0.6}]', encoding="utf-8")
             out_spec = d / "out" / "edit.json"
             build_auto_edit(str(d / "raw.mp4"), words_path=str(d / "words.json"), out_spec=str(out_spec))
