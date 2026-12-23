@@ -532,6 +532,7 @@ function buildGlbModel(T, ctx, bid, at, p, mats) {
   const [w, d, h] = p.size || [1, 1, 1];
   const m = makeBox(T, `${bid}_glb_proxy`, vadd(at, [0, 0, h / 2]), [w, d, h], mats.steel);
   m.userData.veGlbFile = p.file || 'model.glb';
+  m.userData.veGlbSize = [w, d, h];
   ctx.add(m, bid, `${bid}.mesh`);
 }
 
@@ -685,6 +686,44 @@ export const BUILDERS = Object.freeze({
   device_mockup: buildDeviceMockup,
   chart3d: buildChart3D,
 });
+
+/**
+ * Merge every mesh of a glTF scene (Y-up) into one Z-up geometry fitted inside size [w, d, h]:
+ * uniform scale, centred in x/y, resting on the floor of the box. Returns null without meshes.
+ */
+export function fitGlbGeometry(T, root, size) {
+  root.updateMatrixWorld(true);
+  const toZUp = new T.Matrix4().makeRotationX(Math.PI / 2);
+  const pos = [];
+  const nrm = [];
+  const v = new T.Vector3();
+  root.traverse((child) => {
+    if (!child.isMesh) return;
+    const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    g.applyMatrix4(child.matrixWorld).applyMatrix4(toZUp);
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      v.fromBufferAttribute(g.attributes.position, i);
+      pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(g.attributes.normal, i);
+      nrm.push(v.x, v.y, v.z);
+    }
+  });
+  if (!pos.length) return null;
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new T.Float32BufferAttribute(nrm, 3));
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const span = box.getSize(new T.Vector3());
+  const mid = box.getCenter(new T.Vector3());
+  const ratios = [0, 1, 2].filter((i) => span.getComponent(i) > 1e-9).map((i) => size[i] / span.getComponent(i));
+  const s = ratios.length ? Math.min(...ratios) : 1;
+  geo.translate(-mid.x, -mid.y, -box.min.z);
+  geo.scale(s, s, s);
+  geo.translate(0, 0, -size[2] / 2);
+  return geo;
+}
 
 export function buildBlocks(T, ctx, resolvedBlocks) {
   const mats = makePalette(T);

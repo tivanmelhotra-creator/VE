@@ -287,7 +287,7 @@ let state = null;
 
 export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   const T = await import('three');
-  const { buildBlocks } = await import('./blocks_three.mjs');
+  const { buildBlocks, fitGlbGeometry } = await import('./blocks_three.mjs');
 
   const fastPreview = Boolean(options.fastPreview);
   const renderer = new T.WebGLRenderer({ antialias: !fastPreview, preserveDrawingBuffer: true });
@@ -386,9 +386,25 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   const loadedParts = [];
   const mixers = [];
   const parts = compiled.render.parts || [];
-  if (parts.length) {
+  const glbProxies = objects.filter((o) => o.userData.veGlbFile);
+  if (parts.length || glbProxies.length) {
     const { GLTFLoader } = await import('/jsm/loaders/GLTFLoader.js');
     const loader = new GLTFLoader();
+    // glb_model blocks: swap the placeholder box's geometry for the model, so every channel keeps working
+    for (const proxy of glbProxies) {
+      const file = proxy.userData.veGlbFile;
+      let geo = null;
+      try {
+        const gltf = await loader.loadAsync(`/assets/parts/${file}`);
+        geo = fitGlbGeometry(T, gltf.scene, proxy.userData.veGlbSize);
+      } catch (e) {
+        console.warn(`glb_model: cannot load assets/parts/${file}, keeping the placeholder box (${e.message})`);
+      }
+      if (!geo) continue;
+      proxy.geometry.dispose();
+      proxy.geometry = geo;
+      loadedParts.push(file);
+    }
     for (const part of parts) {
       const file = part.file || `${part.id}.glb`;
       const url = `/assets/parts/${file}`;

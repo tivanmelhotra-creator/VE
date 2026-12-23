@@ -268,6 +268,41 @@ def import_part(path, mat):
     return mesh
 
 
+def import_fitted(path, mat, size):
+    """Every mesh of a GLB as one datablock, scaled uniformly to fit size (w, d, h), centred on its
+    origin and resting on the floor of that box. Returns None when the file holds no mesh."""
+    import bmesh
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    for o in new:
+        if o.type == 'MESH':
+            part = o.data.copy()
+            part.transform(o.matrix_world)
+            bm.from_mesh(part)
+            bpy.data.meshes.remove(part)
+    for o in new:
+        bpy.data.objects.remove(o)
+    if not bm.verts:
+        bm.free()
+        return None
+    lo = [min(v.co[i] for v in bm.verts) for i in range(3)]
+    hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
+    s = min((size[i] / (hi[i] - lo[i]) for i in range(3) if hi[i] - lo[i] > 1e-9), default=1.0)
+    for v in bm.verts:
+        v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * s, (v.co.y - (lo[1] + hi[1]) / 2) * s,
+                (v.co.z - lo[2]) * s - size[2] / 2)
+    for face in bm.faces:
+        face.material_index = 0
+    mesh = bpy.data.meshes.new('glb_fit')
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(mat)
+    return mesh
+
+
 def instance(name, mesh, at, parent=None, rot=(0, 0, 0), scale=(1, 1, 1)):
     obj = bpy.data.objects.new(name, mesh)
     obj.location, obj.rotation_euler, obj.scale = at, rot, scale

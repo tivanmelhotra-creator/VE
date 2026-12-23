@@ -412,7 +412,16 @@ def _build_map_pin(ctx, bid, at, p, mats):
 
 def _build_glb_model(ctx, bid, at, p, mats):
     w, d, h = p.get('size', [1.0, 1.0, 1.0])
-    ctx.add(L.box(f'{bid}_glb', _vadd(at, (0.0, 0.0, h / 2)), (w, d, h), mats['steel'], bevel=0.01), bid, f'{bid}.mesh')
+    centre = _vadd(at, (0.0, 0.0, h / 2))
+    parts_dir = getattr(ctx, 'parts_dir', None)
+    path = parts_dir / p.get('file', 'model.glb') if parts_dir else None
+    mesh = L.import_fitted(path, mats['steel'], (w, d, h)) if path and path.is_file() else None
+    if mesh is None:
+        print(f'[ve] glb_model {bid}: {path} not usable, drawing a placeholder box')
+        obj = L.box(f'{bid}_glb', centre, (w, d, h), mats['steel'], bevel=0.01)
+    else:
+        obj = L.instance(f'{bid}_glb', mesh, centre)
+    ctx.add(obj, bid, f'{bid}.mesh')
 
 def _build_text3d(ctx, bid, at, p, mats):
     w, d, h = p.get('size', [2.0, 0.2, 0.6])
