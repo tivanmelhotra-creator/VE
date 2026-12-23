@@ -16,6 +16,7 @@ def measure_lufs(audio_path: str) -> dict:
         text=True,
     )
     txt = proc.stderr or ""
+    txt = txt.rsplit("Summary:", 1)[-1]  # earlier progress lines start at -70 LUFS
     m_i = re.search(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", txt)
     m_tp = re.search(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", txt)
     integrated = float(m_i.group(1)) if m_i else None
