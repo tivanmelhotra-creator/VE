@@ -67,7 +67,8 @@ class TestFLM05Sheet(unittest.TestCase):
                 },
             }
 
-            def fake_render(data, numbers, out_paths, size=(540, 960), options=None):
+            def fake_render(data, numbers, out_paths, size=(540, 960), options=None, assets_root=None):
+                self.assertEqual(Path(assets_root), Path(proj))
                 for idx, outp in enumerate(out_paths):
                     outp.parent.mkdir(parents=True, exist_ok=True)
                     im = Image.new("RGB", size, (22, 24, 28))
