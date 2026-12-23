@@ -471,6 +471,29 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
+        const styles = Object.fromEntries(String(p.face_styles ?? '').split(',')
+          .filter((v) => v.includes(':')).map((v) => v.split(':').map((t) => t.trim())));
+        const balconyOn = (face) => s > 0 && (styles[face] ? styles[face] === 'balcony'
+          : useBalc && balcFaces.has(face));
+        // "narrow" = one tall slot window between concrete panels; "wall" = closed panel
+        const addPanelBay = (tagName, posX, posY, span, alongX, signOut, slot) => {
+          const put = (name, offset, width, depth, height, z, mat, inward) => {
+            const x = alongX ? posX + offset : posX - signOut * inward;
+            const y = alongX ? posY - signOut * inward : posY + offset;
+            const size = alongX ? [width, depth, height] : [depth, width, height];
+            ctx.add(makeBox(T, `${bid}_${name}_${tagName}`, vadd(at, [x, y, z]), size, mat), bid, `${bid}.facade`, ...sTags);
+          };
+          const full = winH - 0.015;
+          if (!slot) {
+            put('panel', 0, span - 0.015, 0.12, full, winZ, mats.concrete, 0.04);
+            return;
+          }
+          const ww = Math.min(0.42, span * 0.3);
+          const side = (span - ww) / 2;
+          for (const sg of [-1, 1]) put(`panel${sg}`, sg * (ww + side) / 2, side - 0.008, 0.12, full, winZ, mats.concrete, 0.04);
+          put('slot', 0, ww, 0.025, full, winZ, mats.glass, 0.13);
+          put('slotbar', 0, ww, 0.05, 0.05, zBot + winH * 0.34, mats.frame, 0.12);
+        };
         const winH = sh - slabT - 0.04;
         const winZ = zBot + winH / 2 + 0.01;
         const fT = 0.055; // frame bar thickness
@@ -522,7 +545,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const isCornerBay = (i === 0 || i === gx.length - 2);
               const isFreeC = Math.abs(yVal - fcY) < 1e-4 && (Math.abs(gx[i] - fcX) < 1e-4 || Math.abs(gx[i + 1] - fcX) < 1e-4);
               // Recessed balcony bays stop short of the corner so perpendicular panes do not cross.
-              const fb = useBalc && balcFaces.has(sideTag);
+              const fb = balconyOn(sideTag);
+              if (styles[sideTag] === 'narrow' || styles[sideTag] === 'wall') {
+                addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, styles[sideTag] === 'narrow');
+                continue;
+              }
               const lo = fb && i === 0 ? 0.35 : 0, hi = fb && i === gx.length - 2 ? 0.35 : 0;
               addBayWindow(`${sideTag}${s}_${i}`, mx + (lo - hi) / 2, yVal, span - lo - hi, true, fb && isCornerBay, isFreeC, signY);
             }
@@ -536,7 +563,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               const my = (gy[j] + gy[j + 1]) / 2;
               const isCornerBay = (j === 0 || j === gy.length - 2);
               const isFreeC = Math.abs(xVal - fcX) < 1e-4 && (Math.abs(gy[j] - fcY) < 1e-4 || Math.abs(gy[j + 1] - fcY) < 1e-4);
-              const fb = useBalc && balcFaces.has(sideTag);
+              const fb = balconyOn(sideTag);
+              if (styles[sideTag] === 'narrow' || styles[sideTag] === 'wall') {
+                addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, styles[sideTag] === 'narrow');
+                continue;
+              }
               const lo = fb && j === 0 ? 0.35 : 0, hi = fb && j === gy.length - 2 ? 0.35 : 0;
               addBayWindow(`${sideTag}${s}_${j}`, xVal, my + (lo - hi) / 2, span - lo - hi, false, fb && isCornerBay, isFreeC, signX);
             }
@@ -544,7 +575,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         }
         // Dark interior room backing box so glazing has realistic architectural depth
         // The backing must sit behind the deepest glazing plane, or it swallows the recessed windows.
-        const inset = useBalc ? 1.8 : 1.15;
+        const inset = ['n', 's', 'e', 'w'].some(balconyOn) ? 1.8 : 1.15;
         const inW = Math.max(0.4, sw - inset);
         const inD = Math.max(0.4, sd - inset);
         const backing = makeBox(T, `${bid}_back_s${s}`, vadd(at, [cx, cy, zBot + colH / 2 + 0.004]), [inW, inD, colH - 0.04], mats.interior_dark);

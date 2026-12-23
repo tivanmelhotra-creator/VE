@@ -44,7 +44,7 @@ def _attr(nodes, name):
 
 
 def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grain=None,
-             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45):
+             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -94,6 +94,23 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
         bump.inputs['Distance'].default_value = 0.02
         link(tex.outputs['Fac'], bump.inputs['Height'])
         link(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    if veins:                                         # caustic network: light lines on Voronoi cell edges
+        coord = nodes.new('ShaderNodeTexCoord')
+        cells = nodes.new('ShaderNodeTexVoronoi')
+        cells.feature = 'DISTANCE_TO_EDGE'
+        cells.inputs['Scale'].default_value = 1.6
+        link(coord.outputs['Object'], cells.inputs['Vector'])
+        line = nodes.new('ShaderNodeMapRange')
+        line.inputs['From Max'].default_value = 0.09
+        line.inputs['To Min'].default_value = 0.75
+        line.inputs['To Max'].default_value = 0.0
+        link(cells.outputs['Distance'], line.inputs['Value'])
+        light = nodes.new('ShaderNodeMix')
+        light.data_type = 'RGBA'
+        light.inputs[6].default_value = srgb(color)
+        light.inputs[7].default_value = srgb(veins)
+        link(line.outputs['Result'], light.inputs[0])
+        link(light.outputs[2], bsdf.inputs['Base Color'])
     # blink: tint the surface red and add a modest glow, both controlled per object
     blink = _attr(nodes, 'blink')
     tint = nodes.new('ShaderNodeMix')

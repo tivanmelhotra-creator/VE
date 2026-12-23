@@ -298,5 +298,21 @@ class TestMatchRefsRobustness(unittest.TestCase):
             self.assertEqual(len(problems), 2)
 
 
+class TestFaceStyles(unittest.TestCase):
+    @staticmethod
+    def _problems(**params):
+        return blocks.validate_blocks({'world': {'blocks': [
+            {'id': 't', 'type': 'rc_building', 'params': params}]}})
+
+    def test_valid_face_lists(self):
+        self.assertEqual(self._problems(face_styles='e:narrow, n:wall', balcony_faces='s,w'), [])
+        self.assertEqual(self._problems(face_styles=''), [])
+
+    def test_typos_are_reported_not_ignored(self):
+        for params in ({'face_styles': 'east:wall'}, {'face_styles': 'e:narow'}, {'face_styles': 'e'},
+                       {'face_styles': 'e:wall,e:narrow'}, {'balcony_faces': 'south'}, {'balcony_faces': 5}):
+            self.assertEqual(len(self._problems(**params)), 1, params)
+
+
 if __name__ == '__main__':
     unittest.main()

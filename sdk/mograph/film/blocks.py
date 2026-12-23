@@ -260,6 +260,8 @@ REGISTRY: dict[str, Block] = {
                 'balconies': Param('bool', True, help='Include recessed balconies with glass railings on architectural facades'),
                 'balcony_faces': Param('str', 'n,s,e,w',
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
+                'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall". '
+                                     'Faces n,s,e,w; styles balcony, window, narrow, wall'),
                 'roof': Param('bool', True, help='Include parapet roof'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
                                    help='Optional finished rooftop deck surface'),
@@ -668,6 +670,23 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     return out
 
 
+FACE_STYLES = ('balcony', 'window', 'narrow', 'wall')
+
+
+def _bad_faces(value, styled):
+    """The first offending item of a face list such as "s,w" or "e:narrow", else None."""
+    if not isinstance(value, str):
+        return repr(value)
+    seen = set()
+    for item in filter(None, (v.strip() for v in value.split(','))):
+        face, sep, style = (v.strip() for v in item.partition(':'))
+        if face not in ('n', 's', 'e', 'w') or face in seen or bool(sep) != styled \
+                or (styled and style not in FACE_STYLES):
+            return repr(item)
+        seen.add(face)
+    return None
+
+
 def validate_blocks(film: dict) -> list[dict]:
     """Validate world.blocks entries, returning schema-style problem dicts."""
     import difflib
@@ -721,6 +740,12 @@ def validate_blocks(film: dict) -> list[dict]:
             elif ps.type == 'bool' and not isinstance(v, bool):
                 problems.append({'where': f'{where}.params.{k}', 'message': f'{k} must be true or false',
                                  'fix': f'set {k} to {str(ps.default).lower()}'})
+            elif k == 'face_styles' or k == 'balcony_faces':
+                bad = _bad_faces(v, styled=k == 'face_styles')
+                if bad is not None:
+                    problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}: {bad}',
+                                     'fix': 'use "e:narrow,n:wall" (balcony, window, narrow, wall)'
+                                     if k == 'face_styles' else 'use faces from n,s,e,w, e.g. "s,w"'})
             elif ps.type == 'str':
                 if not isinstance(v, str) or (ps.choices and v not in ps.choices):
                     problems.append({'where': f'{where}.params.{k}', 'message': f'invalid {k}={v!r}',

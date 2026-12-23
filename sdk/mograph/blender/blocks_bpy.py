@@ -23,19 +23,22 @@ def _vadd(a, b):
 
 def _palette():
     return {
-        'concrete': L.material('blk_concrete', '#cfc6b5', rough=0.82, noise=0.09, noise_scale=8.0),
-        'slab': L.material('blk_slab', '#c3b9a7', rough=0.84, noise=0.08, noise_scale=7.0),
-        'plinth': L.material('blk_plinth', '#bbb19f', rough=0.86, noise=0.07, noise_scale=5.0),
+        'concrete': L.material('blk_concrete', '#c1bbaf', rough=0.82, noise=0.09, noise_scale=8.0),
+        'slab': L.material('blk_slab', '#b7b0a3', rough=0.84, noise=0.08, noise_scale=7.0),
+        'plinth': L.material('blk_plinth', '#b0aa9e', rough=0.86, noise=0.07, noise_scale=5.0),
         'steel': L.material('blk_steel', '#6a7780', rough=0.34, metal=0.84, noise=0.04, noise_scale=18.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#252a30', rough=0.38, metal=0.65),
         'glass': L.material('blk_glass', '#2e4350', rough=0.06, metal=0.12, alpha=0.78),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
         'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
-        'wood': L.material('blk_wood', '#c99b6d', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
+        'wood': L.material('blk_wood', '#b0906f', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
         'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82, emit=0.35),
         'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65, transmission=0.90, ior=1.333),
+        'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
+        'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
+                                    transmission=0.90, veins='#e6fbff'),
         'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333),
         'neoprene': L.material('blk_neoprene', '#1f2328', rough=0.88, metal=0.05),
         'teal_steel': L.material('blk_teal_steel', '#0a8a77', rough=0.34, metal=0.52, noise=0.03, noise_scale=14.0),
@@ -237,6 +240,31 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
             elif gh > 0.3:
                 use_balc = p.get('balconies', True) and s > 0
                 balc_faces = {v.strip() for v in str(p.get('balcony_faces', 'n,s,e,w')).split(',')}
+                styles = dict(tuple(t.strip() for t in v.split(':', 1))
+                              for v in str(p.get('face_styles', '')).split(',') if ':' in v)
+
+                def _balcony_on(face):
+                    if s == 0:
+                        return False
+                    return styles[face] == 'balcony' if face in styles else use_balc and face in balc_faces
+
+                def _panel_bay(tag_name, pos_x, pos_y, span, along_x, sign_out, slot):
+                    def put(name, offset, width, depth, height, z, mat, inward):
+                        x = pos_x + offset if along_x else pos_x - sign_out * inward
+                        y = pos_y - sign_out * inward if along_x else pos_y + offset
+                        size = (width, depth, height) if along_x else (depth, width, height)
+                        ctx.add(L.box(f'{bid}_{name}_{tag_name}', _vadd(at, (x, y, z)), size, mats[mat], bevel=0.004),
+                                bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
+                    full = win_h - 0.015
+                    if not slot:
+                        put('panel', 0.0, span - 0.015, 0.12, full, win_z, 'concrete', 0.04)
+                        return
+                    ww = min(0.42, span * 0.3)
+                    side = (span - ww) / 2
+                    for sg in (-1, 1):
+                        put(f'panel{sg}', sg * (ww + side) / 2, side - 0.008, 0.12, full, win_z, 'concrete', 0.04)
+                    put('slot', 0.0, ww, 0.025, full, win_z, 'glass', 0.13)
+                    put('slotbar', 0.0, ww, 0.05, 0.05, z_bot + win_h * 0.34, 'frame', 0.12)
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
@@ -273,7 +301,10 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             mx = (gx[i] + gx[i + 1]) / 2
                             is_c = (i == 0 or i == len(gx) - 2)
                             is_fc = (abs(y_val - fc_y) < 1e-4) and (abs(gx[i] - fc_x) < 1e-4 or abs(gx[i + 1] - fc_x) < 1e-4)
-                            fb = use_balc and stag in balc_faces
+                            fb = _balcony_on(stag)
+                            if styles.get(stag) in ('narrow', 'wall'):
+                                _panel_bay(f'{stag}{s}_{i}', mx, y_val, span, True, sign_y, styles[stag] == 'narrow')
+                                continue
                             lo = 0.35 if fb and i == 0 else 0.0
                             hi = 0.35 if fb and i == len(gx) - 2 else 0.0
                             _add_bay(f'{stag}{s}_{i}', mx + (lo - hi) / 2, y_val, span - lo - hi, True, fb and is_c, is_fc, sign_y)
@@ -284,12 +315,15 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             my = (gy[j] + gy[j + 1]) / 2
                             is_c = (j == 0 or j == len(gy) - 2)
                             is_fc = (abs(x_val - fc_x) < 1e-4) and (abs(gy[j] - fc_y) < 1e-4 or abs(gy[j + 1] - fc_y) < 1e-4)
-                            fb = use_balc and stag in balc_faces
+                            fb = _balcony_on(stag)
+                            if styles.get(stag) in ('narrow', 'wall'):
+                                _panel_bay(f'{stag}{s}_{j}', x_val, my, span, False, sign_x, styles[stag] == 'narrow')
+                                continue
                             lo = 0.35 if fb and j == 0 else 0.0
                             hi = 0.35 if fb and j == len(gy) - 2 else 0.0
                             _add_bay(f'{stag}{s}_{j}', x_val, my + (lo - hi) / 2, span - lo - hi, False, fb and is_c, is_fc, sign_x)
                 # behind the deepest glazing plane, or the backing swallows the recessed windows
-                inset = 1.8 if use_balc else 1.15
+                inset = 1.8 if any(map(_balcony_on, 'nsew')) else 1.15
                 in_w, in_d = max(0.4, sw - inset), max(0.4, sd - inset)
                 ctx.add(L.box(f'{bid}_back_s{s}', _vadd(at, (cx, cy, z_bot + col_h / 2 + 0.004)),
                               (in_w, in_d, col_h - 0.04), mats['interior_dark'], bevel=0.0),
@@ -710,8 +744,16 @@ def _build_acrylic_pool(ctx, bid, at, p, mats):
         ctx.add(L.box(f'{bid}_u_bot', _vadd(at, (cx, 0, bt / 2)), (0.06, W + 0.02, bt + 0.02), edge_mat, bevel=0.004), bid, f'{bid}.rim')
         ctx.add(L.box(f'{bid}_u_n', _vadd(at, (cx, W / 2 - wt / 2, bt + in_h / 2)), (0.06, wt + 0.02, in_h), edge_mat, bevel=0.004), bid, f'{bid}.rim')
         ctx.add(L.box(f'{bid}_u_s', _vadd(at, (cx, -W / 2 + wt / 2, bt + in_h / 2)), (0.06, wt + 0.02, in_h), edge_mat, bevel=0.004), bid, f'{bid}.rim')
+    if not hi_edge:                                   # polished edges, as in the Three.js builder
+        e = 0.045
+        for sy in (-1, 1):
+            for tag, y, z in (('top_o', W / 2, H), ('top_i', W / 2 - wt, H), ('bot', W / 2, 0.0)):
+                ctx.add(L.box(f'{bid}_edge_{tag}_{sy}', _vadd(at, (0, sy * y, z)), (L_len, e, e), mats['acrylic_rim'], bevel=0.0), bid, f'{bid}.rim')
+            for sx in (-1, 1):
+                ctx.add(L.box(f'{bid}_edge_post_{sx}_{sy}', _vadd(at, (sx * L_len / 2, sy * W / 2, H / 2)), (e, e, H), mats['acrylic_rim'], bevel=0.0), bid, f'{bid}.rim')
     water_len = L_len - 0.08 if cutaway else L_len - 2 * wt - 0.04
     ctx.add(L.box(f'{bid}_water', _vadd(at, (0, 0, bt + water_h / 2)), (water_len, in_w - 0.02, water_h), mats['water'], bevel=0.005), bid, f'{bid}.water')
+    ctx.add(L.box(f'{bid}_water_surface', _vadd(at, (0, 0, bt + water_h + 0.006)), (water_len, in_w - 0.02, 0.008), mats['water_surface'], bevel=0.0), bid, f'{bid}.water')
     if p.get('steps', True) and L_len > 4.0:
         n_steps, step_d = 4, 0.36
         step_h = (water_h * 0.78) / n_steps
