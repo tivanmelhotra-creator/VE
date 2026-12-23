@@ -130,6 +130,12 @@ class RefPointsTest(unittest.TestCase):
         self.assertIn('ref-points', ref_diff.next_step(self.project))
         ref_pose.run(self.project, apply=True)
         self.assertIn('match-refs', ref_diff.next_step(self.project))
+        solved = self.project / 'build' / 'ref_points' / 'ref_points_report.json'
+        report = json.loads(solved.read_text(encoding='utf-8'))
+        solved.write_text(json.dumps(dict(report, status='CHECK', unwritten=[])), encoding='utf-8')
+        self.assertIn('match-refs', ref_diff.next_step(self.project))        # a miss must not loop forever
+        solved.write_text(json.dumps(dict(report, status='CHECK', unwritten=['S01'])), encoding='utf-8')
+        self.assertIn('fix the points', ref_diff.next_step(self.project))
 
     def test_no_references_no_reference_step(self):
         (self.refs / 'S01.png').unlink()

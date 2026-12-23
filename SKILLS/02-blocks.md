@@ -41,6 +41,18 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `acrylic_pool` | `size`=[10.0, 3.2, 2.8], `wall_thick`=0.2, `bottom_thick`=0.3, `water_level`=0.82 | `walls` `bottom` `water` `steps` `rim` | `center` `surface` `left_end` `right_end` `soffit` |
 | `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `role`=restraint, `slide_axis`=x | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
 
+## Building options (to match a reference)
+`rc_building` facade. Bays are counted from -x on s/n faces and from -y on e/w faces.
+- `face_styles`="s:balcony|tall|tall,e:small|wall|narrow": one style per face, or one per bay with `|`. Styles: `balcony` `window` `tall` `narrow` `small` `wall`.
+- `ground_h` taller ground floor. `bands`="1,2,2,3" floor groups bottom-up (sum = `storeys`). `piers`=true continuous columns.
+- `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. `railing_open_sides`="e" (side that meets a pool).
+- `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton.
+
+`penthouse`: `door_side` e/w/n/s, `doors` 1 or 2, `window_w` glazed share of the front, `roof_hatch`=true.
+
+`acrylic_pool`: `steps_end` both/w/e, `coping` stone edge where sunk in a deck, `cutaway`=true section view, `highlight_edges`, `caustics_drop` (-1 auto, 0 off).
+A pool placed into a roof deck cuts its own recess; do not cut the building yourself.
+
 ## One good example
 ```json
 {"id": "brace", "type": "x_brace", "at": [0, 0, 0], "params": {"bay": [[-3, -2.6], [-3, 0]], "storeys": 2}}

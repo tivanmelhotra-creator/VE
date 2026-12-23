@@ -847,13 +847,15 @@ def next_step(project: Path) -> str | None:
     report_path = project / 'build' / 'ref_diff' / 'ref_vs_render_report.json'
     if not any(points.values()) and not report_path.is_file():
         if not points_path.is_file():
-            return f'read the camera from the reference — run: {cmd} ref-points {at}'
+            return ('put one block per visible object in world.blocks (rough sizes are fine, they get solved), '
+                    f'then run: {cmd} ref-points {at}')
         return (f'open build/ref_points/grid_<shot>.jpg and mark 8+ corners per shot in {points_path}, '
                 f'then run: {cmd} ref-points {at}')
     if any(points.values()):
         if not solved.is_file() or changed(points_path) > changed(solved):
             return f'solve the marked points — run: {cmd} ref-points {at} --apply'
-        if json.loads(solved.read_text(encoding='utf-8')).get('status') == 'CHECK':
+        # a camera that was written but misses is judged by match-refs; only a missing camera stops here
+        if json.loads(solved.read_text(encoding='utf-8')).get('unwritten'):
             return (f'fix the points listed in {solved} (look at overlay_<shot>.jpg), then run: '
                     f'{cmd} ref-points {at} --apply')
     if not report_path.is_file():

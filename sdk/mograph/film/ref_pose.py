@@ -766,8 +766,9 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
             worst = sorted(fit['errors'], key=lambda e: -e['px'])[:3]
             lines += [f'  {advice(e)}' for e in worst]
             if len(points) >= SOUND_POINTS:
-                lines.append('  if every mark is right, no camera can make this picture (common with AI '
-                             'references): put that part in checklist.json as "ref_error" and go on')
+                lines.append('  if every mark is right, no camera can make this picture (common with AI references): '
+                             'remove the marks on the impossible part (keep 8+), list it in checklist.json as '
+                             '"ref_error" with the reason, and tell the user')
         image = out / f'overlay_{sid}.jpg'
         overlay_image(ref, fit, fit['points'], resolved_blocks, frame_size).save(image, quality=90)
         files.append(str(image))
@@ -784,6 +785,7 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
                 lines.append(f'  {sid}: {exc}')
         fits[sid] = fit
 
+    unwritten = [sid for sid, f in fits.items() if unsound(f)]
     if apply:
         engine, boxes = {}, {}
         solved = compiler.Film(compiler.read(project), compiler.timing.load_words(project))
@@ -801,6 +803,7 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
             if cam['clipped']:
                 lines.append(f'{sid}: camera NOT written: this framing is outside the engine limits')
                 status = 'CHECK'
+                unwritten.append(sid)
                 continue
             engine[sid] = cam
             if box:
@@ -820,9 +823,11 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
     if todo:
         lines.append(f'no points yet for: {", ".join(s["id"] for s, _ in todo)} (grid images written)')
     lines.append('next: look at each overlay (coloured boxes = your model). ' + (
-        'Fix the listed points or block sizes and run again.' if status == 'CHECK' else
+        'Fix the listed points or block sizes and run again.' if unwritten else
+        'Fix the listed points or block sizes and run again; if they are right, run match-refs --fit-camera --apply.'
+        if status == 'CHECK' else
         'Where a box edge leaves the picture\'s edge the model is wrong there. Then run match-refs --fit-camera --apply.'))
-    report = {'status': status, 'lines': lines, 'files': files,
+    report = {'status': status, 'unwritten': unwritten, 'lines': lines, 'files': files,
               'fits': {sid: {k: v for k, v in f.items() if k not in ('world', 'points')} for sid, f in fits.items()}}
     (out / 'ref_points_report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
