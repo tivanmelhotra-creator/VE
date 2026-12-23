@@ -24,6 +24,13 @@ class TestSection7Cleanup(unittest.TestCase):
             "projects/maghale",
             "sdk/projects/raw01",
             "pnpm-workspace.yaml",
+            "sdk/examples",
+            "sdk/templates",
+            "sdk/tests/legacy_maghale",
+            "sdk/memory_and_prompts",
+            "sdk/CRAFT_REPOS_ANALYSIS.md",
+            "sdk/REFERENCE_ANALYSIS.md",
+            "work/input/brief_v14.md",
         ]
         for rel in removed:
             self.assertFalse((ROOT / rel).exists(), f"{rel} should have been removed")
@@ -43,6 +50,11 @@ class TestSection7Cleanup(unittest.TestCase):
         td = (ROOT / "docs" / "TASTE.md").read_text(encoding="utf-8")
         self.assertIn("first-principles", ag.lower())
         self.assertIn("first-principles", td.lower())
+
+
+    def test_fonts_directory_intact(self):
+        fonts = list((ROOT / "sdk" / "fonts").glob("*.ttf"))
+        self.assertGreater(len(fonts), 50, "sdk/fonts must remain untouched")
 
 
 if __name__ == "__main__":
