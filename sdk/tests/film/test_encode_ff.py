@@ -1,4 +1,5 @@
 """T3-10: FFmpeg encoding and ffprobe audio probing without bpy."""
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,14 +12,14 @@ sys.path.insert(0, str(ROOT / "sdk"))
 
 class TestEncodeFF(unittest.TestCase):
     def test_import_without_bpy(self):
-        # Ensure mograph.film.encode_ff imports cleanly with no bpy in sys.modules
-        from mograph.film import encode_ff
-        self.assertTrue(hasattr(encode_ff, "find_ffmpeg"))
-        self.assertTrue(hasattr(encode_ff, "ffmpeg_encode"))
-        self.assertTrue(hasattr(encode_ff, "audio_seconds"))
-        self.assertTrue(hasattr(encode_ff, "verify"))
-        self.assertTrue(hasattr(encode_ff, "encode"))
-        self.assertNotIn("bpy", sys.modules)
+        # fresh interpreter: other tests in this process may already have imported bpy
+        code = ("import sys; from mograph.film import encode_ff as e; "
+                "assert all(hasattr(e, n) for n in "
+                "('find_ffmpeg', 'ffmpeg_encode', 'audio_seconds', 'verify', 'encode')); "
+                "assert 'bpy' not in sys.modules")
+        res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             env={**os.environ, "PYTHONPATH": str(ROOT / "sdk")})
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_audio_seconds_via_ffprobe(self):
         from mograph.film import encode_ff
