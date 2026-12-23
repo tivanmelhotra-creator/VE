@@ -1,4 +1,4 @@
-"""python3 -m mograph.film new | compile | doctor | sheet | render | package | blocks-doc  <project>   (PYTHONPATH=sdk)
+"""python3 -m mograph.film new | compile | doctor | sheet | ref-points | match-refs | render | package | blocks-doc  <project>   (PYTHONPATH=sdk)
 
 Blender steps use BLENDER_BIN, else VE_BPY_PYTHON / this Python when it can import bpy."""
 import argparse
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import blocks, compiler, doctor, ref_diff, sheet
+from . import blocks, compiler, doctor, ref_diff, ref_pose, sheet
 
 SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
@@ -68,7 +68,7 @@ def main(argv=None):
     p_new.add_argument('--engine', choices=('three', 'blender'),
                        help='render target engine (required): three or blender')
     sub.add_parser('blocks-doc', help='print Markdown block table from blocks.py')
-    for name in ('compile', 'doctor', 'sheet', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
+    for name in ('compile', 'doctor', 'sheet', 'ref-points', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
         p = sub.add_parser(name)
         p.add_argument('project')
         if name == 'doctor':
@@ -79,6 +79,13 @@ def main(argv=None):
         if name == 'sheet':
             p.add_argument('--modes', default='draft,turbo')
             p.add_argument('--out', help='folder for the sheets (default <project>/build/qa)')
+        if name == 'ref-points':
+            p.add_argument('--refs', help='folder with the reference images and points.json')
+            p.add_argument('--out', help='output folder (default <project>/build/ref_points)')
+            p.add_argument('--sizes', metavar='SHOT', help='also solve block sizes/positions from this shot')
+            p.add_argument('--apply', action='store_true', help='write cameras (and --sizes results) into film.json')
+            p.add_argument('--height', metavar='BLOCK=M', help='with --sizes: known height(s), comma separated; the first one sets the scale')
+            p.add_argument('--unwrap', help='comma-separated block.face to flatten and measure, e.g. tower.right')
         if name == 'match-refs':
             p.add_argument('--refs', help='folder containing lookdev reference images')
             p.add_argument('--map', dest='ref_map', help='comma-separated shot_id=path pairs')
@@ -188,6 +195,15 @@ def main(argv=None):
             wav = align_bridge.voice_project(project, provider=args.provider, voice=args.voice, lang=args.lang)
             print(f'synthesized narration -> {wav}')
             print(f'next: python3 -m mograph.film align {project}')
+        elif args.command == 'ref-points':
+            res = ref_pose.run(project, refs_dir=args.refs, out_dir=args.out, sizes=args.sizes, apply=args.apply,
+                               height=args.height,
+                               unwrap=[x.strip() for x in (args.unwrap or '').split(',') if x.strip()])
+            print(res['status'])
+            for path in res['files']:
+                print(f'  image: {path}')
+            print('\n'.join(res['lines']))
+            return {'FIT': 0, 'NEEDS_POINTS': 2, 'CHECK': 2}[res['status']]
         elif args.command == 'match-refs':
             explicit = {}
             if args.ref_map:
@@ -266,9 +282,9 @@ def main(argv=None):
         print(f'could not run: {exc}', file=sys.stderr)
         return 2
     except ValueError as exc:
-        if args.command != 'match-refs':
+        if args.command not in ('match-refs', 'ref-points'):
             raise
-        print(f'match-refs: {exc}', file=sys.stderr)
+        print(f'{args.command}: {exc}', file=sys.stderr)
         return 1
     except compiler.CompileError as exc:
         for p in exc.problems:

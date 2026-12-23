@@ -26,7 +26,7 @@ import re
 import time
 from pathlib import Path
 
-from . import camera, compiler, doctor, three_film
+from . import camera, compiler, doctor, three_film, ref_pose
 
 IMG_EXTS = {'.png', '.jpg', '.jpeg', '.webp'}
 CHECKLIST = 'checklist.json'
@@ -633,13 +633,14 @@ def _apply_cameras(project: Path, fits: dict, resolved: dict) -> None:
             continue
         _, az, el, _ = camera.GRAMMAR[raw['grammar']]
         _, e = _ref_frame(resolved[raw['id']])
+        digits = 2 if fit.get('exact') else 1
         for key, default in (('az', az), ('el', el)):
             a, b = raw.get(key, default)
-            raw[key] = [round(fit[key] - (b - a) * e, 1), round(fit[key] + (b - a) * (1 - e), 1)]
+            raw[key] = [round(fit[key] - (b - a) * e, digits), round(fit[key] + (b - a) * (1 - e), digits)]
         raw['el'] = [max(MIN_ELEVATION, min(camera.MAX_ELEVATION, v)) for v in raw['el']]
         raw['lens'] = fit['lens']
         z, x, y = fit.get('frame') or (1.0, 0.0, 0.0)
-        if abs(z - 1) > .02 or abs(x) > .01 or abs(y) > .01:
+        if fit.get('exact') or abs(z - 1) > .02 or abs(x) > .01 or abs(y) > .01:
             raw['frame'] = [z, x, y]
         else:
             raw.pop('frame', None)
@@ -866,8 +867,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
     pairs, unused = _resolve_pairs(compiled['render']['shots'], refs_dir, explicit_map or {})
     if not pairs:
         raise ValueError('No reference images matched to shots. Pass --refs <dir> or --map shot_id=path.')
-    film = compiler.read(project)
-    resolved = {s['id']: s for s in camera.resolve_shots(film)}
+    # Film, not the raw JSON: shots may target blocks, whose targets only exist after expansion
+    resolved = {s['id']: s for s in compiler.Film(compiler.read(project), compiler.timing.load_words(project)).shots}
     w, h = compiled['meta']['size']
     size = (540, 960) if h >= w else (960, 540)
     at = {shot['id']: _ref_frame(resolved[shot['id']])[0] for shot, _ in pairs}
@@ -878,10 +879,17 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
     def open_ref(path):
         return _fit(Image.open(path).convert('RGB'), size)
 
+    # marked points (refs/points.json) give the camera directly and say where the model is off
+    marked = ref_pose.load_points((refs_dir.parent if refs_dir.is_file() else refs_dir) / ref_pose.POINTS_FILE)
+    by_points = {shot['id']: ref_pose.shot_fit(compiled, shot['id'], ref_path, marked[shot['id']])
+                 for shot, ref_path in pairs
+                 if marked.get(shot['id']) and not resolved[shot['id']].get('slide')}
+
     fits, pending = {}, []
     if fit:
-        fits, pending = _fit_all(compiled, project, pairs, resolved, mask_of, out / 'fit_cache.json',
-                                 fit_budget, progress)
+        fits, pending = _fit_all(compiled, project, [p for p in pairs if p[0]['id'] not in by_points], resolved,
+                                 mask_of, out / 'fit_cache.json', fit_budget, progress)
+        fits.update(by_points)
         if apply and fits:
             _apply_cameras(project, fits, resolved)
             compiled = compiler.compile_project(project)
@@ -948,6 +956,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
                      f'(found {v:.0%})' for name, v in m['accents'].items() if v < MIN_ACCENT_RECALL]
         if m['score'] < min_score:
             blockers.append(f'{sid}: pixel score {m["score"]} < {min_score:g}')
+    blockers += [f'{sid}: model is {f["rms_px"]} px off the marked points - ' + '; '.join(f['misses'])
+                 for sid, f in by_points.items() if f['misses']]
     blockers += [f'reference not used by any shot: {p.name}' for p in unused]
     blockers += arch_errors
     guessed = [] if explicit_map else _guessed_pairs(pairs)

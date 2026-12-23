@@ -789,6 +789,53 @@ def validate_blocks(film: dict) -> list[dict]:
     return problems
 
 
+def solid_box(kind: str, p: dict) -> Box:
+    """The visible volume of a block (local metres): what corner names such as front_left_top refer to.
+
+    front = -y, back = +y, left = -x, right = +x, i.e. as seen from az = 0.  `bounds` is padded for camera
+    framing; this follows the geometry the engines build.
+    """
+    if kind == 'rc_building':
+        gx, gy = p['grid_x'], p['grid_y']
+        h = p['storeys'] * p['storey_h'] + (0.38 if p['roof'] else 0.0)        # parapet top
+        return ((min(gx) - 0.25, min(gy) - 0.25, 0.0), (max(gx) + 0.25, max(gy) + 0.25, h))
+    if kind == 'penthouse':
+        w, d, h = p['size']
+        return ((-w / 2 - 0.08, -d / 2 - 0.08, 0.0), (w / 2 + 0.08, d / 2 + 0.08, h + 0.15))
+    if kind == 'plinth':
+        w, d = p['size']
+        return ((-w / 2, -d / 2, -p['height']), (w / 2, d / 2, 0.0))
+    if kind in ('acrylic_pool', 'primitive'):
+        w, d, h = p['size']
+        return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+    return REGISTRY[kind].bounds(p)
+
+SIZEABLE = ('rc_building', 'penthouse', 'plinth', 'acrylic_pool', 'primitive')
+
+def place_box(kind: str, p: dict, box: Box) -> tuple[list[float], dict]:
+    """Inverse of solid_box: (at, changed params) that make the block fill the world `box`."""
+    lo, hi = box
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    w, d, h = (hi[i] - lo[i] for i in range(3))
+    r = lambda v: round(float(v), 2)
+    if kind == 'rc_building':
+        changes, centre = {}, []
+        for key, span in (('grid_x', w - 0.5), ('grid_y', d - 0.5)):
+            grid = p[key]
+            mid, old = (min(grid) + max(grid)) / 2, max(grid) - min(grid)
+            k = max(span, 0.5) / old if old > 1e-6 else 1.0
+            changes[key] = [r(mid + (g - mid) * k) for g in grid]
+            centre.append(mid)
+        changes['storey_h'] = r(min(4.0, max(1.2, (h - (0.38 if p['roof'] else 0.0)) / p['storeys'])))
+        return [r(cx - centre[0]), r(cy - centre[1]), r(lo[2])], changes
+    if kind == 'penthouse':
+        return [r(cx), r(cy), r(lo[2])], {'size': [r(w - 0.16), r(d - 0.16), r(h - 0.15)]}
+    if kind == 'plinth':
+        return [r(cx), r(cy), r(hi[2])], {'size': [r(w), r(d)], 'height': r(h)}
+    if kind in ('acrylic_pool', 'primitive'):
+        return [r(cx), r(cy), r(lo[2])], {'size': [r(w), r(d), r(h)]}
+    raise ValueError(f'block type {kind} has no solvable size')
+
 def expand_world_blocks(film: dict) -> tuple[dict, list[dict]]:
     """Compute world-space bounds and anchors for all world.blocks.
 

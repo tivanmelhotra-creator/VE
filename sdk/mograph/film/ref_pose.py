@@ -1,0 +1,649 @@
+"""Camera and block sizes from points marked on a reference image.
+
+Whoever reads the reference (a person or a small model) only has to say "this spot of the picture is that
+corner of that block"; the geometry is solved here.  Recipe: SKILLS/05-review.md.
+
+<refs>/points.json:
+    {"S01": [{"at": "tower.front_left_top", "ref": [0.21, 0.33]},     # ref: fractions of the image
+             {"at": [0.0, -2.0, 0.0], "px": [512, 1400]}]}            # px: pixels of the image
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+from . import blocks, camera, compiler
+
+POINTS_FILE = 'points.json'
+MIN_POINTS = 5
+GOOD_RMS = 12.0          # px on a 1080 px wide frame
+
+CORNERS = {f'{fb}_{lr}_{tb}': (ix, iy, iz)
+           for iy, fb in enumerate(('front', 'back')) for ix, lr in enumerate(('left', 'right'))
+           for iz, tb in enumerate(('base', 'top'))}
+CORNERS.update({'top_center': (.5, .5, 1), 'base_center': (.5, .5, 0)})
+FACES = ('front', 'back', 'left', 'right', 'top')
+
+# ------------------------------------------------------------------ input
+def load_points(path: Path) -> dict:
+    """{shot id: [point, ...]}; missing file -> {}. Keys starting with "_" are comments."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f'{path} is not valid JSON: {exc}') from None
+    data = data.get('shots', data) if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        raise ValueError(f'{path}: expected {{"S01": [{{"at": "block.corner", "ref": [u, v]}}, ...]}}')
+    return {k: v for k, v in data.items() if not k.startswith('_')}
+
+def letterbox(image_size, frame_size):
+    """(scale, dx, dy) that place a reference of any shape on the render frame (as match-refs does)."""
+    (ow, oh), (w, h) = image_size, frame_size
+    k = min(w / ow, h / oh)
+    return k, (w - ow * k) / 2, (h - oh * k) / 2
+
+def resolve_points(entries, resolved_blocks, image_size, frame_size, shot_id) -> list[dict]:
+    """Validated points with world position and frame-pixel target. Errors say what to write instead."""
+    by_id = {b['id']: b for b in resolved_blocks}
+    k, dx, dy = letterbox(image_size, frame_size)
+    out = []
+    if not isinstance(entries, list):
+        raise ValueError(f'points {shot_id}: expected a list of points')
+    for i, e in enumerate(entries):
+        where = f'points {shot_id}[{i}]'
+        if not isinstance(e, dict) or 'at' not in e or ('ref' in e) == ('px' in e):
+            raise ValueError(f'{where}: need "at" and exactly one of "ref" [0..1, 0..1] or "px" [x, y]')
+        xy = e.get('ref', e.get('px'))
+        if not (isinstance(xy, list) and len(xy) == 2 and all(isinstance(v, (int, float)) for v in xy)):
+            raise ValueError(f'{where}: "ref"/"px" must be two numbers, got {xy!r}')
+        if 'ref' in e:
+            if not all(-0.5 <= v <= 1.5 for v in xy):
+                raise ValueError(f'{where}: "ref" is a fraction of the image (0..1), got {xy}; use "px" for pixels')
+            xy = [xy[0] * image_size[0], xy[1] * image_size[1]]
+        point = {'target': (xy[0] * k + dx, xy[1] * k + dy), 'block': None, 'corner': None}
+        at = e['at']
+        if isinstance(at, list) and len(at) == 3:
+            point.update(name=f'({", ".join(f"{v:g}" for v in at)})', world=tuple(float(v) for v in at))
+        else:
+            bid, _, key = str(at).rpartition('.')
+            block = by_id.get(bid)
+            if block is None:
+                raise ValueError(f'{where}: no block {bid!r} in "{at}" (blocks: {", ".join(by_id) or "none"}; '
+                                 'write "<block id>.<corner>")')
+            if key in CORNERS:
+                lo, hi = blocks.solid_box(block['type'], block['params'])
+                world = tuple(block['at'][a] + lo[a] + (hi[a] - lo[a]) * CORNERS[key][a] for a in range(3))
+                point.update(block=bid, corner=CORNERS[key])
+            elif key in block['anchors']:
+                world = tuple(block['anchors'][key])
+            else:
+                raise ValueError(f'{where}: unknown corner {key!r}; use one of {", ".join(CORNERS)}'
+                                 f' or an anchor: {", ".join(block["anchors"]) or "none"}')
+            point.update(name=str(at), world=world)
+        out.append(point)
+    if len(out) < MIN_POINTS:
+        raise ValueError(f'points {shot_id}: {len(out)} points, need at least {MIN_POINTS} (8+ is better)')
+    return out
+
+# ------------------------------------------------------------------ solver
+def project(pose: dict, world, frame_size):
+    """(N, 2) frame pixels and (N,) depths of world points for pose {az, el, lens, loc}."""
+    import numpy as np
+    w, h = frame_size
+    right, up, fwd = (np.array(v) for v in camera.basis(pose['az'], pose['el']))
+    d = np.asarray(world, dtype=float) - np.asarray(pose['loc'])
+    z = d @ fwd
+    f = h * pose['lens'] / camera.SENSOR_H
+    safe = np.maximum(z, 1e-3)
+    xy = np.stack([w / 2 + f * (d @ right) / safe, h * (0.5 + camera.SHIFT_Y) - f * (d @ up) / safe], 1)
+    return xy, z
+
+def _lm(fn, x, iterations):
+    import numpy as np
+    r = fn(x)
+    cost, lam = r @ r, 1e-3
+    for _ in range(iterations):
+        jac = np.empty((len(r), len(x)))
+        for j in range(len(x)):
+            step = np.zeros(len(x))
+            step[j] = 1e-5
+            jac[:, j] = (fn(x + step) - r) / 1e-5
+        a, g = jac.T @ jac, jac.T @ r
+        while lam < 1e9:
+            move = np.linalg.solve(a + lam * np.diag(np.diag(a) + 1e-9), -g)
+            r2 = fn(x + move)
+            c2 = r2 @ r2
+            if c2 < cost:
+                done = cost - c2 < 1e-9 * (cost + 1e-12)
+                x, r, cost, lam = x + move, r2, c2, max(lam / 8, 1e-7)
+                if done:
+                    return x, cost
+                break
+            lam *= 8
+        else:
+            break
+    return x, cost
+
+def _solid(b):
+    """World box of the visible volume of a resolved block."""
+    lo, hi = blocks.solid_box(b['type'], b['params'])
+    return [b['at'][i] + lo[i] for i in range(3)], [b['at'][i] + hi[i] for i in range(3)]
+
+def _supporter(b, resolved_blocks):
+    """The block this one stands on (its base is on that top), else None."""
+    lo, hi = _solid(b)
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    for other in resolved_blocks:
+        a, c = _solid(other)
+        if other['id'] != b['id'] and abs(c[2] - lo[2]) < 0.75 and a[0] <= cx <= c[0] and a[1] <= cy <= c[1]:
+            return other['id']
+    return None
+
+def _size_variables(points, resolved_blocks, heights=None):
+    """(unknowns per marked block, scale block, warnings, blocks whose marks cannot be used).
+
+    Only what the picture can determine is solved.  Width needs a left and a right mark, depth a front and a
+    back mark.  Height needs a base and a top mark; with one level only, that level's height must be known
+    (ground, the top of a plinth, or the block it stands on), else the block could be at any depth: it is
+    left untouched and the warning says which mark to add.  A picture has no size of its own, so one block
+    (the first of `heights`, else the best marked one) keeps its position and height and sets the scale.
+    """
+    heights = heights or {}
+    by_id = {b['id']: b for b in resolved_blocks}
+    seen = {}
+    for p in points:
+        if p['block'] and by_id[p['block']]['type'] in blocks.SIZEABLE:
+            s = seen.setdefault(p['block'], (set(), set(), set(), []))
+            for axis in range(3):
+                s[axis].add(p['corner'][axis])
+            s[3].append(p)
+    for bid in heights:
+        if bid not in seen:
+            raise ValueError(f'--height {bid}: mark corners of that block first (marked: {", ".join(seen) or "none"})')
+    if not seen:
+        return {}, None, [], set()
+    keep = next(iter(heights)) if heights else max(seen, key=lambda b: ({0, 1} <= seen[b][2], len(seen[b][3])))
+    out, warnings, unused = {}, [], set()
+    for bid in sorted(seen, key=lambda b: _solid(by_id[b])[0][2]):           # supports before what they carry
+        ix, iy, iz, _ = seen[bid]
+        b = by_id[bid]
+        lo, hi = _solid(b)
+        value = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]
+        if bid in heights:
+            value[5] = float(heights[bid])
+        support = _supporter(b, resolved_blocks)
+        mode = 'hang' if hi[2] <= 0.01 else 'ground' if lo[2] <= 0.01 else 'stacked' if support else 'free'
+        if mode == 'stacked' and support in unused:
+            mode = 'free'
+        both = {0, 1} <= iz
+        if bid != keep and not both and bid not in heights:
+            if not ((mode == 'ground' and 0 in iz) or (mode == 'hang' and 1 in iz) or mode == 'stacked'):
+                unused.add(bid)
+                warnings.append(f'{bid}: NOT solved and its marks ignored - from one level alone it could be at any '
+                                f'depth. Also mark a {"base" if 1 in iz else "top"} corner of it, or add '
+                                f'--height {bid}=<metres>')
+                continue
+            warnings.append(f'{bid}: height kept at {value[5]:.1f} m (mark a base and a top corner to solve it)')
+        free = [True, True, mode == 'free', True, True, both and bid not in heights]
+        for axis, sides, label, ask in ((3, ix, 'width', 'a left and a right corner'),
+                                        (4, iy, 'depth', 'a front and a back corner')):
+            if not {0, 1} <= sides:
+                free[axis] = False
+                warnings.append(f'{bid}: {label} kept as it is (to solve it mark {ask} of {bid})')
+        if bid == keep:
+            free[0] = free[1] = free[2] = free[5] = False
+        sigma = [3.0, 3.0, 1.0] + [0.35 * v + 0.5 for v in value[3:]]
+        out[bid] = {'value': value, 'sigma': sigma, 'free': free, 'mode': mode, 'support': support,
+                    'top': hi[2], 'gap': lo[2] - _solid(by_id[support])[1][2] if support else 0.0}
+    return out, keep, warnings, unused
+
+def solve(points: list[dict], frame_size, resolved_blocks=(), sizes=False, start=None, heights=None) -> dict:
+    """Best {az, el, lens, loc, rms, errors, boxes} for the marked points.
+
+    With sizes=True the marked blocks' position and size are unknowns too (see _size_variables).
+    """
+    import numpy as np
+    w, h = frame_size
+    variables, keep, notes, unused = (_size_variables(points, resolved_blocks, heights) if sizes
+                                      else ({}, None, [], set()))
+    points = [p for p in points if p['block'] not in unused]
+    if len(points) < MIN_POINTS:
+        raise ValueError('not enough usable marks: ' + '; '.join(notes))
+    target = np.array([p['target'] for p in points])
+    tops = {b['id']: _solid(b)[1][2] for b in resolved_blocks}
+    free = [(bid, i) for bid, v in variables.items() for i in range(6) if v['free'][i]]
+    base_world = np.array([p['world'] for p in points], dtype=float)
+
+    def boxes_of(extra):
+        boxes = {bid: list(v['value']) for bid, v in variables.items()}
+        for (bid, i), value in zip(free, extra):
+            boxes[bid][i] = value
+        done = set()
+
+        def settle(bid):                       # base height: fixed, hanging below its top, or on the supporter
+            if bid in done:
+                return
+            done.add(bid)
+            v, box = variables[bid], boxes[bid]
+            if v['mode'] == 'hang':
+                box[2] = v['top'] - box[5]
+            elif v['mode'] == 'stacked':
+                under = v['support']
+                if under in boxes:
+                    settle(under)
+                    box[2] = boxes[under][2] + boxes[under][5] + v['gap']
+                else:
+                    box[2] = tops[under] + v['gap']
+
+        for bid in boxes:
+            settle(bid)
+        return boxes
+
+    def world_of(extra):
+        if not variables:
+            return base_world
+        boxes, world = boxes_of(extra), base_world.copy()
+        for n, p in enumerate(points):
+            if p['block'] in boxes:
+                cx, cy, z0, bw, bd, bh = boxes[p['block']]
+                ix, iy, iz = p['corner']
+                world[n] = (cx + (ix - .5) * bw, cy + (iy - .5) * bd, z0 + iz * bh)
+        return world
+
+    def pose_of(x):
+        return {'az': x[0], 'el': max(-45.0, min(camera.MAX_ELEVATION, x[1])),
+                'lens': math.exp(max(2.7, min(6.2, x[2]))), 'loc': x[3:6]}
+
+    def residual(x):
+        xy, depth = project(pose_of(x), world_of(x[6:]), frame_size)
+        prior = [(x[6 + n] - variables[bid]['value'][i]) / variables[bid]['sigma'][i] * 3.0
+                 for n, (bid, i) in enumerate(free)]
+        weak = [(x[2] - math.log(90)) * 6.0, max(0.0, x[1] - camera.MAX_ELEVATION) * 50,
+                max(0.0, -45.0 - x[1]) * 50]
+        return np.concatenate([(xy - target).ravel(), np.maximum(0.5 - depth, 0) * 1000, prior, weak])
+
+    initial = [variables[bid]['value'][i] for bid, i in free]
+
+    def guess(az, el, lens):
+        """Camera that puts the points' centre and spread where the picture has them."""
+        right, up, fwd = (np.array(v) for v in camera.basis(az, el))
+        centre = base_world.mean(0)
+        rel = base_world - centre
+        spread = math.hypot((rel @ right).std(), (rel @ up).std())
+        f = h * lens / camera.SENSOR_H
+        dist = f * spread / max(math.hypot(*target.std(0)), 1.0)
+        mx, my = target.mean(0)
+        loc = centre - fwd * dist - right * (mx - w / 2) * dist / f - up * (h * (.5 + camera.SHIFT_Y) - my) * dist / f
+        return np.array([az, el, math.log(lens), *loc, *initial])
+
+    if start is None:
+        tries = [_lm(residual, guess(az, el, lens), 20)
+                 for az in range(-180, 180, 30) for el in (8, 30, 60) for lens in (60, 120)]
+    else:
+        tries = [(np.array([start['az'], start['el'], math.log(start['lens']), *start['loc'], *initial]), 0)]
+        tries[0] = _lm(residual, tries[0][0], 40)
+    tries.sort(key=lambda t: t[1])
+    x, _ = _lm(residual, tries[0][0], 120)
+    pose = pose_of(x)
+    world = world_of(x[6:])
+    xy, _ = project(pose, world, frame_size)
+    errors = xy - target
+    scale = 1080 / w
+    out = {'az': float((pose['az'] + 180) % 360 - 180), 'el': float(pose['el']), 'lens': float(pose['lens']),
+           'loc': [float(v) for v in pose['loc']],
+           'rms': float(math.sqrt((errors ** 2).sum(1).mean())) * scale,
+           'errors': [{'name': p['name'], 'px': float(math.hypot(*e)) * scale, 'dx': float(e[0]) * scale,
+                       'dy': float(e[1]) * scale} for p, e in zip(points, errors)],
+           'world': [[float(v) for v in row] for row in world],
+           'boxes': {}, 'warnings': notes, 'scale_block': keep, 'points': points}
+    solved = boxes_of(x[6:])
+    anchor = max(solved, key=lambda b: solved[b][3] * solved[b][4], default=None)     # plinth, else largest
+    shift = [variables[anchor]['value'][i] - solved[anchor][i] for i in (0, 1)] if anchor else [0.0, 0.0]
+    out['loc'] = [out['loc'][0] + shift[0], out['loc'][1] + shift[1], out['loc'][2]]
+    out['world'] = [[p[0] + shift[0], p[1] + shift[1], p[2]] for p in out['world']]
+    for bid, v in solved.items():
+        cx, cy, z0, bw, bd, bh = v
+        cx, cy = cx + shift[0], cy + shift[1]
+        out['boxes'][bid] = ((cx - bw / 2, cy - bd / 2, z0), (cx + bw / 2, cy + bd / 2, z0 + bh))
+    sv = np.linalg.svd(base_world - base_world.mean(0), compute_uv=False)
+    if sv[-1] < 0.03 * sv[0]:
+        out['warnings'].append('all points lie on one flat plane: add corners at another depth (a side or back '
+                               'corner), otherwise the lens is only a guess')
+    return out
+
+def suspect(points, fit, frame_size) -> str | None:
+    """The one point whose removal explains most of the error (a wrong click or a wrong name), if any."""
+    if fit['rms'] <= GOOD_RMS or len(points) <= MIN_POINTS + 1:
+        return None
+    placed = [dict(p, world=tuple(w)) for p, w in zip(points, fit['world'])]
+    best = min(((solve(placed[:i] + placed[i + 1:], frame_size, start=fit)['rms'], p['name'])
+                for i, p in enumerate(placed)))
+    return best[1] if best[0] < 0.4 * fit['rms'] else None
+
+def advice(error: dict) -> str:
+    """Where the model's point lands relative to the marked spot, in words."""
+    sides = [f'{abs(error[k]):.0f} px {a if error[k] > 0 else b}'
+             for k, a, b in (('dx', 'right', 'left'), ('dy', 'low', 'high')) if abs(error[k]) >= 3]
+    return f'{error["name"]}: model is {" and ".join(sides) or "on the spot"}'
+
+# ------------------------------------------------------------------ engine camera
+def to_shot(shot_points, fit: dict) -> dict:
+    """{az, el, lens, frame} whose solved-and-reframed camera is exactly the fitted one."""
+    points = [tuple(p) for p in shot_points]
+    az, el = round(fit['az'], 2), round(fit['el'], 2)
+    right, up, fwd = camera.basis(az, el)
+    centre, _ = camera.sphere(points)
+    want = camera.dot(camera.sub(centre, fit['loc']), fwd)
+    lo, hi = 1.0, 20000.0
+    for _ in range(60):        # the solved camera moves back as its lens grows: find the one at this depth
+        mid = math.sqrt(lo * hi)
+        if camera.dot(camera.sub(centre, camera.solve(points, az, el, mid).loc), fwd) < want:
+            lo = mid
+        else:
+            hi = mid
+    lens = round(lo, 2)
+    base = camera.solve(points, az, el, lens)
+    delta = camera.sub(fit['loc'], base.loc)
+    height = camera.dot(camera.sub(centre, base.loc), fwd) * camera.SENSOR_H / fit['lens']
+    raw = (fit['lens'] / lens, -camera.dot(delta, right) / (height * camera.ASPECT), camera.dot(delta, up) / height)
+    frame = [round(max(a, min(b, v)), 4) for v, (a, b) in zip(raw, camera.FRAME_LIMITS)]
+    return {'az': az, 'el': el, 'lens': lens, 'frame': frame, 'exact': True,
+            'clipped': any(abs(v - f) > 1e-3 for v, f in zip(raw, frame))}
+
+def shot_fit(compiled: dict, shot_id: str, ref_path, entries) -> dict:
+    """The camera of one marked reference, plus how well the model's geometry agrees with the marks."""
+    from PIL import Image
+    frame_size = tuple(compiled['meta']['size'])
+    shot = next(s for s in compiled['render']['shots'] if s['id'] == shot_id)
+    with Image.open(ref_path) as image:
+        size = image.size
+    points = resolve_points(entries, compiled['render']['blocks'], size, frame_size, shot_id)
+    fit = solve(points, frame_size, compiled['render']['blocks'])
+    misses = []
+    if fit['rms'] > GOOD_RMS:
+        wrong = suspect(points, fit, frame_size)
+        misses = ([f're-check {wrong} (spot or corner name)'] if wrong else []) + \
+            [advice(e) for e in sorted(fit['errors'], key=lambda e: -e['px'])[:3]]
+    camera_of_shot = to_shot(shot['points'], fit)
+    camera_of_shot.pop('clipped')
+    return {**camera_of_shot, 'method': 'points', 'rms_px': round(fit['rms'], 1), 'misses': misses}
+
+# ------------------------------------------------------------------ pictures the agent reads
+def canvas(ref_path, frame_size):
+    """The reference on the render frame."""
+    from PIL import Image
+    from . import ref_diff
+    return ref_diff._fit(Image.open(ref_path).convert('RGB'), tuple(frame_size))
+
+def grid_image(ref_path):
+    """The reference with a labelled 0.1 grid, to read "ref" coordinates from."""
+    from PIL import Image, ImageDraw
+    im = Image.open(ref_path).convert('RGB')
+    k = 1400 / max(im.size)
+    im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    draw = ImageDraw.Draw(im, 'RGBA')
+    for i in range(1, 20):
+        t = i / 20
+        major = i % 2 == 0
+        colour = (255, 0, 160, 170 if major else 70)
+        draw.line([(t * im.width, 0), (t * im.width, im.height)], fill=colour)
+        draw.line([(0, t * im.height), (im.width, t * im.height)], fill=colour)
+        if major:
+            for xy in ((t * im.width + 2, 2), (2, t * im.height + 1)):
+                draw.rectangle([xy, (xy[0] + 20, xy[1] + 11)], fill=(255, 255, 255, 220))
+                draw.text(xy, f'{t:.1f}', fill=(150, 0, 90))
+    return im
+
+def overlay_image(ref_path, fit, points, resolved_blocks, frame_size):
+    """Model boxes (coloured wires) and marked vs model points drawn over the reference."""
+    from PIL import ImageDraw
+    im = canvas(ref_path, frame_size)
+    draw = ImageDraw.Draw(im)
+    colours = ((0, 190, 255), (255, 140, 0), (0, 200, 90), (220, 0, 220), (250, 210, 0))
+    for n, b in enumerate(resolved_blocks):
+        if b['id'] in fit['boxes']:
+            lo, hi = fit['boxes'][b['id']]
+        else:
+            lo, hi = blocks.solid_box(b['type'], b['params'])
+            lo, hi = [b['at'][i] + lo[i] for i in range(3)], [b['at'][i] + hi[i] for i in range(3)]
+        corner = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        xy, depth = project(fit, corner, frame_size)
+        if (depth <= 0).any():
+            continue
+        colour = colours[n % len(colours)]
+        for i in range(8):
+            for bit in (1, 2, 4):
+                if i < i ^ bit:
+                    draw.line([tuple(xy[i]), tuple(xy[i ^ bit])], fill=colour, width=3)
+        draw.text(tuple(xy[1] + (4, -14)), b['id'], fill=colour)
+    model, _ = project(fit, fit['world'], frame_size)
+    for p, (x, y) in zip(points, model):
+        tx, ty = p['target']
+        draw.ellipse([tx - 7, ty - 7, tx + 7, ty + 7], outline=(255, 255, 255), width=3)
+        draw.line([(tx, ty), (x, y)], fill=(255, 0, 0), width=3)
+        draw.line([(x - 6, y - 6), (x + 6, y + 6)], fill=(255, 0, 0), width=3)
+        draw.line([(x - 6, y + 6), (x + 6, y - 6)], fill=(255, 0, 0), width=3)
+    return im
+
+def unwrap_image(ref_path, fit, block, face, frame_size, px_per_m=60):
+    """One face of a block, cut out of the reference and flattened: floors and bays can be counted and
+    measured in metres.  Black lines = metres; red lines = the model's current storey lines."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    if face not in FACES:
+        raise ValueError(f'unknown face {face!r}: use one of {", ".join(FACES)}')
+    if block['id'] in fit['boxes']:
+        lo, hi = fit['boxes'][block['id']]
+    else:
+        lo, hi = blocks.solid_box(block['type'], block['params'])
+        lo, hi = [block['at'][i] + lo[i] for i in range(3)], [block['at'][i] + hi[i] for i in range(3)]
+    x0, y0, z0, x1, y1, z1 = *lo, *hi
+    tl, tr, bl, normal = {                      # as seen from outside that face
+        'front': ((x0, y0, z1), (x1, y0, z1), (x0, y0, z0), (0, -1, 0)),
+        'back': ((x1, y1, z1), (x0, y1, z1), (x1, y1, z0), (0, 1, 0)),
+        'right': ((x1, y0, z1), (x1, y1, z1), (x1, y0, z0), (1, 0, 0)),
+        'left': ((x0, y1, z1), (x0, y0, z1), (x0, y1, z0), (-1, 0, 0)),
+        'top': ((x0, y1, z1), (x1, y1, z1), (x0, y0, z1), (0, 0, 1)),
+    }[face]
+    br = tuple(tr[i] + bl[i] - tl[i] for i in range(3))
+    if sum(normal[i] * (fit['loc'][i] - (tl[i] + br[i]) / 2) for i in range(3)) <= 0:
+        raise ValueError(f'the {face} face of {block["id"]} is not visible in this reference')
+    wm, hm = math.dist(tl, tr), math.dist(tl, bl)
+    px_per_m = min(px_per_m, 1400 / max(wm, hm))
+    size = (max(2, round(wm * px_per_m)), max(2, round(hm * px_per_m)))
+    source, _ = project(fit, [tl, tr, br, bl], frame_size)
+    rows, rhs = [], []
+    for (u, v), (x, y) in zip(((0, 0), (size[0], 0), size, (0, size[1])), source):
+        rows += [[u, v, 1, 0, 0, 0, -x * u, -x * v], [0, 0, 0, u, v, 1, -y * u, -y * v]]
+        rhs += [x, y]
+    coefficients = np.linalg.solve(np.array(rows, float), np.array(rhs, float))
+    im = canvas(ref_path, frame_size).transform(size, Image.PERSPECTIVE, tuple(coefficients), Image.BICUBIC,
+                                               fillcolor=(255, 0, 255))
+    pad = 34
+    out = Image.new('RGB', (size[0] + pad * 2, size[1] + pad * 2), 'white')
+    out.paste(im, (pad, pad))
+    draw = ImageDraw.Draw(out)
+    step = 1 if max(wm, hm) <= 24 else 2
+    for m in range(0, int(wm) + 1, step):
+        x = pad + m * px_per_m
+        draw.line([(x, pad - 8), (x, pad + 6)], fill=(0, 0, 0), width=2)
+        draw.line([(x, pad + size[1] - 6), (x, pad + size[1] + 8)], fill=(0, 0, 0), width=2)
+        draw.text((x - 3, pad - 22), str(m), fill=(0, 0, 0))
+    for m in range(0, int(hm) + 1, step):
+        y = pad + size[1] - m * px_per_m
+        draw.line([(pad - 8, y), (pad + 6, y)], fill=(0, 0, 0), width=2)
+        draw.text((6, y - 6), str(m), fill=(0, 0, 0))
+    if block['type'] == 'rc_building' and face != 'top':
+        sh = block['params']['storey_h'] if block['id'] not in fit['boxes'] else (
+            (hm - (0.38 if block['params']['roof'] else 0)) / block['params']['storeys'])
+        for s in range(1, int(block['params']['storeys']) + 1):
+            y = pad + size[1] - s * sh * px_per_m
+            draw.line([(pad, y), (pad + size[0], y)], fill=(230, 30, 30), width=1)
+            draw.text((pad + size[0] + 3, y - 6), f's{s}', fill=(200, 0, 0))
+    return out
+
+# ------------------------------------------------------------------ the command
+def _template(resolved_blocks, shot_ids) -> dict:
+    ids = [b['id'] for b in resolved_blocks] or ['BLOCK']
+    return {'_how': f'For every shot list 8+ spots you can see: "at" = "<block>.<corner>" and "ref" = [u, v] '
+                    f'read from grid_<shot>.jpg. Blocks: {", ".join(ids)}. Corners: {", ".join(CORNERS)} '
+                    '(front = the side facing az 0, left = its left). Use both top and base corners and two '
+                    'different depths.',
+            **{sid: [] for sid in shot_ids}}
+
+def _size_changes(film: dict, boxes: dict, resolved_blocks) -> list[str]:
+    """Write solved boxes into `film` (in place); blocks standing on a resized one move with it."""
+    by_id = {b['id']: b for b in resolved_blocks}
+    entries = {e['id']: e for e in film['world']['blocks']}
+    changes = []
+    for bid, box in boxes.items():
+        block = by_id[bid]
+        at, params = blocks.place_box(block['type'], block['params'], box)
+        if max(abs(a - b) for a, b in zip(at, block['at'])) > 0.03:
+            changes.append(f'{bid}: at {[round(v, 2) for v in block["at"]]} -> {at}')
+            entries[bid]['at'] = at
+        for key, value in params.items():
+            old = block['params'][key]
+            diff = max(abs(a - b) for a, b in zip(value, old)) if isinstance(value, list) else abs(value - old)
+            if diff > 0.03:
+                changes.append(f'{bid}: {key} {old} -> {value}')
+                entries[bid].setdefault('params', {})[key] = value
+    for block in resolved_blocks:
+        under = _supporter(block, resolved_blocks)
+        if block['id'] in boxes or under not in boxes:
+            continue
+        lo, hi = _solid(by_id[under])
+        new_lo, new_hi = boxes[under]
+        move = [(new_lo[i] + new_hi[i] - lo[i] - hi[i]) / 2 for i in (0, 1)] + [new_hi[2] - hi[2]]
+        if max(map(abs, move)) > 0.03:
+            entries[block['id']]['at'] = [round(a + m, 2) for a, m in zip(block['at'], move)]
+            changes.append(f'{block["id"]}: moved with {under} -> at {entries[block["id"]]["at"]}')
+    return changes
+
+def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None, sizes: str | None = None,
+        apply: bool = False, unwrap: list[str] | None = None, height: str | None = None) -> dict:
+    """The `ref-points` command. Returns {status: NEEDS_POINTS | FIT | CHECK, lines, files}."""
+    from PIL import Image
+    from . import ref_diff
+
+    project = Path(project).resolve()
+    refs_dir = Path(refs_dir).resolve() if refs_dir else project / 'assets' / 'refs'
+    out = Path(out_dir).resolve() if out_dir else project / 'build' / 'ref_points'
+    out.mkdir(parents=True, exist_ok=True)
+    compiled = compiler.compile_project(project, with_plates=False)
+    frame_size = tuple(compiled['meta']['size'])
+    pairs, _ = ref_diff._resolve_pairs(compiled['render']['shots'], refs_dir, {})
+    if not pairs:
+        raise ValueError(f'no reference images in {refs_dir}: put them there, named S01.png, S02.png, ...')
+    points_path = refs_dir / POINTS_FILE
+    marked = load_points(points_path)
+    lines, files = [], []
+    unknown = [sid for sid in marked if sid not in [s['id'] for s in compiled['render']['shots']]]
+    if unknown:
+        raise ValueError(f'{points_path}: unknown shot id(s) {", ".join(unknown)}')
+    todo = [(shot, ref) for shot, ref in pairs if not marked.get(shot['id'])]
+    for shot, ref in todo:
+        grid = out / f'grid_{shot["id"]}.jpg'
+        grid_image(ref).save(grid, quality=90)
+        files.append(str(grid))
+    if not points_path.is_file():
+        template = _template(compiled['render']['blocks'], [s['id'] for s, _ in pairs])
+        points_path.write_text(json.dumps(template, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    ready = [(shot, ref) for shot, ref in pairs if marked.get(shot['id'])]
+    if not ready:
+        return {'status': 'NEEDS_POINTS', 'files': files, 'lines': [
+            f'next: open each grid image, then fill {points_path} (its "_how" line says how) and run again']}
+
+    def prepared(shot, ref, resolved_blocks):
+        with Image.open(ref) as image:
+            size = image.size
+        return resolve_points(marked[shot['id']], resolved_blocks, size, frame_size, shot['id'])
+
+    if height and not sizes:
+        raise ValueError('--height only works together with --sizes <shot>')
+    heights = {}
+    for item in filter(None, (height or '').split(',')):
+        bid, _, metres = item.strip().partition('=')
+        try:
+            heights[bid] = float(metres)
+        except ValueError:
+            raise ValueError(f'--height {item!r}: write <block id>=<metres>, e.g. tower=14') from None
+    if sizes:
+        pick = [(s, r) for s, r in ready if s['id'] == sizes]
+        if not pick:
+            raise ValueError(f'--sizes {sizes}: that shot has no marked points')
+        points = prepared(*pick[0], compiled['render']['blocks'])
+        fit = solve(points, frame_size, compiled['render']['blocks'], sizes=True, heights=heights)
+        film = json.loads((project / 'film.json').read_text(encoding='utf-8'))
+        changes = _size_changes(film, fit['boxes'], compiled['render']['blocks'])
+        if apply:
+            (project / 'film.json').write_text(json.dumps(film, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+            compiled = compiler.compile_project(project, with_plates=False)
+        lines.append(f'block sizes from {sizes} ({"written to film.json" if apply else "suggested, add --apply"}):')
+        lines += [f'  {c}' for c in changes] or ['  no change needed']
+        lines += [f'  warning: {w}' for w in fit['warnings']]
+        if fit['scale_block']:
+            lo, hi = fit['boxes'][fit['scale_block']]
+            lines.append(f'  scale: {fit["scale_block"]} is {hi[2] - lo[2]:.1f} m high (a picture has no size of '
+                         f'its own; if you know better add --height {fit["scale_block"]}=<metres>)')
+
+    fits, status = {}, 'FIT'
+    resolved_blocks = compiled['render']['blocks']
+    shots = {s['id']: s for s in compiled['render']['shots']}
+    for shot, ref in ready:
+        sid = shot['id']
+        preview_sizes = bool(sizes) and sid == sizes and not apply
+        points = prepared(shot, ref, resolved_blocks)
+        fit = solve(points, frame_size, resolved_blocks, sizes=preview_sizes,
+                    heights=heights if preview_sizes else None)
+        lines.append(f'{sid}: {len(points)} points, error {fit["rms"]:.1f} px  '
+                     f'(az {fit["az"]:.1f}, el {fit["el"]:.1f}, lens {fit["lens"]:.0f})')
+        lines += [f'  warning: {w}' for w in fit['warnings']]
+        if fit['rms'] > GOOD_RMS:
+            status = 'CHECK'
+            wrong = suspect(points, fit, frame_size)
+            if wrong:
+                lines.append(f'  most likely mistake: re-check the spot or the corner name of {wrong}')
+            worst = sorted(fit['errors'], key=lambda e: -e['px'])[:3]
+            lines += [f'  {advice(e)}' for e in worst]
+        image = out / f'overlay_{sid}.jpg'
+        overlay_image(ref, fit, fit['points'], resolved_blocks, frame_size).save(image, quality=90)
+        files.append(str(image))
+        for item in unwrap or []:
+            bid, _, face = item.rpartition('.')
+            block = next((b for b in resolved_blocks if b['id'] == bid), None)
+            if block is None:
+                raise ValueError(f'--unwrap {item}: write <block id>.<face> (faces: {", ".join(FACES)})')
+            try:
+                flat = out / f'face_{sid}_{bid}_{face}.jpg'
+                unwrap_image(ref, fit, block, face, frame_size).save(flat, quality=92)
+                files.append(str(flat))
+            except ValueError as exc:
+                lines.append(f'  {sid}: {exc}')
+        fits[sid] = fit
+
+    if apply:
+        engine = {}
+        solved = compiler.Film(compiler.read(project), compiler.timing.load_words(project))
+        resolved = {s['id']: s for s in solved.shots}
+        for sid, fit in fits.items():
+            if resolved[sid].get('slide'):
+                lines.append(f'{sid}: sliding shot, camera not written')
+                continue
+            engine[sid] = to_shot(shots[sid]['points'], fit)
+            if engine[sid]['clipped']:
+                lines.append(f'{sid}: the reference framing is outside shot.frame limits; use a wider target')
+        ref_diff._apply_cameras(project, engine, resolved)
+        lines.append(f'cameras written to film.json: {", ".join(engine)}')
+    if todo:
+        lines.append(f'no points yet for: {", ".join(s["id"] for s, _ in todo)} (grid images written)')
+    lines.append('next: look at each overlay (coloured boxes = your model). ' + (
+        'Fix the listed points or block sizes and run again.' if status == 'CHECK' else
+        'Where a box edge leaves the picture\'s edge the model is wrong there. Then run match-refs --fit-camera --apply.'))
+    report = {'status': status, 'lines': lines, 'files': files,
+              'fits': {sid: {k: v for k, v in f.items() if k not in ('world', 'points')} for sid, f in fits.items()}}
+    (out / 'ref_points_report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    return report
