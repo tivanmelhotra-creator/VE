@@ -223,9 +223,9 @@ export function makeWaterRippleMaps(T, { size = 256, repeat = [3, 2], seed = 71 
       // Deep turquoise trough to crisp specular foam crest variation
       const crest = Math.pow(Math.max(0, h - 0.54) / 0.46, 1.65);
       const trough = Math.max(0, 0.54 - h) / 0.54;
-      albedo[idx] = clampByte(62 - trough * 24 + crest * 165);
-      albedo[idx + 1] = clampByte(168 - trough * 32 + crest * 78);
-      albedo[idx + 2] = clampByte(198 - trough * 24 + crest * 52);
+      albedo[idx] = clampByte(92 - trough * 30 + crest * 150);
+      albedo[idx + 1] = clampByte(160 - trough * 34 + crest * 85);
+      albedo[idx + 2] = clampByte(174 - trough * 28 + crest * 70);
       albedo[idx + 3] = 255;
     }
   }

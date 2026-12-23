@@ -39,6 +39,8 @@ def _palette():
         'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82, emit=0.35),
         'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65, transmission=0.90, ior=1.333),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
+        'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
+        'stone': L.material('blk_stone', '#d8d3c6', rough=0.8),
         'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
                                     transmission=0.90, veins='#e6fbff'),
         'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333),
@@ -577,15 +579,23 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     mid_pos = (mid, fixed, r_base + r_h * 0.52) if axis == 'x' else (fixed, mid, r_base + r_h * 0.52)
                     top_sz = (length, r_t, r_t) if axis == 'x' else (r_t, length, r_t)
                     mid_sz = (length, r_t * 0.7, r_t * 0.7) if axis == 'x' else (r_t * 0.7, length, r_t * 0.7)
-                    ctx.add(L.box(f'{bid}_rrail_{nm}_{si}', _vadd(at, top_pos), top_sz, mats['frame'], bevel=0.003),
+                    glass = p.get('railing_style', 'glass') != 'metal'
+                    metal = mats['steel'] if glass else mats['frame']
+                    ctx.add(L.box(f'{bid}_rrail_{nm}_{si}', _vadd(at, top_pos), top_sz, metal, bevel=0.003),
                             bid, f'{bid}.roof', f'{bid}.railing')
-                    ctx.add(L.box(f'{bid}_rrail_{nm}m_{si}', _vadd(at, mid_pos), mid_sz, mats['frame'], bevel=0.002),
-                            bid, f'{bid}.roof', f'{bid}.railing')
+                    if glass:
+                        g_pos = (mid, fixed, r_base + r_h * 0.48) if axis == 'x' else (fixed, mid, r_base + r_h * 0.48)
+                        g_sz = (length, 0.016, r_h * 0.86) if axis == 'x' else (0.016, length, r_h * 0.86)
+                        ctx.add(L.box(f'{bid}_rglass_{nm}_{si}', _vadd(at, g_pos), g_sz, mats['balcony_glass'], bevel=0.0),
+                                bid, f'{bid}.roof', f'{bid}.railing')
+                    else:
+                        ctx.add(L.box(f'{bid}_rrail_{nm}m_{si}', _vadd(at, mid_pos), mid_sz, metal, bevel=0.002),
+                                bid, f'{bid}.roof', f'{bid}.railing')
                     n_posts = max(2, int(round(length / 1.35)) + 1)
                     for pi in range(n_posts):
                         c = s0 + length * (pi / (n_posts - 1))
                         p_pos = (c, fixed, r_base + r_h / 2) if axis == 'x' else (fixed, c, r_base + r_h / 2)
-                        ctx.add(L.box(f'{bid}_rpost_{nm}_{si}_{pi}', _vadd(at, p_pos), (r_t, r_t, r_h), mats['frame'], bevel=0.002),
+                        ctx.add(L.box(f'{bid}_rpost_{nm}_{si}_{pi}', _vadd(at, p_pos), (r_t, r_t, r_h), metal, bevel=0.002),
                                 bid, f'{bid}.roof', f'{bid}.railing')
 
 
@@ -659,6 +669,9 @@ def _build_penthouse(ctx, bid, at, p, mats):
                              'opening': [0.0, oz, ow, oh], 'fill': 'glass',
                              'recess': 0.05, 'frame': 0.04}, mats,
                             name_prefix=f'{bid}_front', extra_tags=(f'{bid}.window',))
+    if p.get('roof_hatch'):
+        ctx.add(L.box(f'{bid}_hatch', _vadd(at, (0.0, d * 0.08, h + 0.21)), (w * 0.42, d * 0.2, 0.12),
+                      mats['concrete'], bevel=0.01), bid, f'{bid}.roof')
     if p.get('door', True):
         side = p.get('door_side', 'e')
         count = max(1, min(2, int(p.get('doors', 1))))
@@ -918,7 +931,7 @@ def _build_chart3d(ctx, bid, at, p, mats):
         x = -w / 2 + step * (i + 0.5)
         _add_indexed(ctx, counts, L.box(f'{bid}_bar_{i}', _vadd(at, (x, 0.0, 0.08 + max(0.05, vh) / 2)), (step * 0.65, 0.28, max(0.05, vh)), mats['roles'][p['role']], bevel=0.01), bid, 'bars')
 
-def _build_acrylic_pool(ctx, bid, at, p, mats):
+def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
     L_len, W, H = p['size']
     wt, bt = float(p['wall_thick']), float(p['bottom_thick'])
     w_lvl = max(0.1, min(0.96, float(p['water_level'])))
@@ -952,15 +965,37 @@ def _build_acrylic_pool(ctx, bid, at, p, mats):
     ctx.add(L.box(f'{bid}_water', _vadd(at, (0, 0, bt + water_h / 2)), (water_len, in_w - 0.02, water_h), mats['water'], bevel=0.005), bid, f'{bid}.water')
     ctx.add(L.box(f'{bid}_water_surface', _vadd(at, (0, 0, bt + water_h + 0.006)), (water_len, in_w - 0.02, 0.008), mats['water_surface'], bevel=0.0), bid, f'{bid}.water')
     if p.get('steps', True) and L_len > 4.0:
-        n_steps, step_d = 4, 0.36
-        step_h = (water_h * 0.78) / n_steps
+        n_steps, step_d = 5, 0.34
+        step_h = (water_h * 0.96) / n_steps
         only = {'w': -1, 'e': 1}.get(p.get('steps_end'))
         for d_sgn in (d for d in ((1,) if cutaway else (-1, 1)) if only in (None, d)):
             for k in range(n_steps):
                 sh_k = step_h * (n_steps - k)
                 sx = d_sgn * (L_len / 2 - wt - step_d * (k + 0.5) - 0.02)
-                ctx.add(L.box(f'{bid}_step_{d_sgn}_{k}', _vadd(at, (sx, 0, bt + sh_k / 2)), (step_d - 0.01, in_w - 0.06, sh_k), mats['concrete'], bevel=0.006), bid, f'{bid}.steps')
+                ctx.add(L.box(f'{bid}_step_{d_sgn}_{k}', _vadd(at, (sx, 0, bt + sh_k / 2)), (step_d - 0.04, in_w - 0.06, sh_k), mats['pool_tile'], bevel=0.006), bid, f'{bid}.steps')
+    if p.get('coping', True):
+        _pool_coping(ctx, bid, at, (L_len, W, H), mats, all_blocks)
 
+
+def _pool_coping(ctx, bid, at, size, mats, all_blocks):
+    """Stone edge where the pool is sunk into a roof deck (mirrors the Three.js builder)."""
+    L_len, W, H = size
+    cw, ch, z = 0.28, 0.08, at[2] + H + 0.012 - 0.04 + 0.02
+    for blk in all_blocks:
+        if blk['type'] != 'rc_building':
+            continue
+        bx0, bx1, by0, by1, _, bz1 = _block_world_aabb(blk)
+        x0, x1 = max(bx0 + 0.3, at[0] - L_len / 2), min(bx1 - 0.3, at[0] + L_len / 2)
+        y0, y1 = max(by0 + 0.3, at[1] - W / 2), min(by1 - 0.3, at[1] + W / 2)
+        if x1 - x0 < 0.3 or y1 - y0 < 0.3 or bz1 < at[2]:
+            continue
+        for k, y in (('s', at[1] - W / 2 - cw / 2), ('n', at[1] + W / 2 + cw / 2)):
+            ctx.add(L.box(f'{bid}_coping_{blk["id"]}_{k}', ((x0 + x1) / 2, y, z), (x1 - x0, cw, ch), mats['stone'],
+                          bevel=0.006), bid, f'{bid}.rim')
+        for k, x, sg in (('w', at[0] - L_len / 2, -1), ('e', at[0] + L_len / 2, 1)):
+            if bx0 + 0.3 < x < bx1 - 0.3:
+                ctx.add(L.box(f'{bid}_coping_{blk["id"]}_{k}', (x + sg * cw / 2, at[1], z), (cw, W + 2 * cw, ch),
+                              mats['stone'], bevel=0.006), bid, f'{bid}.rim')
 
 def _build_bridge_bearing(ctx, bid, at, p, mats):
     W, D, H = p['size']
@@ -1021,7 +1056,7 @@ def build_blocks(ctx, resolved_blocks):
     mats = _palette()
     for blk in resolved_blocks:
         fn = BUILDERS[blk['type']]
-        if blk['type'] == 'rc_building':
+        if blk['type'] in ('rc_building', 'acrylic_pool'):
             fn(ctx, blk['id'], tuple(blk['at']), blk['params'], mats, resolved_blocks)
         else:
             fn(ctx, blk['id'], tuple(blk['at']), blk['params'], mats)

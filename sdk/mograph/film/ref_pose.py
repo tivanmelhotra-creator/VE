@@ -487,6 +487,94 @@ def unwrap_image(ref_path, fit, block, face, frame_size, px_per_m=60):
     return out
 
 # ------------------------------------------------------------------ the command
+# ------------------------------------------------------------------ look (light and backdrop from the picture)
+_FACE_NORMALS = {'front': (0.0, 0), 'right': (90.0, 1), 'back': (180.0, 2), 'left': (-90.0, 3)}
+
+def _wrap(deg: float) -> float:
+    return (deg + 180) % 360 - 180
+
+def _face_corners(lo, hi, face):
+    x0, y0, z0 = lo
+    x1, y1, z1 = hi
+    a, b = {'front': ((x0, y0), (x1, y0)), 'right': ((x1, y0), (x1, y1)),
+            'back': ((x1, y1), (x0, y1)), 'left': ((x0, y1), (x0, y0))}[face]
+    return [(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)]
+
+def read_backdrop(ref_path) -> dict:
+    """Plain backdrop colour of the top and bottom edge of the reference; an edge covered by the model is skipped."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(ref_path) as image:
+        px = np.asarray(image.convert('RGB'), dtype=float)
+    band = max(4, px.shape[0] // 30)
+    out = {}
+    for key, part in (('top', px[:band]), ('bottom', px[-band:])):
+        part = part.reshape(-1, 3)
+        mid = np.median(part, axis=0)
+        calm = (np.abs(part - mid).max(axis=1) < 16).mean()
+        if calm > 0.75 and mid.mean() > 120:
+            out[key] = '#%02x%02x%02x' % tuple(int(round(v)) for v in mid)
+    return out
+
+def read_light(ref_path, fit, resolved_blocks, frame_size) -> tuple[dict | None, str]:
+    """Light direction from the brightness of two visible faces of the largest plain box (plinth first)."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    pixels = np.asarray(canvas(ref_path, frame_size).convert('L'), dtype=float)
+    w, h = frame_size
+    kinds = ('plinth', 'primitive', 'penthouse', 'rc_building')
+    for block in sorted((b for b in resolved_blocks if b['type'] in kinds),
+                        key=lambda b: (kinds.index(b['type']), b['id'])):
+        lo, hi = _solid(block)
+        seen = []
+        for face, (normal, _) in _FACE_NORMALS.items():
+            if abs(_wrap(fit['az'] - normal)) >= 84:
+                continue
+            xy, depth = project(fit, _face_corners(lo, hi, face), frame_size)
+            if depth.min() <= 0:
+                continue
+            centre = xy.mean(axis=0)
+            poly = [tuple(centre + (p - centre) * 0.86) for p in xy]
+            mask = Image.new('1', (w, h), 0)
+            ImageDraw.Draw(mask).polygon(poly, fill=1)
+            values = pixels[np.asarray(mask)]
+            if values.size >= w * h * 0.0015:
+                seen.append((float(np.percentile(values, 70)), normal, face))
+        if len(seen) < 2:
+            continue
+        seen.sort(reverse=True)
+        (bright, b_normal, b_face), (dim, d_normal, d_face) = seen[0], seen[-1]
+        if bright < dim * 1.07:
+            continue
+        azimuth = _wrap(b_normal - _wrap(d_normal - b_normal) * 0.5)
+        offset = max(-80.0, min(80.0, _wrap(azimuth - fit['az'])))      # a studio key light is never behind
+        azimuth = _wrap(fit['az'] + offset)
+        why = f'{block["id"]}: {b_face} face is {bright / max(dim, 1):.2f}x brighter than {d_face} face'
+        return {'azimuth': round(azimuth), 'elevation': 45}, why
+    return None, 'no box shows two faces of clearly different brightness'
+
+def apply_look(project: Path, ref_path, fit, resolved_blocks, frame_size) -> list[str]:
+    """Write style.light / style.backdrop read from the reference. Values already in film.json are kept."""
+    film = json.loads((project / 'film.json').read_text(encoding='utf-8'))
+    style = film.get('style') or {}
+    lines = []
+    if 'backdrop' not in style:
+        backdrop = read_backdrop(ref_path)
+        if backdrop:
+            style['backdrop'] = backdrop
+            lines.append(f'  backdrop colours {backdrop} -> style.backdrop')
+    if 'light' not in style:
+        light, why = read_light(ref_path, fit, resolved_blocks, frame_size)
+        if light:
+            style['light'] = light
+            lines.append(f'  light azimuth {light["azimuth"]} -> style.light ({why})')
+        else:
+            lines.append(f'  light direction not read: {why}')
+    if lines:
+        film['style'] = style
+        (project / 'film.json').write_text(json.dumps(film, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    return lines
+
 def _template(resolved_blocks, shot_ids) -> dict:
     ids = [b['id'] for b in resolved_blocks] or ['BLOCK']
     return {'_how': f'For every shot list 8+ spots you can see: "at" = "<block>.<corner>" and "ref" = [u, v] '
@@ -649,6 +737,14 @@ def run(project: Path, refs_dir: Path | None = None, out_dir: Path | None = None
                 lines.append(f'{sid}: the reference framing is outside shot.frame limits; use a wider target')
         ref_diff._apply_cameras(project, engine, resolved)
         lines.append(f'cameras written to film.json: {", ".join(engine)}')
+        if fits:
+            # the most accurately solved shot describes the studio best
+            best = min(fits, key=lambda sid: fits[sid]['rms'])
+            look = apply_look(project, dict((s['id'], r) for s, r in ready)[best], fits[best], resolved_blocks,
+                              frame_size)
+            if look:
+                lines.append(f'studio look read from {best} (delete the value to read it again):')
+                lines += look
     if todo:
         lines.append(f'no points yet for: {", ".join(s["id"] for s, _ in todo)} (grid images written)')
     lines.append('next: look at each overlay (coloured boxes = your model). ' + (

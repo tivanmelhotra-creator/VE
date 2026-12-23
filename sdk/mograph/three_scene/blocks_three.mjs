@@ -114,24 +114,26 @@ function makePalette(T) {
       roughness: 0.42,
       metalness: 0.65,
     }),
-    glass: phys('#2e4350', {
+    pool_tile: mat('#e4e6df', 0.6, 0.0),
+    stone: mat('#d8d3c6', 0.8, 0.0),
+    glass: phys('#2b3538', {
       roughness: 0.06,
       metalness: 0.12,
       transparent: true,
       opacity: 0.78,
       clearcoat: 0.9,
       clearcoatRoughness: 0.04,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.0,
       depthWrite: false,
     }),
-    balcony_glass: phys('#7b96a3', {
+    balcony_glass: phys('#93a4a8', {
       roughness: 0.06,
       metalness: 0.05,
       transparent: true,
-      opacity: 0.38,
-      clearcoat: 1.0,
+      opacity: 0.24,
+      clearcoat: 0.6,
       clearcoatRoughness: 0.03,
-      envMapIntensity: 1.35,
+      envMapIntensity: 0.9,
       side: T.DoubleSide,
       depthWrite: false,
     }),
@@ -175,17 +177,17 @@ function makePalette(T) {
       clearcoat: 1.0,
       clearcoatRoughness: 0.03,
       transparent: true,
-      opacity: 0.68,
-      envMapIntensity: 1.6,
+      opacity: 0.52,
+      envMapIntensity: 1.25,
       side: T.DoubleSide,
       depthWrite: false,
     }),
-    water_volume: phys('#2ea4c4', {
+    water_volume: phys('#4a9aab', {
       roughness: 0.08,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.48,
-      envMapIntensity: 1.35,
+      opacity: 0.34,
+      envMapIntensity: 1.0,
       side: T.DoubleSide,
       depthWrite: false,
     }),
@@ -816,15 +818,25 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           const len = s1 - s0;
           const topPos = axis === 'x' ? [mid, fixed, rBase + rH] : [fixed, mid, rBase + rH];
           const midPos = axis === 'x' ? [mid, fixed, rBase + rH * 0.52] : [fixed, mid, rBase + rH * 0.52];
+          const glass = p.railing_style !== 'metal';
+          const metal = glass ? mats.steel : mats.frame;
           const topSz = axis === 'x' ? [len, rT, rT] : [rT, len, rT];
           const midSz = axis === 'x' ? [len, rT * 0.7, rT * 0.7] : [rT * 0.7, len, rT * 0.7];
-          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
-          ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
+          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+          if (glass) {
+            const gPos = axis === 'x' ? [mid, fixed, rBase + rH * 0.48] : [fixed, mid, rBase + rH * 0.48];
+            const gSz = axis === 'x' ? [len, 0.016, rH * 0.86] : [0.016, len, rH * 0.86];
+            const pane = makeBox(T, `${bid}_rglass_${nm}_${si}`, vadd(at, gPos), gSz, mats.balcony_glass);
+            pane.castShadow = false;
+            ctx.add(pane, bid, `${bid}.roof`, `${bid}.railing`);
+          } else {
+            ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+          }
           const nPosts = Math.max(2, Math.round(len / 1.35) + 1);
           for (let i = 0; i < nPosts; i++) {
             const c = s0 + len * (i / (nPosts - 1));
             const pPos = axis === 'x' ? [c, fixed, rBase + rH / 2] : [fixed, c, rBase + rH / 2];
-            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], mats.frame), bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], metal), bid, `${bid}.roof`, `${bid}.railing`);
           }
         });
       }
@@ -913,6 +925,10 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
   ctx.add(makeBox(T, `${bid}_rcurb_s`, vadd(at, [0, -d / 2 + rRimT / 2, h + 0.15 + rRimH / 2]), [w, rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
   ctx.add(makeBox(T, `${bid}_rcurb_e`, vadd(at, [w / 2 - rRimT / 2, 0, h + 0.15 + rRimH / 2]), [rRimT, d - 2 * rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
   ctx.add(makeBox(T, `${bid}_rcurb_w`, vadd(at, [-w / 2 + rRimT / 2, 0, h + 0.15 + rRimH / 2]), [rRimT, d - 2 * rRimT, rRimH], mats.concrete), bid, `${bid}.roof`);
+
+  if (p.roof_hatch) {
+    ctx.add(makeBox(T, `${bid}_hatch`, vadd(at, [0, d * 0.08, h + 0.21]), [w * 0.42, d * 0.2, 0.12], mats.concrete), bid, `${bid}.roof`);
+  }
 
   if (p.door) {
     const side = p.door_side || 'e';
@@ -1270,7 +1286,7 @@ function buildChart3D(T, ctx, bid, at, p, mats) {
   }
 }
 
-function buildAcrylicPool(T, ctx, bid, at, p, mats) {
+function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
   const [L, W, H] = p.size || [10.0, 3.2, 2.8];
   const wt = Number(p.wall_thick ?? 0.20);
   const bt = Number(p.bottom_thick ?? 0.30);
@@ -1381,22 +1397,46 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats) {
 
   // Optional submerged entry steps at pool ends
   if (p.steps !== false && L > 4.0) {
-    const nSteps = 4;
-    const stepD = 0.36;
-    const stepH = (waterH * 0.78) / nSteps;
+    const nSteps = 5;
+    const stepD = 0.34;
+    const stepH = (waterH * 0.96) / nSteps;
     const ends = (cutaway ? [1] : [-1, 1]).filter((d) => ({ w: -1, e: 1 }[p.steps_end] ?? d) === d);
     for (const dir of ends) {
       for (let k = 0; k < nSteps; k++) {
         const sH = stepH * (nSteps - k);
         const sx = dir * (L / 2 - wt - stepD * (k + 0.5) - 0.02);
-        const st = makeBox(T, `${bid}_step_${dir > 0 ? 'e' : 'w'}_${k}`, vadd(at, [sx, 0, bt + sH / 2]), [stepD - 0.01, inW - 0.06, sH], mats.concrete);
+        const st = makeBox(T, `${bid}_step_${dir > 0 ? 'e' : 'w'}_${k}`, vadd(at, [sx, 0, bt + sH / 2]), [stepD - 0.04, inW - 0.06, sH], mats.pool_tile);
         ctx.add(st, bid, `${bid}.steps`);
       }
     }
   }
 
-  // Optional projected water caustics onto concrete plinth / ground below the pool
-  const drop = Number(p.caustics_drop || 0);
+  // Stone coping where the pool is sunk into a roof deck
+  if (p.coping !== false) {
+    const cw = 0.28, ch = 0.08, z = at[2] + H + 0.012 - ch / 2 + 0.02;
+    for (const blk of allBlocks) {
+      if (blk.type !== 'rc_building') continue;
+      const [bx0, bx1, by0, by1, , bz1] = blockWorldAabb(blk);
+      const x0 = Math.max(bx0 + 0.3, at[0] - L / 2), x1 = Math.min(bx1 - 0.3, at[0] + L / 2);
+      const y0 = Math.max(by0 + 0.3, at[1] - W / 2), y1 = Math.min(by1 - 0.3, at[1] + W / 2);
+      if (x1 - x0 < 0.3 || y1 - y0 < 0.3 || bz1 < at[2]) continue;
+      for (const [k, y] of [['s', at[1] - W / 2 - cw / 2], ['n', at[1] + W / 2 + cw / 2]]) {
+        ctx.add(makeBox(T, `${bid}_coping_${blk.id}_${k}`, [(x0 + x1) / 2, y, z], [x1 - x0, cw, ch], mats.stone), bid, `${bid}.rim`);
+      }
+      for (const [k, x, sg] of [['w', at[0] - L / 2, -1], ['e', at[0] + L / 2, 1]]) {
+        if (x > bx0 + 0.3 && x < bx1 - 0.3) {
+          ctx.add(makeBox(T, `${bid}_coping_${blk.id}_${k}`, [x + sg * cw / 2, at[1], z], [cw, W + 2 * cw, ch], mats.stone), bid, `${bid}.rim`);
+        }
+      }
+    }
+  }
+
+  // Projected water caustics on the plinth below (caustics_drop: -1 = find it, 0 = off, else metres)
+  let drop = Number(p.caustics_drop ?? -1);
+  if (drop < 0) {
+    const tops = allBlocks.filter((b) => b.type === 'plinth' && b.at[2] < at[2]).map((b) => b.at[2]);
+    drop = tops.length ? at[2] - Math.max(...tops) : 0;
+  }
   if (drop > 0.1) {
     const dropMat = mats.caustics.clone();
     dropMat.opacity = 0.42;
