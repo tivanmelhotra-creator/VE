@@ -139,7 +139,8 @@ class RefPointsTest(unittest.TestCase):
         few = {'errors': [{}] * 5, 'lens': 490.0, 'rms': 39.0}
         self.assertIn('implausible', ref_pose.unsound(few))
         self.assertIsNone(ref_pose.unsound(dict(few, lens=60.0, rms=4.0)))
-        self.assertIsNone(ref_pose.unsound(dict(few, errors=[{}] * 9)))
+        self.assertIsNone(ref_pose.unsound(dict(few, lens=60.0, errors=[{}] * 9)))
+        self.assertIn('implausible', ref_pose.unsound(dict(few, errors=[{}] * 9)))    # many marks do not excuse it
 
     def test_a_close_up_gets_its_own_target(self):
         compiled, pose = self.truth()

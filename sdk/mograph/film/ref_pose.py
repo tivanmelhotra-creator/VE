@@ -338,13 +338,18 @@ def suspect(points, fit, frame_size) -> str | None:
     return best[1] if best[0] < 0.4 * fit['rms'] else None
 
 def unsound(fit: dict) -> str | None:
-    """Why this camera must not be written: too few marks to tell a wrong camera from a wrong model."""
+    """Why this camera must not be written, else None.
+
+    An implausible lens is always a wrong solve (marks on one plane, or a swapped corner). A large miss is
+    only blamed on the camera when there are too few marks to tell it from a wrong model.
+    """
     n = len(fit['errors'])
-    odd = not SOUND_LENS[0] <= fit['lens'] <= SOUND_LENS[1]
-    if n >= SOUND_POINTS or not (odd or fit['rms'] > GOOD_RMS):
-        return None
-    what = f'lens {fit["lens"]:.0f} mm is implausible' if odd else f'error {fit["rms"]:.0f} px'
-    return f'{what} with only {n} points - mark {SOUND_POINTS}+ spots, on two different sides of a block'
+    if not SOUND_LENS[0] <= fit['lens'] <= SOUND_LENS[1]:
+        return (f'lens {fit["lens"]:.0f} mm is implausible ({n} points) - mark spots on two different sides '
+                'of a block, at two depths, and check the corner names')
+    if n < SOUND_POINTS and fit['rms'] > GOOD_RMS:
+        return f'error {fit["rms"]:.0f} px with only {n} points - mark {SOUND_POINTS}+ spots'
+    return None
 
 def advice(error: dict) -> str:
     """Where the model's point lands relative to the marked spot, in words."""
