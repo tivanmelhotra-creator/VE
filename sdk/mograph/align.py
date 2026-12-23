@@ -13,7 +13,6 @@ from __future__ import annotations
 import difflib
 import json
 
-from .audio import subtitles_from_words
 
 
 def transcribe_words(audio_path, language="fa", model_size="small"):
@@ -33,7 +32,7 @@ def transcribe_words(audio_path, language="fa", model_size="small"):
 def snap_to_script(words, script_text):
     """Replace recognised tokens by the script's tokens (sequence alignment), interpolating timing
     for script words whisper missed. Emphasis markers **x** in the script are preserved as emph."""
-    from .text import parse_markup
+    from .markup import parse_markup
     clean, emph = parse_markup(script_text)
     sw = clean.split()
     rw = [w["w"] for w in words]
@@ -67,6 +66,7 @@ def align_cli(audio_path, script_path=None, out_path=None):
     words = transcribe_words(audio_path)
     if script_path:
         words = snap_to_script(words, open(script_path, encoding="utf-8").read())
+    from .audio import subtitles_from_words  # lazy: pulls in cairo
     subs = subtitles_from_words(words)
     js = json.dumps(subs, ensure_ascii=False, indent=1)
     if out_path:

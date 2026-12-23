@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import wave
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def words_to_timing(raw_words: list[dict]) -> dict:
 
 
 def words_to_draft_subs(raw_words: list[dict], max_words: int = 6, max_dur: float = 3.5) -> list[dict]:
-    """Group aligned words into readable draft subtitle entries {"text","at","end"}."""
+    """Group aligned words into readable draft subtitle entries {"t0","t1","text"} (film.json schema)."""
     norm = words_to_timing(raw_words)["words"]
     subs: list[dict] = []
     cur: list[dict] = []
@@ -32,16 +33,16 @@ def words_to_draft_subs(raw_words: list[dict], max_words: int = 6, max_dur: floa
         ):
             subs.append({
                 "text": " ".join(x["text"] for x in cur),
-                "at": round(cur[0]["start"], 3),
-                "end": round(cur[-1]["end"], 3),
+                "t0": round(cur[0]["start"], 3),
+                "t1": round(cur[-1]["end"], 3),
             })
             cur = []
         cur.append(w)
     if cur:
         subs.append({
             "text": " ".join(x["text"] for x in cur),
-            "at": round(cur[0]["start"], 3),
-            "end": round(cur[-1]["end"], 3),
+            "t0": round(cur[0]["start"], 3),
+            "t1": round(cur[-1]["end"], 3),
         })
     return subs
 
@@ -119,8 +120,9 @@ def synthesize_voice(text: str, out_path: Path, provider: str = "local", voice: 
             pcm, _ = mo_voice._synth_draft(text, {"provider": "draft", "lang": lang})
             mo_voice._write_wav(str(out_path), pcm)
             return str(out_path)
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[VE] WARNING: speech synthesis failed ({exc})", file=sys.stderr)
+    print("[VE] WARNING: no speech engine available - writing SILENT placeholder narration", file=sys.stderr)
     # Deterministic silent/speech-duration WAV fallback when neither Piper nor numpy draft is available
     sr = 22050
     dur = max(1.0, len(text.split()) * 0.42)

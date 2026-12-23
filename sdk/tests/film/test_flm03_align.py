@@ -31,8 +31,8 @@ class TestFLM03Align(unittest.TestCase):
         subs = align_bridge.words_to_draft_subs(raw_words, max_words=4)
         self.assertGreaterEqual(len(subs), 2)
         self.assertIn("text", subs[0])
-        self.assertIn("at", subs[0])
-        self.assertIn("end", subs[0])
+        self.assertIn("t0", subs[0])
+        self.assertIn("t1", subs[0])
 
     def test_cli_film_align_writes_timing_and_draft_subs(self):
         from mograph.film import __main__ as film_cli
