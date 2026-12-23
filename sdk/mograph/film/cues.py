@@ -149,8 +149,9 @@ def bake(cues, fps, total):
                 put(node, 'loc', f0, f1, lambda u, p, by=by, ef=ef: vadd(p, by, ef(u)))
         elif verb == 'rotate':
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
-            deg = float(cue.get('deg', cue.get('by', 90.0)))
-            put(node, 'rot_z', f0, f1, lambda u, p, deg=deg, ef=ef: p + deg * ef(u))
+            # authored in degrees; the rot_z channel is radians (same as twist)
+            ang = math.radians(float(cue.get('deg', cue.get('by', 90.0))))
+            put(node, 'rot_z', f0, f1, lambda u, p, ang=ang, ef=ef: p + ang * ef(u))
         elif verb == 'scale_to':
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             to = float(cue.get('to', 1.0))

@@ -31,7 +31,7 @@ class TestANI10Verbs(unittest.TestCase):
             {"verb": "explode", "node": "c", "f0": 0, "dur": 1.0, "radius": 2.0, "count": 4},
         ], fps=24, total=25)
         self.assertAlmostEqual(baked["a"]["loc"][24][0], 2.0, delta=1e-4)
-        self.assertAlmostEqual(baked["a"]["rot_z"][24], 90.0, delta=1e-4)
+        self.assertAlmostEqual(baked["a"]["rot_z"][24], 1.5707963, delta=1e-4)
         self.assertAlmostEqual(baked["a"]["scale"][24], 2.0, delta=1e-4)
         self.assertAlmostEqual(baked["b"]["loc"][24][1], 2.0, delta=1e-4)
         self.assertIn("c.0", baked)

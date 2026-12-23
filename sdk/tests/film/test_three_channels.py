@@ -101,7 +101,7 @@ mesh.userData = {
 };
 applyChannelsToObject(T, mesh, {
   visible: 1, ghost: 0.5, blink: 0.8, loc: [0.5, -0.25, 0.1],
-  rot_z: 90, scale: 0.5, grow: 0.4, sag: 0.75
+  rot_z: Math.PI / 2, scale: 0.5, grow: 0.4, sag: 0.75
 }, { b: [0, 0] });
 console.log(JSON.stringify({
   visible: mesh.visible,

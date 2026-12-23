@@ -145,7 +145,7 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   const ghost = vals.ghost !== undefined ? vals.ghost : 0;
   const blink = vals.blink !== undefined ? vals.blink : 0;
   const loc = vals.loc !== undefined ? vals.loc : [0, 0, 0];
-  const rotZDeg = vals.rot_z !== undefined ? vals.rot_z : 0;
+  const rad = vals.rot_z !== undefined ? vals.rot_z : 0; // radians, as in Blender
   const sc = vals.scale !== undefined ? vals.scale : 1;
   const grow = vals.grow !== undefined ? vals.grow : 1;
   const sag = vals.sag !== undefined ? vals.sag : 0;
@@ -183,7 +183,6 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   let px = bp.x + loc[0];
   let py = bp.y + loc[1];
   const pz = bp.z + loc[2];
-  const rad = (rotZDeg * Math.PI) / 180;
   if (Math.abs(rad) > 1e-6 && pivots) {
     let pivot = null;
     for (const tag of ud.veTags || []) {
