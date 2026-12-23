@@ -151,6 +151,8 @@ class ANI05AllBlockTagsAndParams(unittest.TestCase):
                 overrides = [{'window': True, 'door': True}]
             elif kind == 'wall_opening':
                 overrides = [{'fill': 'glass'}, {'fill': 'wood'}]
+            elif kind == 'rc_building':
+                overrides = [{}, {'piers': True}]
             seen_tags = set()
             for ov in overrides:
                 ctx = self._run_builder(kind, ov)
