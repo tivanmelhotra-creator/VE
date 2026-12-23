@@ -12,6 +12,7 @@ import {
   makeBrushedMetalMaps,
   makeWaterRippleMaps,
   makeCausticsTexture,
+  makeInteriorGlassMaterial,
 } from './pbr_textures.mjs';
 
 export const ROLE_HEX = Object.freeze({
@@ -30,7 +31,7 @@ function cornerSigns(code) {
   return [code.includes('+x') ? 1 : -1, code.includes('+y') ? 1 : -1];
 }
 
-function makePalette(T) {
+function makePalette(T, look = {}) {
   const mat = (hex, rough = 0.75, metal = 0.0, alpha = 1.0, extra = {}) => {
     const opts = {
       color: new T.Color(hex),
@@ -125,6 +126,21 @@ function makePalette(T) {
       clearcoatRoughness: 0.04,
       envMapIntensity: 1.0,
       depthWrite: false,
+    }),
+    interior_glass: makeInteriorGlassMaterial(T, {
+      interiorGlow: look.interiorGlow ?? 0.14,
+      skyTop: look.skyTop || '#d8d4ca',
+      skyBottom: look.skyBottom || '#f2efe7',
+    }),
+    interior_glass_day: makeInteriorGlassMaterial(T, {
+      interiorGlow: 0.14,
+      skyTop: look.skyTop || '#d8d4ca',
+      skyBottom: look.skyBottom || '#f2efe7',
+    }),
+    interior_glass_warm: makeInteriorGlassMaterial(T, {
+      interiorGlow: 0.95,
+      skyTop: look.skyTop || '#2c3a59',
+      skyBottom: look.skyBottom || '#85707d',
     }),
     balcony_glass: phys('#93a4a8', {
       roughness: 0.06,
@@ -538,6 +554,9 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
       } else if (gh > 0.3) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
+        const winMat = p.interior_rooms === 'off' ? winMat
+          : (p.interior_rooms === 'warm' ? mats.interior_glass_warm
+            : (p.interior_rooms === 'day' ? mats.interior_glass_day : mats.interior_glass));
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
         const styles = parseFaceStyles(p.face_styles);
         const styleAt = (face, k) => (styles[face] ? styles[face][k % styles[face].length]
@@ -571,7 +590,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
             put(`panel${sg}`, sg * (ww + side) / 2, side - 0.008, 0.12, full, midZ, mats.concrete, -0.10);
             ties(`${sg}`, sg * (ww + side) / 2, side);
           }
-          put('slot', 0, ww, 0.025, full, midZ, mats.glass, -0.145);
+          put('slot', 0, ww, 0.025, full, midZ, winMat, -0.145);
           put('slotbar', 0, ww, 0.05, 0.05, zBot + full * 0.3, mats.frame, -0.15);
         };
         // "small" = a small window in a closed concrete panel
@@ -580,7 +599,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           const full = sh - slabT - 0.004;
           const ww = Math.min(0.55, span * 0.55), wh = full * 0.45;
           for (const [nm, w, h, depth, out, mat] of [['smallf', ww + 0.07, wh + 0.07, 0.012, 0.166, mats.frame],
-            ['small', ww, wh, 0.01, 0.174, mats.glass]]) {
+            ['small', ww, wh, 0.01, 0.174, winMat]]) {
             const x = alongX ? posX : posX + signOut * out;
             const y = alongX ? posY + signOut * out : posY;
             ctx.add(makeBox(T, `${bid}_${nm}_${tagName}`, vadd(at, [x, y, zBot + full * 0.55]),
@@ -609,7 +628,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           const extra = isCorner ? [`${bid}.corner_glass`] : [];
           // Glazing pane
           const paneSz = alongX ? [span - 0.08, 0.025, winH - 0.06] : [0.025, span - 0.08, winH - 0.06];
-          const pane = makeBox(T, `${bid}_win_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), paneSz, mats.glass);
+          const pane = makeBox(T, `${bid}_win_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), paneSz, winMat);
           pane.castShadow = false;
           ctx.add(pane, bid, `${bid}.facade`, ...extra, ...sTags);
           // Center vertical mullion + horizontal transom
@@ -646,14 +665,14 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
             const y = alongX ? posY - signOut * inward : posY + offset;
             const size = alongX ? [width, depth, height] : [depth, width, height];
             const obj = makeBox(T, `${bid}_${name}_${tagName}`, vadd(at, [x, y, z]), size, mat);
-            if (mat === mats.glass) obj.castShadow = false;
+            if (mat === winMat) obj.castShadow = false;
             ctx.add(obj, bid, `${bid}.facade`, ...extra, ...sTags);
           };
           const full = sh - slabT - 0.004;
           const spH = full * 0.16;
           const glassH = full - spH - 0.02;
           const glassZ = zBot + spH + glassH / 2 + 0.01;
-          put('tall', 0, span - 0.05, 0.025, glassH, glassZ, mats.glass, -0.145, isCorner ? [`${bid}.corner_glass`] : []);
+          put('tall', 0, span - 0.05, 0.025, glassH, glassZ, winMat, -0.145, isCorner ? [`${bid}.corner_glass`] : []);
           put('tallmul', 0, 0.045, 0.06, glassH, glassZ, mats.frame, -0.15);
           for (const sg of [-1, 1]) put(`talljmb${sg}`, sg * (span / 2 - 0.03), 0.05, 0.07, glassH, glassZ, mats.frame, -0.15);
           put('spandrel', 0, span - 0.015, 0.05, spH, zBot + spH / 2 + 0.01, mats.spandrel, -0.145);
@@ -1578,8 +1597,8 @@ export function fitGlbGeometry(T, root, size) {
   return geo;
 }
 
-export function buildBlocks(T, ctx, resolvedBlocks) {
-  const mats = makePalette(T);
+export function buildBlocks(T, ctx, resolvedBlocks, look = {}) {
+  const mats = makePalette(T, look);
   for (const blk of resolvedBlocks || []) {
     const fn = BUILDERS[blk.type];
     if (fn) fn(T, ctx, blk.id, blk.at || [0, 0, 0], blk.params || {}, mats, resolvedBlocks);

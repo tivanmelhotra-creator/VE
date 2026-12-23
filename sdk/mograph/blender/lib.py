@@ -94,12 +94,21 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
         bump.inputs['Distance'].default_value = 0.02
         link(tex.outputs['Fac'], bump.inputs['Height'])
         link(bump.outputs['Normal'], bsdf.inputs['Normal'])
-    if veins:                                         # caustic network: light lines on Voronoi cell edges
+    if veins:                                         # organic domain-warped caustic network
         coord = nodes.new('ShaderNodeTexCoord')
+        warp = nodes.new('ShaderNodeTexNoise')
+        warp.inputs['Scale'].default_value = 1.2
+        warp.inputs['Detail'].default_value = 4
+        link(coord.outputs['Object'], warp.inputs['Vector'])
+        mix_v = nodes.new('ShaderNodeMix')
+        mix_v.data_type = 'VECTOR'
+        mix_v.inputs[0].default_value = 0.22
+        link(coord.outputs['Object'], mix_v.inputs[4])
+        link(warp.outputs['Color'], mix_v.inputs[5])
         cells = nodes.new('ShaderNodeTexVoronoi')
         cells.feature = 'DISTANCE_TO_EDGE'
-        cells.inputs['Scale'].default_value = 1.6
-        link(coord.outputs['Object'], cells.inputs['Vector'])
+        cells.inputs['Scale'].default_value = 1.8
+        link(mix_v.outputs[1], cells.inputs['Vector'])
         line = nodes.new('ShaderNodeMapRange')
         line.inputs['From Max'].default_value = 0.09
         line.inputs['To Min'].default_value = 0.75
@@ -506,7 +515,17 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
     sun('fill_cool', 0.55, (0.82, 0.89, 1.0), (62, 0, 76), 30)
     sun('rim', 0.7, (1.0, 0.97, 0.93), (55, 0, 168), 12)
     plane = box('studio_floor', (0, 0, floor_z - 0.01), (900, 900, 0.02), floor_material(backdrop), bevel=0)
-    scene.view_settings.view_transform = 'Standard'
+    mood = look.get('mood', 'studio')
+    grade = look.get('grade', 'filmic' if mood != 'studio' else 'none')
+    if grade == 'filmic':
+        for vt in ('AgX', 'Filmic', 'Standard'):
+            try:
+                scene.view_settings.view_transform = vt
+                break
+            except (TypeError, ValueError):
+                continue
+    else:
+        scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     scene.view_settings.exposure = -0.04
     return plane

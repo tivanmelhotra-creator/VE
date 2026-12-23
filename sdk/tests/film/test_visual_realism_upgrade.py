@@ -314,5 +314,45 @@ class TestFaceStyles(unittest.TestCase):
             self.assertEqual(len(self._problems(**params)), 1, params)
 
 
+
+class TestPhotorealMoodAndInteriorMapping(unittest.TestCase):
+    def test_schema_accepts_mood_and_grade_and_rejects_bad_values(self):
+        from mograph.film import schema
+        base = {
+            'schema': 1,
+            'meta': {'id': 'demo_ok', 'engine': 'three', 'fps': 24, 'duration': 6},
+            'style': {'mood': 'twilight', 'grade': 'filmic'},
+            'world': {'blocks': [{'id': 'b1', 'type': 'rc_building', 'at': [0, 0, 0], 'params': {'interior_rooms': 'warm'}}]},
+            'targets': {'all': {'nodes': ['b1']}},
+            'beats': [{'id': 'b1', 't0': 0, 't1': 6, 'title': 't', 'tone': 'ink', 'claim': 'c'}],
+            'shots': [{'id': 'S01', 't0': 0, 't1': 6, 'grammar': 'low_hero', 'target': 'all'}],
+        }
+        errs = schema.validate(base)
+        self.assertEqual(errs, [], f'Unexpected schema errors: {errs}')
+        bad = dict(base, style={'mood': 'mars_sunset', 'grade': 'hdr9000'})
+        bad_errs = schema.validate(bad)
+        wheres = {e['where'] for e in bad_errs}
+        self.assertIn('style.mood', wheres)
+        self.assertIn('style.grade', wheres)
+
+    def test_interior_glass_shader_loads_in_node(self):
+        three = REPO / 'sdk/mograph/three_scene/node_modules/three/build/three.module.js'
+        if not three.exists():
+            self.skipTest('three.js is not installed')
+        script = f"""
+        import * as T from {json.dumps(three.as_uri())};
+        import {{makeInteriorGlassMaterial, makeCausticsTexture}} from {json.dumps((REPO / 'sdk/mograph/three_scene/pbr_textures.mjs').as_uri())};
+        const m = makeInteriorGlassMaterial(T, {{ interiorGlow: 0.95, skyTop: '#1c263d', skyBottom: '#5e5669' }});
+        const c = makeCausticsTexture(T, {{ size: 32 }});
+        console.log(JSON.stringify({{
+          shader: Boolean(m && m.isShaderMaterial && m.uniforms.uInteriorGlow.value === 0.95),
+          caustics: Boolean(c && c.isDataTexture),
+        }}));
+        """
+        out = subprocess.check_output(['node', '--input-type=module', '-e', script], text=True)
+        data = json.loads(out.strip().splitlines()[-1])
+        self.assertTrue(all(data.values()), data)
+
+
 if __name__ == '__main__':
     unittest.main()

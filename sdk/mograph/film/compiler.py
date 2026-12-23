@@ -126,7 +126,7 @@ class Film:
             rows_yup.append([round(v, 6) for v in (*loc_y, *quat_y, pose.lens, near, far)])
         tracks = {node: {ch: cues.sparse(d) for ch, d in chans.items()} for node, chans in self.channels.items()}
         meta = self.film['meta']
-        look = {k: v for k, v in (self.film.get('style') or {}).items() if k in ('light', 'backdrop')}
+        look = {k: v for k, v in (self.film.get('style') or {}).items() if k in ('light', 'backdrop', 'mood', 'grade')}
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
                 'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,

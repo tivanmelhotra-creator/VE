@@ -37,5 +37,99 @@
     "sun_angle": 4,
     "floor_shadow": 0.24
   },
-  "grid_strength": 0.5
+  "grid_strength": 0.5,
+  "mood_presets": {
+    "studio": {
+      "background": "#f2efe7",
+      "backdrop_top": "#d8d4ca",
+      "environment_intensity": 0.55,
+      "studio_grid": true,
+      "key": {
+        "color": "#fffaf0",
+        "intensity": 1.75,
+        "azimuth": 38,
+        "elevation": 48
+      },
+      "hemisphere": {
+        "sky": "#f7f4ec",
+        "ground": "#cbc3b6",
+        "intensity": 0.68
+      },
+      "fill": {
+        "color": "#eaf1f8",
+        "intensity": 0.42
+      },
+      "interior_glow": 0.14,
+      "grade": "none"
+    },
+    "golden_hour": {
+      "background": "#f0d4b2",
+      "backdrop_top": "#6f86a8",
+      "environment_intensity": 0.62,
+      "studio_grid": false,
+      "key": {
+        "color": "#ffbf7a",
+        "intensity": 2.35,
+        "azimuth": -52,
+        "elevation": 17
+      },
+      "hemisphere": {
+        "sky": "#9bb3d4",
+        "ground": "#8f7157",
+        "intensity": 0.58
+      },
+      "fill": {
+        "color": "#8cb0d9",
+        "intensity": 0.45
+      },
+      "interior_glow": 0.68,
+      "grade": "filmic"
+    },
+    "twilight": {
+      "background": "#5e5669",
+      "backdrop_top": "#1c263d",
+      "environment_intensity": 0.42,
+      "studio_grid": false,
+      "key": {
+        "color": "#ffd2a1",
+        "intensity": 0.95,
+        "azimuth": -62,
+        "elevation": 12
+      },
+      "hemisphere": {
+        "sky": "#3a4d73",
+        "ground": "#362f3b",
+        "intensity": 0.52
+      },
+      "fill": {
+        "color": "#7b9fd6",
+        "intensity": 0.58
+      },
+      "interior_glow": 1.05,
+      "grade": "filmic"
+    },
+    "night": {
+      "background": "#1f293d",
+      "backdrop_top": "#0b111f",
+      "environment_intensity": 0.28,
+      "studio_grid": false,
+      "key": {
+        "color": "#b7cff5",
+        "intensity": 0.72,
+        "azimuth": 48,
+        "elevation": 36
+      },
+      "hemisphere": {
+        "sky": "#1f2e4d",
+        "ground": "#1a1e26",
+        "intensity": 0.36
+      },
+      "fill": {
+        "color": "#4f6c9c",
+        "intensity": 0.34
+      },
+      "interior_glow": 1.25,
+      "grade": "filmic"
+    }
+  }
 }

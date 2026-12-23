@@ -21,7 +21,9 @@ def _vadd(a, b):
     return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
 
 
-def _palette():
+def _palette(look=None):
+    mood = (look or {}).get('mood', 'studio')
+    warm_emit = 0.0 if mood == 'studio' else (0.35 if mood == 'golden_hour' else 0.72)
     return {
         'concrete': L.material('blk_concrete', '#c1bbaf', rough=0.82, noise=0.09, noise_scale=8.0),
         'slab': L.material('blk_slab', '#b7b0a3', rough=0.84, noise=0.08, noise_scale=7.0),
@@ -29,7 +31,7 @@ def _palette():
         'steel': L.material('blk_steel', '#6a7780', rough=0.34, metal=0.84, noise=0.04, noise_scale=18.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#252a30', rough=0.38, metal=0.65),
-        'glass': L.material('blk_glass', '#2e4350', rough=0.06, metal=0.12, alpha=0.78),
+        'glass': L.material('blk_glass', '#2e4350' if warm_emit == 0.0 else '#e6b87c', rough=0.06, metal=0.12, alpha=0.78, emit=warm_emit),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
         'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
         'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
@@ -1056,9 +1058,9 @@ BUILDERS = {
 }
 
 
-def build_blocks(ctx, resolved_blocks):
+def build_blocks(ctx, resolved_blocks, look=None):
     """Build all resolved blocks from film.compiled.json into the current Blender scene."""
-    mats = _palette()
+    mats = _palette(look)
     for blk in resolved_blocks:
         fn = BUILDERS[blk['type']]
         if blk['type'] in ('rc_building', 'acrylic_pool'):

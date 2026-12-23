@@ -273,6 +273,8 @@ REGISTRY: dict[str, Block] = {
                 'facade': Param('bool', True, help='Include exterior facade and glazing'),
                 'facade_style': Param('str', 'architectural', choices=('architectural', 'minimal', 'skeleton'),
                                       help='Facade detail level: architectural windows/mullions, minimal corner pane, or bare skeleton'),
+                'interior_rooms': Param('str', 'auto', choices=('auto', 'off', 'day', 'warm'),
+                                        help='Parallax interior rooms behind windows: auto (follows style.mood), day, warm, or off'),
                 'balconies': Param('bool', True, help='Include recessed balconies with glass railings on architectural facades'),
                 'balcony_faces': Param('str', 'n,s,e,w',
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),

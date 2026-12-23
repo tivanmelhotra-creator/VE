@@ -253,6 +253,51 @@ export function lightDirection(azimuth, elevation) {
   return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
 }
 
+// Photographic Filmic S-curve LUT (256-entry) with subtle shadow/highlight split-tone and optical vignette.
+function makeFilmicLut(mood = 'studio') {
+  const lutR = new Uint8Array(256);
+  const lutG = new Uint8Array(256);
+  const lutB = new Uint8Array(256);
+  const warmHi = mood === 'golden_hour' ? 0.035 : (mood === 'twilight' ? 0.02 : 0.012);
+  const coolSh = mood === 'twilight' || mood === 'night' ? 0.032 : 0.012;
+  const contrast = mood === 'studio' ? 1.06 : 1.12;
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    const s = x * x * (3 - 2 * x);
+    const base = Math.max(0, Math.min(1, x + (s - x) * (contrast - 1) * 1.4));
+    const hi = Math.pow(base, 1.8);
+    const sh = Math.pow(1 - base, 2.0);
+    const r = Math.max(0, Math.min(1, base + warmHi * hi - coolSh * 0.45 * sh));
+    const g = Math.max(0, Math.min(1, base + warmHi * 0.35 * hi - coolSh * 0.15 * sh));
+    const b = Math.max(0, Math.min(1, base - warmHi * 0.55 * hi + coolSh * 0.85 * sh));
+    lutR[i] = Math.round(r * 255);
+    lutG[i] = Math.round(g * 255);
+    lutB[i] = Math.round(b * 255);
+  }
+  return { lutR, lutG, lutB };
+}
+
+function applyFilmicGrade(data, w, h, lut, mood = 'studio') {
+  const { lutR, lutG, lutB } = lut;
+  const vigStrength = mood === 'studio' ? 0.06 : 0.14;
+  const cx = w * 0.5, cy = h * 0.5;
+  const invRx = 1 / Math.max(1, cx), invRy = 1 / Math.max(1, cy);
+  for (let y = 0; y < h; y++) {
+    const dy = (y - cy) * invRy;
+    const dy2 = dy * dy;
+    let idx = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const dx = (x - cx) * invRx;
+      const r2 = dx * dx + dy2;
+      const vig = 1.0 - vigStrength * Math.min(1.0, r2 * 0.52);
+      data[idx] = Math.round(lutR[data[idx]] * vig);
+      data[idx + 1] = Math.round(lutG[data[idx + 1]] * vig);
+      data[idx + 2] = Math.round(lutB[data[idx + 2]] * vig);
+      idx += 4;
+    }
+  }
+}
+
 // Studio backdrop: darker far away (top of the frame), clean near the camera.
 function gradientTexture(T, top, bottom, reach) {
   const n = 256, data = new Uint8Array(n * 4);
@@ -357,9 +402,19 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
 
   const scene = new T.Scene();
   const look = compiled.render.style || {};
+  const moodName = look.mood || 'studio';
+  const preset = (lighting.mood_presets && lighting.mood_presets[moodName]) || {};
+  const gradeMode = options.paritySpheres ? 'none' : (look.grade || preset.grade || 'none');
   const backdrop = look.backdrop || {};
-  const bottom = backdrop.bottom || lighting.background || '#f3f0e9';
-  const top = backdrop.top || lighting.backdrop_top || bottom;
+  const bottom = backdrop.bottom || preset.background || lighting.background || '#f3f0e9';
+  const top = backdrop.top || preset.backdrop_top || lighting.backdrop_top || bottom;
+  const resolvedLook = {
+    mood: moodName,
+    grade: gradeMode,
+    skyTop: top,
+    skyBottom: bottom,
+    interiorGlow: preset.interior_glow ?? 0.14,
+  };
   scene.background = top === bottom || options.paritySpheres ? new T.Color(bottom)
     : gradientTexture(T, top, bottom, lighting.backdrop_reach ?? 0.42);
   if (!options.paritySpheres) {
@@ -367,15 +422,18 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
       const { RoomEnvironment } = await import('/RoomEnvironment.js');
       const pmrem = new T.PMREMGenerator(renderer);
       scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = lighting.environment_intensity ?? 0.72;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = preset.environment_intensity ?? lighting.environment_intensity ?? 0.72;
       pmrem.dispose();
     } catch {}
   }
 
-  const key = new T.DirectionalLight(lighting.key?.color || 0xfffaf0, lighting.key?.intensity ?? 2.2);
+  const keyCfg = { ...(lighting.key || {}), ...(preset.key || {}) };
+  const key = new T.DirectionalLight(keyCfg.color || 0xfffaf0, keyCfg.intensity ?? 2.2);
   const kp = look.light
     ? lightDirection(look.light.azimuth ?? 42, look.light.elevation ?? 45).map((v) => v * 34)
-    : (lighting.key?.position_yup || [14, 22, 16]);
+    : (preset.key && preset.key.azimuth !== undefined
+      ? lightDirection(preset.key.azimuth, preset.key.elevation ?? 45).map((v) => v * 34)
+      : (lighting.key?.position_yup || [14, 22, 16]));
   key.position.set(kp[0], kp[1], kp[2]);
   key.castShadow = !fastPreview;
   key.shadow.mapSize.set(2048, 2048);
@@ -383,10 +441,11 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   key.shadow.normalBias = 0.02;
   scene.add(key);
   scene.add(key.target);
+  const hemiCfg = { ...(lighting.hemisphere || {}), ...(preset.hemisphere || {}) };
   const hemi = new T.HemisphereLight(
-    lighting.hemisphere?.sky || 0xf6f3ec,
-    lighting.hemisphere?.ground || 0xc8c0b4,
-    lighting.hemisphere?.intensity ?? 0.95,
+    hemiCfg.sky || 0xf6f3ec,
+    hemiCfg.ground || 0xc8c0b4,
+    hemiCfg.intensity ?? 0.95,
   );
   scene.add(hemi);
   // Soft sky: with supersampling every sub-frame lights the model from another point of the sky, which
@@ -404,8 +463,9 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
     scene.add(sky.target);
     hemi.intensity *= soft.hemisphere_scale ?? 0.6;
   }
-  if (lighting.fill) {
-    const fill = new T.DirectionalLight(lighting.fill.color || 0xeef3f8, lighting.fill.intensity ?? 0.55);
+  if (lighting.fill || preset.fill) {
+    const fillCfg = { ...(lighting.fill || {}), ...(preset.fill || {}) };
+    const fill = new T.DirectionalLight(fillCfg.color || 0xeef3f8, fillCfg.intensity ?? 0.55);
     const fp = lighting.fill.position_yup || [-14, 12, -10];
     fill.position.set(fp[0], fp[1], fp[2]);
     scene.add(fill);
@@ -449,7 +509,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
       world.add(mesh);
     }
   } else {
-    buildBlocks(T, ctx, compiled.render.blocks || []);
+    buildBlocks(T, ctx, compiled.render.blocks || [], resolvedLook);
   }
 
   const loadedParts = [];
@@ -508,7 +568,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   const camera = new T.PerspectiveCamera(25, w / h, 0.1, 2000);
   if (!options.paritySpheres) {
     // Architectural maquette studio cyclorama floor: subtle grid + soft contact shadows
-    if (lighting.studio_grid !== false) {
+    if (lighting.studio_grid !== false && preset.studio_grid !== false) {
       try {
         const gridMat = studioGrid(T, lighting.grid_color || '#c9c3b6', lighting.grid_cell ?? 8.5, lighting.grid_strength ?? 0.5);
         const gridPlane = new T.Mesh(new T.PlaneGeometry(260, 260), gridMat);
@@ -524,7 +584,8 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
     gPlane.receiveShadow = true;
     world.add(gPlane);
   }
-  state = { T, renderer, scene, world, camera, key, sky, keyHome: key.position.clone(), soft, compiled, w, h, nodes, objects, options, loadedParts, mixers, postStyle };
+  const filmicLut = gradeMode === 'filmic' ? makeFilmicLut(moodName) : null;
+  state = { T, renderer, scene, world, camera, key, sky, keyHome: key.position.clone(), soft, compiled, w, h, nodes, objects, options, loadedParts, mixers, postStyle, filmicLut, moodName };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -574,6 +635,19 @@ export function renderFrame(f, cameraRow = null) {
   const samples = fastPreview ? 1 : Math.max(1, Math.min(16, Number(state.options?.samples || 1)));
   if (samples <= 1 || typeof document === 'undefined') {
     renderer.render(scene, camera);
+    if (state.filmicLut && typeof document !== 'undefined') {
+      if (!state.gradeCanvas) {
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        state.gradeCanvas = { c, ctx: c.getContext('2d') };
+      }
+      const { c, ctx: gctx } = state.gradeCanvas;
+      gctx.drawImage(renderer.domElement, 0, 0, w, h);
+      const img = gctx.getImageData(0, 0, w, h);
+      applyFilmicGrade(img.data, w, h, state.filmicLut, state.moodName);
+      gctx.putImageData(img, 0, 0);
+      return c.toDataURL('image/png');
+    }
     return renderer.domElement.toDataURL('image/png');
   }
   // Temporal supersampling: average N sub-pixel jittered sub-frames deterministically.
@@ -621,6 +695,7 @@ export function renderFrame(f, cameraRow = null) {
     const dst = y * stride;
     for (let i = 0; i < stride; i++) out.data[dst + i] = Math.round(sum[src + i] * inv);
   }
+  if (state.filmicLut) applyFilmicGrade(out.data, w, h, state.filmicLut, state.moodName);
   ctx.putImageData(out, 0, 0);
   camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
   camera.updateProjectionMatrix();

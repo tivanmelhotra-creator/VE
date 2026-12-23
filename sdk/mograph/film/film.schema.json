@@ -47,17 +47,43 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "azimuth": {"type": "number"},
-            "elevation": {"type": "number", "minimum": 5, "maximum": 85}
+            "azimuth": {
+              "type": "number"
+            },
+            "elevation": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 85
+            }
           }
         },
         "backdrop": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "top": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
-            "bottom": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}
+            "top": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "bottom": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            }
           }
+        },
+        "mood": {
+          "enum": [
+            "studio",
+            "golden_hour",
+            "twilight",
+            "night"
+          ]
+        },
+        "grade": {
+          "enum": [
+            "none",
+            "filmic"
+          ]
         }
       }
     },

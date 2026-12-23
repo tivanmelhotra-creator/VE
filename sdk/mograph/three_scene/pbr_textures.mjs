@@ -239,54 +239,204 @@ export function makeWaterRippleMaps(T, { size = 256, repeat = [3, 2], seed = 71 
  * Tileable Voronoi cellular water caustics texture (bright cyan-white filaments on dark/alpha)
  * for projecting onto pool floors and concrete plinths beneath transparent pools.
  */
-export function makeCausticsTexture(T, { size = 256, repeat = [2, 1], cells = 7, seed = 97 } = {}) {
-  const pts = [];
-  for (let cy = 0; cy < cells; cy++) {
-    for (let cx = 0; cx < cells; cx++) {
-      pts.push([
-        cx + 0.15 + hash2(cx, cy, seed) * 0.7,
-        cy + 0.15 + hash2(cx, cy, seed + 19) * 0.7,
-      ]);
+export function makeCausticsTexture(T, { size = 256, repeat = [2, 1], cells = 6, seed = 97 } = {}) {
+  const makeGrid = (n, s) => {
+    const arr = [];
+    for (let cy = 0; cy < n; cy++) {
+      for (let cx = 0; cx < n; cx++) {
+        arr.push([cx + 0.12 + hash2(cx, cy, s) * 0.76, cy + 0.12 + hash2(cx, cy, s + 19) * 0.76]);
+      }
     }
-  }
+    return arr;
+  };
+  const evalLayer = (u, v, n, pts) => {
+    const px = u * n;
+    const py = v * n;
+    const gx = Math.floor(px);
+    const gy = Math.floor(py);
+    let d1 = 99, d2 = 99;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const cx = ((gx + ox) % n + n) % n;
+        const cy = ((gy + oy) % n + n) % n;
+        const p = pts[cy * n + cx];
+        const d = Math.hypot((gx + ox + (p[0] - cx)) - px, (gy + oy + (p[1] - cy)) - py);
+        if (d < d1) { d2 = d1; d1 = d; }
+        else if (d < d2) { d2 = d; }
+      }
+    }
+    const edge = Math.max(0, 1 - (d2 - d1) * 3.8);
+    return Math.pow(edge, 2.8);
+  };
+  const cellsB = Math.max(4, Math.round(cells * 1.65));
+  const ptsA = makeGrid(cells, seed);
+  const ptsB = makeGrid(cellsB, seed + 131);
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
-    const py = (y / size) * cells;
-    const gy = Math.floor(py);
+    const v0 = y / size;
     for (let x = 0; x < size; x++) {
-      const px = (x / size) * cells;
-      const gx = Math.floor(px);
-      let d1 = 99;
-      let d2 = 99;
-      for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
-          const cx = ((gx + ox) % cells + cells) % cells;
-          const cy = ((gy + oy) % cells + cells) % cells;
-          const p = pts[cy * cells + cx];
-          const dx = (gx + ox + (p[0] - cx)) - px;
-          const dy = (gy + oy + (p[1] - cy)) - py;
-          const d = Math.hypot(dx, dy);
-          if (d < d1) { d2 = d1; d1 = d; }
-          else if (d < d2) { d2 = d; }
-        }
-      }
-      // Sharp bright filament where d2 - d1 approaches 0 (Voronoi cell edges)
-      const edge = Math.max(0, 1 - (d2 - d1) * 5.2);
-      const glow = Math.pow(edge, 2.2);
-      // Soft radial vignette so the caustic patch fades smoothly at pool footprint edges
-      const rx = (x / size) * 2 - 1;
-      const ry = (y / size) * 2 - 1;
-      const fade = Math.max(0, 1 - Math.pow(Math.max(Math.abs(rx), Math.abs(ry)), 4));
-      const intensity = glow * (0.55 + 0.45 * fade);
+      const u0 = x / size;
+      // Smooth domain warp breaks straight Voronoi edges into fluid optical water ribbons
+      const wu = (fbmTile(u0, v0, 4, 3, seed + 53) - 0.5) * 0.14;
+      const wv = (fbmTile(u0 + 0.31, v0 + 0.47, 4, 3, seed + 89) - 0.5) * 0.14;
+      const u = (u0 + wu + 1) % 1;
+      const v = (v0 + wv + 1) % 1;
+      const gA = evalLayer(u, v, cells, ptsA);
+      const gB = evalLayer((u + 0.27) % 1, (v + 0.61) % 1, cellsB, ptsB);
+      const wave = 0.65 * gA + 0.55 * gB + 0.35 * (gA * gB * 2.2);
+      // Soft elliptical fade so projected caustics feather organically without a rectangular border
+      const rx = u0 * 2 - 1;
+      const ry = v0 * 2 - 1;
+      const r = Math.hypot(rx * 0.92, ry * 0.96);
+      const fade = Math.max(0, 1 - Math.pow(Math.min(1, r), 2.6));
+      const intensity = Math.min(1, wave * (0.35 + 0.65 * fade));
       const idx = (y * size + x) * 4;
-      data[idx] = clampByte(205 * intensity);
-      data[idx + 1] = clampByte(242 * intensity);
-      data[idx + 2] = clampByte(250 * intensity);
-      data[idx + 3] = clampByte(Math.min(1, intensity * 1.15) * 255);
+      data[idx] = clampByte(218 * intensity);
+      data[idx + 1] = clampByte(246 * intensity);
+      data[idx + 2] = clampByte(252 * intensity);
+      data[idx + 3] = clampByte(Math.min(1, intensity * 0.92) * 255);
     }
   }
-  const tex = makeDataTex(T, data, size, { srgb: true, repeat });
-  return tex;
+  return makeDataTex(T, data, size, { srgb: true, repeat });
+}
+
+/**
+ * Procedural Parallax Interior Mapping + Fresnel Glass ShaderMaterial.
+ * Projects a virtual 3D room (ceiling cove light, back wall, warm wood floor, sheer curtains,
+ * and per-room brightness/tint variation) behind flat architectural window panes with zero
+ * extra geometry, blended under a physical Schlick Fresnel sky reflection.
+ */
+export function makeInteriorGlassMaterial(T, {
+  interiorGlow = 0.16,
+  skyTop = '#d8d4ca',
+  skyBottom = '#f2efe7',
+  bayWidth = 2.6,
+  floorHeight = 2.8,
+  roomDepth = 0.85,
+  opacity = 0.96,
+} = {}) {
+  return new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    side: T.DoubleSide,
+    uniforms: {
+      uInteriorGlow: { value: Number(interiorGlow) },
+      uSkyTop: { value: new T.Color(skyTop) },
+      uSkyBottom: { value: new T.Color(skyBottom) },
+      uBayWidth: { value: Number(bayWidth) },
+      uFloorHeight: { value: Number(floorHeight) },
+      uRoomDepth: { value: Number(roomDepth) },
+      uOpacity: { value: Number(opacity) },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uInteriorGlow;
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyBottom;
+      uniform float uBayWidth;
+      uniform float uFloorHeight;
+      uniform float uRoomDepth;
+      uniform float uOpacity;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        if (!gl_FrontFacing) N = -N;
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 upRef = abs(N.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+        vec3 U = normalize(cross(upRef, N));
+        vec3 B = cross(N, U);
+
+        // Room cell index and local window UV [0..1]
+        float hCoord = abs(N.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
+        float faceId = (N.x * 2.0 + N.z * 3.0);
+        float cellX = floor(hCoord / uBayWidth);
+        float cellY = floor((vWorldPos.y + 0.5) / uFloorHeight);
+        vec2 ruv = vec2(fract(hCoord / uBayWidth), fract((vWorldPos.y + 0.5) / uFloorHeight));
+
+        float r1 = hash21(vec2(cellX + faceId * 13.7, cellY * 7.3));
+        float r2 = hash21(vec2(cellX * 5.1, cellY + faceId * 19.3));
+
+        // Ray direction in room-local coordinates (+z goes into room)
+        vec3 D = -V;
+        vec3 rd = vec3(dot(D, U), dot(D, B), max(0.08, dot(D, -N)));
+        float tx = rd.x > 0.0 ? (1.0 - ruv.x) / max(rd.x, 1e-4) : -ruv.x / min(rd.x, -1e-4);
+        float ty = rd.y > 0.0 ? (1.0 - ruv.y) / max(rd.y, 1e-4) : -ruv.y / min(rd.y, -1e-4);
+        float tz = uRoomDepth / rd.z;
+        float tHit = min(min(tx, ty), tz);
+        vec3 hit = vec3(ruv, 0.0) + rd * tHit;
+
+        // Determine which interior surface was hit and shade it
+        vec3 wallWarm = mix(vec3(0.84, 0.78, 0.70), vec3(0.75, 0.76, 0.78), r2 * 0.45);
+        vec3 ceilCol = vec3(0.95, 0.91, 0.84);
+        vec3 floorCol = vec3(0.42, 0.31, 0.22);
+        vec3 roomCol = wallWarm;
+
+        if (abs(tHit - tz) < 0.002) {
+          // Back wall: vertical light falloff + subtle recessed wall art / feature panel
+          float vGrad = 0.55 + 0.45 * hit.y;
+          roomCol = wallWarm * vGrad;
+          if (hit.x > 0.30 && hit.x < 0.70 && hit.y > 0.38 && hit.y < 0.74 && r2 > 0.35) {
+            roomCol *= 0.72;
+          }
+        } else if (abs(tHit - ty) < 0.002) {
+          if (rd.y > 0.0) {
+            // Ceiling with warm recessed linear / central cove light
+            float dC = length(vec2(hit.x - 0.5, hit.z / uRoomDepth - 0.5));
+            float lamp = smoothstep(0.36, 0.08, dC);
+            roomCol = mix(ceilCol * 0.75, vec3(1.15, 0.98, 0.76), lamp);
+          } else {
+            // Warm hardwood / stone floor with gentle depth fade
+            roomCol = floorCol * (0.75 + 0.25 * (1.0 - hit.z / uRoomDepth));
+          }
+        } else {
+          // Side walls with soft shadow near floor and back
+          float ao = (0.65 + 0.35 * hit.y) * (0.7 + 0.3 * (1.0 - hit.z / uRoomDepth));
+          roomCol = wallWarm * 0.78 * ao;
+        }
+
+        // Subtle translucent sheer curtains on left/right window edges in ~60% of rooms
+        float curtainEdge = smoothstep(0.18, 0.02, ruv.x) + smoothstep(0.82, 0.98, ruv.x);
+        if (r1 > 0.38) {
+          roomCol = mix(roomCol, vec3(0.86, 0.82, 0.76) * 0.85, clamp(curtainEdge * 0.55, 0.0, 0.65));
+        }
+
+        // Per-room lighting mood: some rooms bright warm amber, some dim/unlit
+        float litMask = r1 > 0.22 ? (0.45 + 0.55 * r2) : 0.14;
+        vec3 lampTint = mix(vec3(1.0, 0.80, 0.56), vec3(0.95, 0.89, 0.82), r2 * 0.55);
+        vec3 dayBase = roomCol * vec3(0.32, 0.38, 0.43);
+        vec3 litRoom = roomCol * lampTint * (0.35 + 1.15 * litMask) * uInteriorGlow;
+        vec3 interior = dayBase + litRoom;
+
+        // Physical Schlick Fresnel sky/studio reflection on outer glass pane
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.06 + 0.78 * pow(1.0 - ndotv, 4.0);
+        vec3 R = reflect(-V, N);
+        vec3 skyRefl = mix(uSkyBottom, uSkyTop, clamp(R.y * 0.6 + 0.45, 0.0, 1.0));
+        // In daylight studio, glass reflects more sky; at twilight/night, interior glow dominates
+        float reflWeight = clamp(fresnel * mix(0.72, 0.32, clamp(uInteriorGlow, 0.0, 1.0)), 0.05, 0.82);
+        vec3 col = mix(interior, skyRefl, reflWeight);
+
+        gl_FragColor = vec4(col, uOpacity);
+      }
+    `,
+  });
 }
 
 /**

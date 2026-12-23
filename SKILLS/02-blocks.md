@@ -46,7 +46,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 - `face_styles`="s:balcony|tall|tall,e:small|wall|narrow": one style per face, or one per bay with `|`. Styles: `balcony` `window` `tall` `narrow` `small` `wall`.
 - `ground_h` taller ground floor. `bands`="1,2,2,3" floor groups bottom-up (sum = `storeys`). `piers`=true continuous columns.
 - `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. `railing_open_sides`="e" (side that meets a pool).
-- `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton.
+- `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton. `interior_rooms` auto/day/warm/off.
 
 `penthouse`: `door_side` e/w/n/s, `doors` 1 or 2, `window_w` glazed share of the front, `roof_hatch`=true.
 

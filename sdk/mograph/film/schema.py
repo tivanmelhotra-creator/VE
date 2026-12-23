@@ -8,7 +8,7 @@ KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
          'annotations'),
     'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
-    'style': ('preset', 'accent', 'light', 'backdrop'),
+    'style': ('preset', 'accent', 'light', 'backdrop', 'mood', 'grade'),
     'world': ('module', 'nodes', 'blocks'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
@@ -69,6 +69,13 @@ def validate(film):
                                   and 5 <= light.get('elevation', 45) <= 85):
         found.append(problem('style.light', f'bad light {light!r}',
                              'write {"azimuth": -45, "elevation": 45} (azimuth: negative = from the left)'))
+    mood, grade = look.get('mood'), look.get('grade')
+    if mood is not None and mood not in ('studio', 'golden_hour', 'twilight', 'night'):
+        found.append(problem('style.mood', f'bad mood {mood!r}',
+                             'set style.mood to studio, golden_hour, twilight, or night'))
+    if grade is not None and grade not in ('none', 'filmic'):
+        found.append(problem('style.grade', f'bad grade {grade!r}',
+                             'set style.grade to none or filmic'))
     if backdrop is not None and not (isinstance(backdrop, dict) and set(backdrop) <= {'top', 'bottom'} and all(
             isinstance(v, str) and len(v) == 7 and v[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in v[1:])
             for v in backdrop.values())):
