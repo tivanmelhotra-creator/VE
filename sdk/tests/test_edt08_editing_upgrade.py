@@ -73,6 +73,24 @@ class TestEDT08EditingUpgrade(unittest.TestCase):
             self.assertIn("rhythm", result)
             self.assertTrue(result["rhythm"]["has_hook_in_3s"])
 
+    def test_3b_ve_make_spec_is_renderable(self):
+        from mograph.pro.lint import lint
+        from mograph.pro.make import build_auto_edit
+        from mograph.pro.rhythm import evaluate_rhythm
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "raw.mp4").write_bytes(b"0")  # lint only checks that the file exists
+            (d / "words.json").write_text('[{"w": "a", "t": 0.2, "end": 0.6}]', encoding="utf-8")
+            out_spec = d / "out" / "edit.json"
+            build_auto_edit(str(d / "raw.mp4"), words_path=str(d / "words.json"), out_spec=str(out_spec))
+            spec = json.loads(out_spec.read_text(encoding="utf-8"))
+            self.assertEqual(spec["source"]["src"], "../raw.mp4")
+            self.assertEqual(spec["source"]["words"], "../words.json")
+            self.assertEqual(spec["source"]["segments"], [[0.08, 0.72]])
+            self.assertEqual(lint(str(out_spec))[0], [])
+            self.assertTrue(evaluate_rhythm(spec)["has_hook_in_3s"])
+
     def test_4_film_2d_motion_mode(self):
         from mograph.film import film2d
 

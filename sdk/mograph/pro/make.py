@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 from .audio_qa import build_ducking_filter
@@ -31,6 +33,26 @@ def detect_speech_cuts(words: list[dict], min_silence: float = 0.8, pad: float =
     return cuts
 
 
+def _video_duration(path: str) -> float | None:
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=60,
+        ).stdout.strip()
+        return float(out) if out else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def _relative_to_spec(path: str | Path, spec_dir: Path) -> str:
+    """The renderer resolves source paths against the spec's folder, not the shell's cwd."""
+    full = Path(path).resolve()
+    try:
+        return Path(os.path.relpath(full, spec_dir)).as_posix()
+    except ValueError:  # different drive on Windows
+        return str(full)
+
+
 def build_auto_edit(
     video_path: str,
     words_path: str | None = None,
@@ -38,7 +60,11 @@ def build_auto_edit(
     min_silence: float = 0.8,
     target_lufs: float = -16.0,
 ) -> dict:
-    """Create a suggested edit spec from video + word timestamps, run rhythm QA, and save JSON."""
+    """Create a suggested edit spec from video + word timestamps, run rhythm QA, and save JSON.
+
+    The spec renders as is with `mograph.pro render`: silences are cut through `source.segments`.
+    """
+    spec_dir = (Path(out_spec).parent if out_spec else Path(".")).resolve()
     words: list[dict] = []
     if words_path and Path(words_path).is_file():
         raw = json.loads(Path(words_path).read_text(encoding="utf-8"))
@@ -46,22 +72,32 @@ def build_auto_edit(
     else:
         from .. import align as mo_align
         words = mo_align.transcribe_words(video_path)
+        words_path = None
+        if out_spec:  # keep the transcript: the renderer needs it for captions
+            spec_dir.mkdir(parents=True, exist_ok=True)
+            words_path = str(spec_dir / f"{Path(video_path).stem}.words.json")
+            Path(words_path).write_text(json.dumps({"words": words}, ensure_ascii=False) + "\n", encoding="utf-8")
 
     cuts = detect_speech_cuts(words, min_silence=min_silence)
+    duration = _video_duration(video_path)
+    if duration:
+        cuts = [{"at": c["at"], "end": round(min(c["end"], duration), 3)} for c in cuts if c["at"] < duration]
     speech_windows = [(c["at"], c["end"]) for c in cuts]
     duck_filter = build_ducking_filter(speech_windows, duck_db=-14.0, target_lufs=target_lufs)
-    overlays = []
+    source = {"src": _relative_to_spec(video_path, spec_dir)}
+    if words_path:
+        source["words"] = _relative_to_spec(words_path, spec_dir)
     if cuts:
-        overlays.append({"at": cuts[0]["at"], "end": min(cuts[0]["end"], cuts[0]["at"] + 2.5), "style": "hook_title"})
+        source["segments"] = [[c["at"], c["end"]] for c in cuts]
 
     spec = {
         "meta": {"title": Path(video_path).stem, "generated_by": "ve make"},
-        "video": str(video_path),
-        "words": str(words_path) if words_path else None,
+        "source": source,
         "cuts": cuts,
-        "overlays": overlays,
         "audio": {"target_lufs": target_lufs, "ducking_filter": duck_filter},
     }
+    if words_path:
+        spec["subtitles"] = {"anchor": "chest", "offset": [0, 0.35], "size": 46, "max_words": 4}
     rhythm = evaluate_rhythm(spec)
     spec["qa"] = {"rhythm": rhythm}
 

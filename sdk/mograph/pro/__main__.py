@@ -16,6 +16,7 @@ python3 -m mograph.pro <command>      — v19 PRO EDITOR (colour · B-roll · de
   scene-sheet <edit.json> [--t 1,4,7] [-o sheet.png]  technical QA grid + projected anchors JSON
   frame <edit.json> --t 3.2 [-o f.jpg]        one composited frame (same renderer as v14 frame)
   platform <edit.json> [--to instagram_reels|youtube_shorts|tiktok|youtube|instagram_feed|linkedin]
+  make <video> [words.json] [-o edit.json]    silence cuts + captions → a renderable edit spec + rhythm QA
   render <edit.json> [-j 2] [--chunk 4] [--preview] [--start a --end b] [--crf 17] [--profile master|web|social]
   reformat <in.mp4> --to 1:1|4:5|16:9|9:16|4:3 [--spec edit.json] [--mode crop|blur] [-o out.mp4]
   pack-cache <video> [-o pack_dir] / unpack-cache <video>   tracking cache ⇄ small committed pack

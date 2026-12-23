@@ -21,7 +21,11 @@ def evaluate_rhythm(spec: dict) -> dict:
 
     overlays = spec.get("overlays") or spec.get("layers") or []
     subs = spec.get("subtitles") or spec.get("subs") or []
-    has_hook = any(float(x.get("at", x.get("start", 99.0))) <= 3.0 for x in overlays) or any(
+    # A v14 spec has one caption *style* dict, not a list of timed captions: captions are simply on.
+    captions_on = isinstance(subs, dict)
+    if captions_on:
+        subs = []
+    has_hook = captions_on or any(float(x.get("at", x.get("start", 99.0))) <= 3.0 for x in overlays) or any(
         float(x.get("at", x.get("t", 99.0))) <= 3.0 for x in subs
     ) or (len(cuts) >= 2 and float(cuts[0].get("end", 99.0)) <= 3.5)
     if not has_hook:
