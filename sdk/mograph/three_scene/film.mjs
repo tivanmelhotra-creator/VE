@@ -462,31 +462,43 @@ export function renderFrame(f) {
     renderer.render(scene, camera);
     return renderer.domElement.toDataURL('image/png');
   }
-  // Temporal supersampling: average N sub-pixel jittered sub-frames deterministically
+  // Temporal supersampling: average N sub-pixel jittered sub-frames deterministically.
+  // Sub-frames differ only by the camera jitter, so the shadow map is drawn once per frame.
   const jitter = haltonJitter(samples);
-  if (!state.accumCanvas) {
-    state.accumCanvas = document.createElement('canvas');
-    state.accumCanvas.width = w;
-    state.accumCanvas.height = h;
-    state.accumCtx = state.accumCanvas.getContext('2d');
+  if (!state.accum) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    // 16 samples * 255 fits in 16 bits
+    state.accum = { canvas, ctx, sum: new Uint16Array(w * h * 4), px: new Uint8Array(w * h * 4), out: ctx.createImageData(w, h) };
   }
-  const acc = new Float32Array(w * h * 4);
+  const { canvas, ctx, sum, px, out } = state.accum;
+  const gl = renderer.getContext();
+  sum.fill(0);
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   for (let s = 0; s < jitter.length; s++) {
     const [jx, jy] = jitter[s];
     camera.setViewOffset(w, h, jx, -render.shift_y * h + jy, w, h);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
-    state.accumCtx.drawImage(renderer.domElement, 0, 0, w, h);
-    const px = state.accumCtx.getImageData(0, 0, w, h).data;
-    for (let i = 0; i < px.length; i++) acc[i] += px[i];
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let i = 0; i < px.length; i++) sum[i] += px[i];
   }
-  const outImg = state.accumCtx.createImageData(w, h);
+  renderer.shadowMap.autoUpdate = true;
+  // readPixels returns rows bottom-up; ImageData is top-down
   const inv = 1 / jitter.length;
-  for (let i = 0; i < acc.length; i++) outImg.data[i] = Math.round(acc[i] * inv);
-  state.accumCtx.putImageData(outImg, 0, 0);
+  const stride = w * 4;
+  for (let y = 0; y < h; y++) {
+    const src = (h - 1 - y) * stride;
+    const dst = y * stride;
+    for (let i = 0; i < stride; i++) out.data[dst + i] = Math.round(sum[src + i] * inv);
+  }
+  ctx.putImageData(out, 0, 0);
   camera.setViewOffset(w, h, 0, -render.shift_y * h, w, h);
   camera.updateProjectionMatrix();
-  return state.accumCanvas.toDataURL('image/png');
+  return canvas.toDataURL('image/png');
 }
 
 export function getLoadedParts() { return state ? [...state.loadedParts] : []; }
