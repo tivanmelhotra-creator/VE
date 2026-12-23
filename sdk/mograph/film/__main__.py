@@ -88,6 +88,10 @@ def main(argv=None):
             p.add_argument('--min-fidelity', type=float, default=90.0, help='required feature fidelity (default 90)')
             p.add_argument('--min-score', type=float, default=65.0, help='required pixel score floor (default 65)')
             p.add_argument('--max-excluded', type=float, default=0.10, help='largest share marked ref_error (default 0.10)')
+            p.add_argument('--min-region', type=float, default=45.0,
+                           help='box similarity a "match" verdict needs (default 45)')
+            p.add_argument('--fit-budget', type=float, default=240.0,
+                           help='seconds of camera search per run; the rest resumes on the next run')
         if name == 'preview':
             p.add_argument('--out', help='folder for interactive HTML preview (default <project>/build/preview)')
         if name == 'align':
@@ -201,13 +205,16 @@ def main(argv=None):
                 out_dir=Path(args.out).resolve() if args.out else None,
                 fit=args.fit_camera, apply=args.apply, min_fidelity=args.min_fidelity,
                 min_score=args.min_score, max_excluded=args.max_excluded,
+                min_region=args.min_region, fit_budget=args.fit_budget,
+                progress=lambda line: print(line, flush=True),
             )
             print(f"{res['status']} (iteration {res['iteration']})  sheet: {res['sheet']}")
             for pr in res['pairs']:
                 print(f"  {pr['shot_id']}: fidelity={pr['audit']['fidelity']} score={pr['metrics']['score']} sha={pr['render_sha']}")
                 if 'camera_fit' in pr:
                     c = pr['camera_fit']
-                    print(f"    camera fit: az={c['az']} el={c['el']} lens={c['lens']}" + (' (written)' if args.apply else ''))
+                    print(f"    camera fit: az={c['az']} el={c['el']} lens={c['lens']} frame={c.get('frame')}"
+                          + (' (written)' if args.apply else ''))
             for item in res['blockers']:
                 print(f'  - {item}')
             print(f"checklist: {res['checklist']}\nnext: {res['next']}")

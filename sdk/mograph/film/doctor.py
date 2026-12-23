@@ -134,8 +134,10 @@ def check_cinematography(rep, solved):
             boxes.append(screen_box(poses[f], camera.shot_view(s, u)[2]))
         bad = [b for b in boxes if b[0] < 0.03 or b[2] > 0.97 or b[1] < 0.155 or b[3] > 0.795]
         if bad:
+            # A shot with `frame` copies a reference composition, so a crop is deliberate: report, do not block.
             rep.add('C07', s['id'], f"{s['id']}: target leaves the safe frame", 'check the target and lens',
-                    [round(v, 3) for v in bad[0]], 'x 0.03-0.97, y 0.155-0.795')
+                    [round(v, 3) for v in bad[0]], 'x 0.03-0.97, y 0.155-0.795',
+                    level='warn' if s.get('frame') else 'error')
         area = min(max(0, b[2] - b[0]) * max(0, b[3] - b[1]) for b in boxes)
         if area < LIMITS['subject_min_area_pct'] / 100:
             rep.add('C08', s['id'], f"{s['id']}: subject is tiny", 'tighten the target or change the angle',

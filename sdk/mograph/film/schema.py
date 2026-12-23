@@ -12,7 +12,8 @@ KEYS = {
     'world': ('module', 'nodes', 'blocks'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
-    'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide'),
+    'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide', 'frame',
+              'ref_at'),
     'subs': ('t0', 't1', 'text'),
     'titles': ('t0', 't1', 'text', 'tone'),
     'chips': ('t0', 't1', 'text', 'tone', 'anchor', 'pos'),
@@ -96,6 +97,18 @@ def validate(film):
         for key in ('el',):
             if key in shot and max(shot[key]) > camera.MAX_ELEVATION:
                 found.append(problem(f'{where}.el', 'elevation above 82', 'use at most 82 degrees'))
+        if 'frame' in shot:
+            fv = shot['frame']
+            if not (isinstance(fv, list) and len(fv) == 3 and all(
+                    not isinstance(v, bool) and isinstance(v, (int, float)) and lo <= v <= hi
+                    for v, (lo, hi) in zip(fv, camera.FRAME_LIMITS))):
+                found.append(problem(f'{where}.frame', f'bad frame {fv!r}',
+                                     'use [zoom 0.3..8, x -2..2, y -2..2], e.g. [1.6, 0.1, -0.05]'))
+        if 'ref_at' in shot:
+            rv = shot['ref_at']
+            if isinstance(rv, bool) or not isinstance(rv, (int, float)) or not 0 <= rv <= 1:
+                found.append(problem(f'{where}.ref_at', f'ref_at must be 0..1, got {rv!r}',
+                                     'set the fraction of the shot that the reference image shows'))
         if 'lens' in shot:
             lv = shot['lens']
             if isinstance(lv, bool) or not isinstance(lv, (int, float)) or lv <= 0:

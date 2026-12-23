@@ -11,6 +11,7 @@ SENSOR_H = 36.0                                              # vertical sensor f
 ASPECT = 9 / 16
 WIDTH, HEIGHT = 1080, 1920
 MAX_ELEVATION = 82.0
+FRAME_LIMITS = ((0.3, 8.0), (-2.0, 2.0), (-2.0, 2.0))       # shot.frame: zoom, x, y
 SHIFT_Y = (SAFE['top'] + SAFE['bottom']) / 2 - 0.5           # Blender camera shift_y (fraction of height)
 
 # name: (class, azimuth, elevation, lens)
@@ -110,6 +111,20 @@ def solve(points, az, el, lens):
     loc = add(add(add(centre, right, cx), up, cy), fwd, -dist)
     return Pose(loc, quaternion(right, up, fwd), float(lens), right, up, fwd)
 
+def reframe(pose, points, frame):
+    """Deliberate composition on top of the solved framing, e.g. to copy a reference image.
+
+    frame = [zoom, x, y].  zoom crops like a longer lens (the viewpoint does not move); x / y shift
+    the subject on screen by that fraction of the frame width / height (+x right, +y down) by trucking
+    the camera.  Projection, chips and both engines follow because only the pose changes."""
+    zoom, x, y = frame
+    centre, _ = sphere(points)
+    depth = dot(sub(centre, pose.loc), pose.fwd)
+    lens = pose.lens * zoom
+    height = depth * SENSOR_H / lens
+    loc = add(add(pose.loc, pose.right, -x * height * ASPECT), pose.up, y * height)
+    return Pose(loc, pose.quat, lens, pose.right, pose.up, pose.fwd)
+
 def project(pose, p):
     """(x, y, depth) in 1080x1920 pixels from the top-left; matches world_to_camera_view."""
     d = sub(p, pose.loc)
@@ -145,7 +160,8 @@ def shot_view(shot, u):
 def shot_pose(shot, frame):
     u = (frame - shot['f0']) / max(1, shot['f1'] - 1 - shot['f0'])
     az, el, points = shot_view(shot, u)
-    return solve(points, az, el, shot['lens'])
+    pose = solve(points, az, el, shot['lens'])
+    return reframe(pose, points, shot['frame']) if shot.get('frame') else pose
 
 def resolve_shots(film):
     """Shots with grammar defaults, frames and the points to frame."""
@@ -157,6 +173,7 @@ def resolve_shots(film):
         shot = {'id': raw['id'], 't0': float(raw['t0']), 't1': float(raw['t1']), 'grammar': raw['grammar'],
                 'class': cls, 'az': list(raw.get('az', az)), 'el': list(raw.get('el', el)),
                 'lens': raw.get('lens', lens), 'hide': list(raw.get('hide', [])), 'slide': raw.get('slide'),
+                'frame': raw.get('frame'), 'ref_at': raw.get('ref_at', 0.5),
                 'f0': timing.frame_of(raw['t0'], fps), 'f1': total if raw['t1'] >= film['meta']['duration'] - 1e-6   # ceil, not rounded
                 else min(total, timing.frame_of(raw['t1'], fps))}
         points = []
