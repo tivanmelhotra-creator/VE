@@ -203,6 +203,12 @@ def _cell_in_image(col, row, box, image_size, size=(192, 256)):
     return [max(0, min(w - 1, x0)), max(0, min(h - 1, y0)), max(0, min(w, x1)), max(0, min(h, y1))]
 
 
+def _accent_hint(name: str, sid: str) -> str:
+    if name == 'wood':
+        return ' - a timber roof: rc_building "roof_deck": "wood"'
+    return (f' - arrows, bars or cracks drawn on the picture: ref-points <project> --locate {sid} '
+            '--on <block>.<face> --at u,v u,v')
+
 def _accent_maps(a, mask):
     """Saturated pixels of the subject by colour family (cracks/arrows, wood, water/steel accents)."""
     import numpy as np
@@ -1001,7 +1007,8 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
             blockers.append(f'{sid}: feature fidelity {a["fidelity"]} < {min_fidelity:g}')
         blockers += [f'{sid}: critical feature not matched: {f["name"]} ({f["status"]})' for f in a['open'] if f['critical']]
         blockers += [f'{sid}: {name} coloured parts of the reference are missing from the render '
-                     f'(found {v:.0%})' for name, v in m['accents'].items() if v < MIN_ACCENT_RECALL]
+                     f'(found {v:.0%}){_accent_hint(name, sid)}'
+                     for name, v in m['accents'].items() if v < MIN_ACCENT_RECALL]
         if m['score'] < min_score:
             blockers.append(f'{sid}: pixel score {m["score"]} < {min_score:g}')
     blockers += [f'{sid}: model is {f["rms_px"]} px off the marked points - ' + '; '.join(f['misses'])

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from mograph.film import ref_diff, camera, compiler, ref_pose
+from mograph.film import ref_diff, blocks, camera, compiler, ref_pose
 from mograph.film.__main__ import scaffold_new
 
 SIZE = (1080, 1920)
@@ -168,6 +168,35 @@ class RefPointsTest(unittest.TestCase):
         self.assertLess(ref_pose.solve(points, SIZE, blocks)['rms'], 1.0)
         with self.assertRaises(ValueError):
             ref_pose.resolve_points([{'at': 'tower.front_left_down99', 'ref': [.5, .5]}] * 6, blocks, SIZE, SIZE, 'S01')
+
+    def test_marks_drawn_on_a_reference_get_world_positions(self):
+        compiled, _ = self.truth()
+        shot = compiler.Film(compiler.read(self.project), compiler.timing.load_words(self.project)).shots[0]
+        pose = camera.shot_pose(shot, ref_diff._ref_frame(shot)[0])
+        front = ref_pose._solid(compiled['render']['blocks'][0])[0][1] - ref_pose.MARK_GAP
+        truth = [(0.0, front, 3.0), (2.0, front, 6.0)]
+        spots = [camera.project(pose, p) for p in truth]                 # 1080x1920, same as the frame
+        lines = ref_pose.locate(self.project, 'S01', 'tower.front', [f'{x / 1080},{y / 1920}' for x, y, _ in spots])
+        block = json.loads(next(l for l in lines if l.startswith('  {')))
+        for got, want in zip((block['params']['a'], block['params']['b']), truth):
+            for g, w in zip(got, want):
+                self.assertAlmostEqual(g, w, delta=0.05)
+        with self.assertRaises(ValueError):
+            ref_pose.locate(self.project, 'S01', 'tower.roofline', ['0.1,0.1', '0.2,0.2'])
+
+    def test_block_shots_limits_where_a_mark_is_visible(self):
+        self.truth()
+        film = json.loads((self.project / 'film.json').read_text(encoding='utf-8'))
+        end = film['meta']['duration']
+        first = film['shots'][0]
+        film['shots'] = [dict(first, id='S01', t0=0, t1=end / 2), dict(first, id='S02', t0=end / 2, t1=end)]
+        film['world']['blocks'].append({'id': 'push', 'type': 'force_arrow', 'shots': ['S02'],
+                                        'params': {'a': [0, -6, 4], 'b': [2, -6, 4], 'thickness': 2.0}})
+        visible = compiler.Film(film, compiler.timing.load_words(self.project)).channels['!push']['visible']
+        self.assertEqual((visible[0], visible[-1]), (0, 1))
+        self.assertEqual(blocks.validate_blocks(film), [])
+        film['world']['blocks'][-1]['shots'] = ['S09']
+        self.assertIn('shot ids', blocks.validate_blocks(film)[0]['message'])
 
 if __name__ == '__main__':
     unittest.main()

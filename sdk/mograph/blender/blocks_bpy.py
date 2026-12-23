@@ -810,11 +810,11 @@ def _build_force_arrow(ctx, bid, at, p, mats):
     a, b = _vadd(at, p['a']), _vadd(at, p['b'])
     mat = mats['roles'][p['role']]
     if p['form'] == 'flat':
-        arr = L.flat_arrow(f'{bid}_arr', a, b, 0.18, 0.05, mat)
+        arr = L.flat_arrow(f'{bid}_arr', a, b, 0.18 * p['thickness'], 0.05, mat)
         arr['ve_grow_x'] = 1
         ctx.add(arr, bid, f'{bid}.stem', f'{bid}.tip', annotation=True)
     else:
-        stem, tip = L.arrow(f'{bid}_arr', [a, b], 0.065, mat)
+        stem, tip = L.arrow(f'{bid}_arr', [a, b], 0.065 * p['thickness'], mat)
         ctx.add(stem, bid, f'{bid}.stem', annotation=True)
         ctx.add(tip, bid, f'{bid}.tip', annotation=True)
 
@@ -888,7 +888,12 @@ def _build_lathe(ctx, bid, at, p, mats):
 
 def _build_tube_path(ctx, bid, at, p, mats):
     pts = [_vadd(at, q) for q in p['points']]
-    ctx.add(L.tube(f'{bid}_tube', pts, float(p['radius']), mats['roles'][p['role']]), bid, f'{bid}.tube')
+    mat = mats['roles'][p['role']]
+    if p['head']:
+        for part in L.arrow(f'{bid}_tube', pts, float(p['radius']), mat, head=3.0):
+            ctx.add(part, bid, f'{bid}.tube')
+    else:
+        ctx.add(L.tube(f'{bid}_tube', pts, float(p['radius']), mat), bid, f'{bid}.tube')
 
 def _build_instances(ctx, bid, at, p, mats):
     counts = {}

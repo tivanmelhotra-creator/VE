@@ -45,6 +45,11 @@ class Film:
         self.fps = meta['fps']
         self.total = timing.frame_count(meta['duration'], self.fps)
         self.shots = camera.resolve_shots(self.film)
+        for entry in self.film.get('world', {}).get('blocks', []) or []:     # block "shots": shown only there
+            if entry.get('shots'):
+                for shot in self.shots:
+                    if shot['id'] not in entry['shots']:
+                        shot['hide'].append(entry['id'])
         self.poses = camera.bake(self.film, self.shots)
         blk_by_id = {b['id']: b for b in self.blocks}
         resolved = []

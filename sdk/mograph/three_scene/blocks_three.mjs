@@ -1076,10 +1076,11 @@ function buildForceArrow(T, ctx, bid, at, p, mats) {
   const va = new T.Vector3(...a), vb = new T.Vector3(...b);
   const dir = new T.Vector3().subVectors(vb, va);
   const len = Math.max(0.1, dir.length());
-  const headLen = Math.min(0.45, len * 0.32);
+  const t = Number(p.thickness || 1);
+  const headLen = Math.min(0.45 * t, len * 0.32 * Math.min(t, 1.6));
   const shaftEnd = va.clone().addScaledVector(dir.clone().normalize(), Math.max(0.05, len - headLen));
-  const stem = makeCylinder(T, `${bid}_stem`, a, [shaftEnd.x, shaftEnd.y, shaftEnd.z], p.form === 'flat' ? 0.06 : 0.065, mat, 12);
-  const tipGeo = new T.ConeGeometry(p.form === 'flat' ? 0.16 : 0.15, headLen, 14);
+  const stem = makeCylinder(T, `${bid}_stem`, a, [shaftEnd.x, shaftEnd.y, shaftEnd.z], (p.form === 'flat' ? 0.06 : 0.065) * t, mat, 12);
+  const tipGeo = new T.ConeGeometry((p.form === 'flat' ? 0.16 : 0.15) * t, headLen, 14);
   const tip = new T.Mesh(tipGeo, mat.clone());
   tip.name = `${bid}_tip`;
   tip.position.copy(shaftEnd).add(vb).multiplyScalar(0.5);
@@ -1212,7 +1213,23 @@ function buildLathe(T, ctx, bid, at, p, mats) {
 
 function buildTubePath(T, ctx, bid, at, p, mats) {
   const pts = (p.points || [[0, 0, 0.2], [1, 0, 1]]).map(q => vadd(at, q));
-  ctx.add(makeTube(T, `${bid}_tube`, pts, Number(p.radius || 0.06), mats.roles[p.role] || mats.roles.tension, false), bid, `${bid}.tube`);
+  const r = Number(p.radius || 0.06), mat = mats.roles[p.role] || mats.roles.tension;
+  if (!p.head) {
+    ctx.add(makeTube(T, `${bid}_tube`, pts, r, mat, false), bid, `${bid}.tube`);
+    return;
+  }
+  const end = new T.Vector3(...pts[pts.length - 1]);
+  const dir = new T.Vector3().subVectors(end, new T.Vector3(...pts[pts.length - 2]));
+  const headLen = Math.min(r * 5.4, dir.length() * 0.8);
+  dir.normalize();
+  const neck = end.clone().addScaledVector(dir, -headLen * 0.9);
+  ctx.add(makeTube(T, `${bid}_tube`, [...pts.slice(0, -1), [neck.x, neck.y, neck.z]], r, mat, false), bid, `${bid}.tube`);
+  const tip = new T.Mesh(new T.ConeGeometry(r * 3.0, headLen, 14), mat.clone());
+  tip.name = `${bid}_head`;
+  tip.position.copy(end).addScaledVector(dir, -headLen / 2);
+  tip.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
+  tip.castShadow = true;
+  ctx.add(tip, bid, `${bid}.tube`);
 }
 
 function buildInstances(T, ctx, bid, at, p, mats) {

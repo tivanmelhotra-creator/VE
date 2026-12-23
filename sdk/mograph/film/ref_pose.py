@@ -102,6 +102,81 @@ def resolve_points(entries, resolved_blocks, image_size, frame_size, shot_id) ->
         raise ValueError(f'points {shot_id}: {len(out)} points, need at least {MIN_POINTS} (8+ is better)')
     return out
 
+# ------------------------------------------------------------------ picture point -> world point
+_PLANES = {'left': (0, 0), 'right': (0, 1), 'front': (1, 0), 'back': (1, 1), 'bottom': (2, 0), 'top': (2, 1)}
+MARK_GAP = 0.15            # m: a mark placed on a block face sits this far outside it
+
+def _plane(text, resolved_blocks) -> tuple[int, float]:
+    """(axis, value) of "z=14" or "<block>.<face>"."""
+    m = re.fullmatch(r'([xyz])=(-?\d+(?:\.\d+)?)', text or '')
+    if m:
+        return 'xyz'.index(m[1]), float(m[2])
+    bid, _, face = (text or '').rpartition('.')
+    block = next((b for b in resolved_blocks if b['id'] == bid), None)
+    if block is None or face not in _PLANES:
+        raise ValueError(f'--on {text!r}: write <block>.<face> or x=/y=/z=<metres> (blocks: '
+                         f'{", ".join(b["id"] for b in resolved_blocks)}; faces: {", ".join(_PLANES)})')
+    axis, side = _PLANES[face]
+    return axis, _solid(block)[side][axis] + (MARK_GAP if side else -MARK_GAP)
+
+def unproject(pose, xy, frame_size, axis, value) -> list[float]:
+    """World point of frame pixel `xy` on the plane {axis = value}, seen by camera.Pose `pose`."""
+    w, h = frame_size
+    f = h * pose.lens / camera.SENSOR_H
+    a, b = (xy[0] - w / 2) / f, (h * (0.5 + camera.SHIFT_Y) - xy[1]) / f
+    ray = [pose.fwd[i] + a * pose.right[i] + b * pose.up[i] for i in range(3)]
+    t = (value - pose.loc[axis]) / ray[axis] if abs(ray[axis]) > 0.02 else -1.0
+    if t <= 0:
+        raise ValueError(f'this camera does not see the plane {"xyz"[axis]}={value:g} there; choose another face')
+    return [round(pose.loc[i] + t * ray[i], 2) for i in range(3)]
+
+def locate(project: Path, shot_id: str, plane: str, spots: list[str], refs_dir: Path | None = None) -> list[str]:
+    """`ref-points --locate`: where marks drawn on a reference (arrows, bars, cracks) go in the world."""
+    from PIL import Image
+    from . import ref_diff
+
+    project = Path(project).resolve()
+    refs_dir = Path(refs_dir).resolve() if refs_dir else project / 'assets' / 'refs'
+    compiled = compiler.compile_project(project, with_plates=False)
+    pairs, _ = ref_diff._resolve_pairs(compiled['render']['shots'], refs_dir, {})
+    ref = next((r for s, r in pairs if s['id'] == shot_id), None)
+    if ref is None:
+        raise ValueError(f'--locate {shot_id}: no reference image for that shot in {refs_dir}')
+    shots = compiler.Film(compiler.read(project), compiler.timing.load_words(project)).shots
+    shot = next(s for s in shots if s['id'] == shot_id)
+    pose = camera.shot_pose(shot, ref_diff._ref_frame(shot)[0])
+    frame_size = tuple(compiled['meta']['size'])
+    with Image.open(ref) as image:
+        iw, ih = image.size
+    k, dx, dy = letterbox((iw, ih), frame_size)
+    axis, value = _plane(plane, compiled['render']['blocks'])
+    world = []
+    for spot in spots or []:
+        try:
+            u, v = (float(x) for x in spot.split(','))
+        except ValueError:
+            raise ValueError(f'--at {spot!r}: write u,v as fractions of the reference image, e.g. 0.31,0.46') from None
+        world.append(unproject(pose, (u * iw * k + dx, v * ih * k + dy), frame_size, axis, value))
+    if len(world) < 2:
+        raise ValueError('--at: give at least two spots (arrow: tail head; bar or crack: its points in order)')
+    name = f'mark_{shot_id}_{sum(1 for _ in compiled["render"]["blocks"])}'
+    block = {'id': name, 'type': 'force_arrow', 'shots': [shot_id],
+             'params': {'a': world[0], 'b': world[1], 'role': 'load', 'thickness': 1.5}}
+    if len(world) > 2:
+        block = {'id': name, 'type': 'tube_path', 'shots': [shot_id],
+                 'params': {'points': world, 'role': 'compression', 'radius': 0.06}}     # head: curved arrow
+    lines = [f'{shot_id} on {plane} ({"xyz"[axis]} = {value:g}):']
+    lines += [f'  {s} -> {p}' for s, p in zip(spots, world)]
+    lines += ['add to world.blocks in film.json (screen position is exact for this shot):', f'  {json.dumps(block)}',
+              '"role" sets the colour: tension blue, compression red, load orange, restraint teal.',
+              'hidden behind a block in the render? run again with --on a nearer face.']
+    if len(world) > 2:
+        lines.append('a curved arrow: add "head": true and a bigger "radius" (0.2); a crack: radius 0.06')
+    if len(world) == 2:
+        lines.append('a bar or strut instead of an arrow: "type": "tube_path", "params": '
+                     f'{{"points": {json.dumps(world)}, "role": "restraint", "radius": 0.08}}')
+    return lines
+
 # ------------------------------------------------------------------ solver
 def project(pose: dict, world, frame_size):
     """(N, 2) frame pixels and (N,) depths of world points for pose {az, el, lens, loc}."""

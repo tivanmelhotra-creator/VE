@@ -407,6 +407,7 @@ REGISTRY: dict[str, Block] = {
                               choices=('tension', 'compression', 'uplift', 'restraint', 'load'),
                               help='Structural colour role'),
                 'form': Param('str', 'round', choices=('round', 'flat'), help='Arrow cross-section'),
+                'thickness': Param('float', 1.0, 0.3, 6.0, help='Size multiplier of shaft and head'),
             },
             anchors=_force_arrow_anchors,
             bounds=_force_arrow_bounds,
@@ -573,6 +574,7 @@ REGISTRY.update({
             'points': Param('list', [[0.0, 0.0, 0.2], [1.2, 0.4, 0.8], [2.4, 0.0, 1.4]], help='3D polyline points'),
             'radius': Param('float', 0.06, min=0.01, max=0.5, unit='m', help='Tube radius'),
             'role': Param('str', 'tension', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Color role'),
+            'head': Param('bool', False, help='Arrow head at the last point (curved arrow)'),
         },
         anchors=lambda p: {'start': tuple(p['points'][0]), 'end': tuple(p['points'][-1])},
         bounds=lambda p: (
@@ -738,6 +740,11 @@ def validate_blocks(film: dict) -> list[dict]:
             problems.append({'where': f'{where}.type', 'message': f'unknown block type {kind!r}', 'fix': hint})
             continue
         spec = REGISTRY[kind]
+        only = entry.get('shots')
+        ids = [s.get('id') for s in film.get('shots', []) if isinstance(s, dict)]
+        if only is not None and not (isinstance(only, list) and only and all(s in ids for s in only)):
+            problems.append({'where': f'{where}.shots', 'message': f'shots must list shot ids, got {only!r}',
+                             'fix': f'use ids from {", ".join(map(str, ids))} or delete "shots"'})
         at = entry.get('at', [0.0, 0.0, 0.0])
         if not (isinstance(at, (list, tuple)) and len(at) == 3 and all(isinstance(v, (int, float)) for v in at)):
             problems.append({'where': f'{where}.at', 'message': 'at must be [x, y, z]',

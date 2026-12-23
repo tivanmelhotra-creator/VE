@@ -86,6 +86,9 @@ def main(argv=None):
             p.add_argument('--apply', action='store_true', help='write cameras (and --sizes results) into film.json')
             p.add_argument('--height', metavar='BLOCK=M', help='with --sizes: known height(s), comma separated; the first one sets the scale')
             p.add_argument('--unwrap', help='comma-separated block.face to flatten and measure, e.g. tower.right')
+            p.add_argument('--locate', metavar='SHOT', help='world position of marks drawn on that reference; needs --on and --at')
+            p.add_argument('--on', metavar='PLANE', help='with --locate: <block>.<face> or x=/y=/z=<metres>')
+            p.add_argument('--at', nargs='+', metavar='U,V', help='with --locate: image fractions, tail first')
         if name == 'match-refs':
             p.add_argument('--refs', help='folder containing lookdev reference images')
             p.add_argument('--map', dest='ref_map', help='comma-separated shot_id=path pairs')
@@ -200,6 +203,9 @@ def main(argv=None):
             wav = align_bridge.voice_project(project, provider=args.provider, voice=args.voice, lang=args.lang)
             print(f'synthesized narration -> {wav}')
             print(f'next: python3 -m mograph.film align {project}')
+        elif args.command == 'ref-points' and args.locate:
+            print('\n'.join(ref_pose.locate(project, args.locate, args.on, args.at, refs_dir=args.refs)))
+            return 0
         elif args.command == 'ref-points':
             res = ref_pose.run(project, refs_dir=args.refs, out_dir=args.out, sizes=args.sizes, apply=args.apply,
                                height=args.height,
