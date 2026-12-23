@@ -157,16 +157,17 @@ def main(argv=None):
             film = compiler.read(project)
             raw = (project / 'film.json').read_text(encoding='utf-8')
             engine = film.get('meta', {}).get('engine', 'blender')
+            # the model must match the references before story and editing rules matter
+            step = ref_diff.next_step(project)
+            if step:
+                print(f'next: {step}')
+                return 0
             if 'TODO:' in raw:
                 print(f'next: replace all TODO: placeholders in {project / "film.json"} (title, beats, subs, chips)')
                 return 0
             rep = doctor.run(project, level=1)
             if rep['summary']['errors']:
                 print(f'next: fix {rep["summary"]["errors"]} doctor level-1 error(s) — run: python3 -m mograph.film doctor {project} --level 1 --fix')
-                return 0
-            step = ref_diff.next_step(project)
-            if step:
-                print(f'next: {step}')
                 return 0
             qa_dir = project / 'build' / 'qa'
             if not qa_dir.is_dir() or not list(qa_dir.glob('*_sheet.jpg')):
