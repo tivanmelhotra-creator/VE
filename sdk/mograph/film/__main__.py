@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import blocks, compiler, doctor, ref_diff, ref_pose, sheet
+from . import blocks, compiler, doctor, ortho_skeleton, ref_diff, ref_pose, sheet
 
 SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
@@ -68,7 +68,7 @@ def main(argv=None):
     p_new.add_argument('--engine', choices=('three', 'blender'),
                        help='render target engine (required): three or blender')
     sub.add_parser('blocks-doc', help='print Markdown block table from blocks.py')
-    for name in ('compile', 'doctor', 'sheet', 'ortho-sheet', 'ref-points', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
+    for name in ('compile', 'doctor', 'sheet', 'ortho-sheet', 'skeleton', 'ref-points', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
         p = sub.add_parser(name)
         p.add_argument('project')
         if name == 'doctor':
@@ -84,6 +84,10 @@ def main(argv=None):
             p.add_argument('--size', type=int, default=480, help='per-view tile size in pixels (default 480)')
             p.add_argument('--frame', type=int, default=0, help='0-based frame index to inspect (default 0)')
             p.add_argument('--ref', help='optional AI orthographic reference sheet to stack above renders')
+        if name == 'skeleton':
+            p.add_argument('--ref', required=True, help='5-panel ortho sheet or front elevation reference image')
+            p.add_argument('--out', help='output folder (default <project>/build/skeleton)')
+            p.add_argument('--height', type=float, default=0.0, help='known total building height in metres (0 = auto)')
         if name == 'ref-points':
             p.add_argument('--refs', help='folder with the reference images and points.json')
             p.add_argument('--out', help='output folder (default <project>/build/ref_points)')
@@ -260,6 +264,11 @@ def main(argv=None):
                 frame_index=args.frame, ref_path=args.ref,
             )
             print(f"ortho-sheet: {res['sheet']} (span={res['span_m']}m, views={len(res['views'])})")
+        elif args.command == 'skeleton':
+            res = ortho_skeleton.extract_skeleton(
+                project, ref_path=args.ref, out_dir=args.out, height_m=args.height,
+            )
+            print(f"skeleton: {res['files']['obj']} (storeys={res['storeys']}, masses={len(res['masses_3d'])}, palette={res['palette_hints']})")
         elif args.command == 'render':
             compiled = compiler.compile_project(project)
             engine = compiled.get('meta', {}).get('engine', 'blender')
