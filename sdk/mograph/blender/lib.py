@@ -9,7 +9,7 @@ import math
 import random
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from . import compat
 
@@ -406,16 +406,31 @@ def ribbon_arc(name, centre, radius, a0, a1, width, thick, mat, parent=None, hea
     return [body, head]
 
 
-def flat_arrow(name, start, end, width, thick, mat, parent=None):
-    """Flat horizontal block arrow from start to end (reads as an arrow from any high camera)."""
+def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False):
+    """Extruded 2D architectural block arrow oriented cleanly in 3D (horizontal, vertical, or diagonal)."""
     a, b = Vector(start), Vector(end)
     d = b - a
-    length = d.length
-    head = min(length * 0.45, width * 2.4)
-    w, hw, n = width / 2, width * 1.25, length - head
-    outline = [(0, -w), (n, -w), (n, -hw), (length, 0), (n, hw), (n, w), (0, w)]
+    length = max(0.1, d.length)
+    u = d.normalized() if d.length > 1e-6 else Vector((1.0, 0.0, 0.0))
+    ref = Vector((0.0, 0.0, 1.0)) if abs(u.z) < 0.7 else Vector((0.0, -1.0, 0.0))
+    side = ref.cross(u)
+    if side.length < 1e-6:
+        side = Vector((1.0, 0.0, 0.0)).cross(u)
+    side.normalize()
+    normal = u.cross(side).normalized()
+    w, hw = width * 0.5, width * 1.15
+    if double_headed:
+        head = min(length * 0.34, width * 1.8)
+        n0, n1 = head, max(head + 0.01, length - head)
+        outline = [(0.0, 0.0), (n0, -hw), (n0, -w), (n1, -w), (n1, -hw),
+                   (length, 0.0), (n1, hw), (n1, w), (n0, w), (n0, hw)]
+    else:
+        head = min(length * 0.42, width * 2.0)
+        n = max(0.02, length - head)
+        outline = [(0.0, -w), (n, -w), (n, -hw), (length, 0.0), (n, hw), (n, w), (0.0, w)]
     k = len(outline)
-    verts = [(x, y, 0) for x, y in outline] + [(x, y, thick) for x, y in outline]
+    hz = thick * 0.5
+    verts = [(x, y, -hz) for x, y in outline] + [(x, y, hz) for x, y in outline]
     faces = [tuple(range(k - 1, -1, -1)), tuple(range(k, 2 * k))]
     faces += [(i, (i + 1) % k, (i + 1) % k + k, i + k) for i in range(k)]
     mesh = bpy.data.meshes.new(name)
@@ -423,7 +438,7 @@ def flat_arrow(name, start, end, width, thick, mat, parent=None):
     mesh.materials.append(mat)
     obj = bpy.data.objects.new(name, mesh)
     obj.location = a
-    obj.rotation_euler = (0, 0, math.atan2(d.y, d.x))
+    obj.rotation_euler = Matrix((u, side, normal)).transposed().to_euler()
     return link_object(obj, parent)
 
 
@@ -642,7 +657,7 @@ def configure(scene, mode, cpu_ok=False):
         eevee_settings(scene, cfg['samples'], **switches)
     elif cfg['engine'] == 'WORKBENCH':
         shading = scene.display.shading
-        shading.light, shading.color_type = 'STUDIO', 'OBJECT'
+        shading.light, shading.color_type = 'STUDIO', 'MATERIAL'
         compat.set_if(shading, show_cavity=True, show_shadows=False, background_type='VIEWPORT',
                       background_color=srgb('#f3f0e9')[:3])
         compat.try_enum(scene.display, 'render_aa', 'FXAA')

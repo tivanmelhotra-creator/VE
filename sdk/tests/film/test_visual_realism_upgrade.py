@@ -354,6 +354,26 @@ class TestPhotorealMoodAndInteriorMapping(unittest.TestCase):
         self.assertTrue(all(data.values()), data)
 
 
+
+
+    def test_force_arrow_flat_extruded_default_and_blender_draft_material_colors(self):
+        from mograph.film.blocks import REGISTRY
+        blk = REGISTRY['force_arrow']
+        self.assertEqual(blk.params['form'].default, 'flat')
+        self.assertIn('double_headed', blk.params)
+        self.assertIs(blk.params['double_headed'].default, False)
+
+        repo = Path(__file__).resolve().parents[3]
+        three_src = (repo / 'sdk/mograph/three_scene/blocks_three.mjs').read_text()
+        self.assertIn("new T.ExtrudeGeometry(shape", three_src)
+        self.assertIn("p.double_headed", three_src)
+
+        lib_src = (repo / 'sdk/mograph/blender/lib.py').read_text()
+        self.assertIn("shading.light, shading.color_type = 'STUDIO', 'MATERIAL'", lib_src)
+        self.assertIn("def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False):", lib_src)
+        self.assertIn("Matrix((u, side, normal)).transposed().to_euler()", lib_src)
+
+
 if __name__ == '__main__':
     unittest.main()
 

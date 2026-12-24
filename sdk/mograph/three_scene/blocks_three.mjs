@@ -1100,24 +1100,69 @@ function buildForceArrow(T, ctx, bid, at, p, mats) {
   const va = new T.Vector3(...a), vb = new T.Vector3(...b);
   const dir = new T.Vector3().subVectors(vb, va);
   const len = Math.max(0.1, dir.length());
+  const u = dir.length() > 1e-6 ? dir.clone().normalize() : new T.Vector3(1, 0, 0);
   const t = Number(p.thickness || 1);
+  const form = p.form || 'flat';
+  if (form !== 'round') {
+    // Extruded flat 2D architectural block arrow oriented cleanly in 3D
+    const width = 0.18 * t;
+    const thick = Math.max(0.04, 0.055 * t);
+    const w = width * 0.5, hw = width * 1.15;
+    const shape = new T.Shape();
+    if (p.double_headed) {
+      const head = Math.min(len * 0.34, width * 1.8);
+      const n0 = head, n1 = Math.max(head + 0.01, len - head);
+      shape.moveTo(0, 0);
+      shape.lineTo(hw, n0); shape.lineTo(w, n0);
+      shape.lineTo(w, n1); shape.lineTo(hw, n1);
+      shape.lineTo(0, len);
+      shape.lineTo(-hw, n1); shape.lineTo(-w, n1);
+      shape.lineTo(-w, n0); shape.lineTo(-hw, n0);
+      shape.closePath();
+    } else {
+      const head = Math.min(len * 0.42, width * 2.0);
+      const neck = Math.max(0.02, len - head);
+      shape.moveTo(-w, 0);
+      shape.lineTo(w, 0);
+      shape.lineTo(w, neck);
+      shape.lineTo(hw, neck);
+      shape.lineTo(0, len);
+      shape.lineTo(-hw, neck);
+      shape.lineTo(-w, neck);
+      shape.closePath();
+    }
+    const bevel = Math.min(thick * 0.14, width * 0.08);
+    const geo = new T.ExtrudeGeometry(shape, {
+      depth: thick, bevelEnabled: true,
+      bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2,
+    });
+    geo.translate(0, 0, -thick * 0.5);
+    const ref = Math.abs(u.z) < 0.7 ? new T.Vector3(0, 0, 1) : new T.Vector3(0, -1, 0);
+    let xAxis = new T.Vector3().crossVectors(u, ref);
+    if (xAxis.lengthSq() < 1e-6) xAxis = new T.Vector3().crossVectors(u, new T.Vector3(1, 0, 0));
+    xAxis.normalize();
+    const zAxis = new T.Vector3().crossVectors(xAxis, u).normalize();
+    const arr = new T.Mesh(geo, mat.clone());
+    arr.name = `${bid}_arr`;
+    arr.position.copy(va);
+    arr.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(xAxis, u, zAxis));
+    arr.castShadow = true;
+    arr.receiveShadow = true;
+    arr.userData.veGrowX = true;
+    ctx.add(arr, bid, `${bid}.stem`, `${bid}.tip`);
+    return;
+  }
   const headLen = Math.min(0.45 * t, len * 0.32 * Math.min(t, 1.6));
-  const shaftEnd = va.clone().addScaledVector(dir.clone().normalize(), Math.max(0.05, len - headLen));
-  const stem = makeCylinder(T, `${bid}_stem`, a, [shaftEnd.x, shaftEnd.y, shaftEnd.z], (p.form === 'flat' ? 0.06 : 0.065) * t, mat, 12);
-  const tipGeo = new T.ConeGeometry((p.form === 'flat' ? 0.16 : 0.15) * t, headLen, 14);
+  const shaftEnd = va.clone().addScaledVector(u, Math.max(0.05, len - headLen));
+  const stem = makeCylinder(T, `${bid}_stem`, a, [shaftEnd.x, shaftEnd.y, shaftEnd.z], 0.065 * t, mat, 12);
+  const tipGeo = new T.ConeGeometry(0.15 * t, headLen, 14);
   const tip = new T.Mesh(tipGeo, mat.clone());
   tip.name = `${bid}_tip`;
   tip.position.copy(shaftEnd).add(vb).multiplyScalar(0.5);
-  tip.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.clone().normalize());
+  tip.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), u);
   tip.castShadow = true;
-  if (p.form === 'flat') {
-    stem.userData.veGrowX = true;
-    ctx.add(stem, bid, `${bid}.stem`, `${bid}.tip`);
-    ctx.add(tip, bid, `${bid}.stem`, `${bid}.tip`);
-  } else {
-    ctx.add(stem, bid, `${bid}.stem`);
-    ctx.add(tip, bid, `${bid}.tip`);
-  }
+  ctx.add(stem, bid, `${bid}.stem`);
+  ctx.add(tip, bid, `${bid}.tip`);
 }
 
 function buildMomentRing(T, ctx, bid, at, p, mats) {
