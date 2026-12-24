@@ -147,6 +147,8 @@ class ANI05AllBlockTagsAndParams(unittest.TestCase):
                 overrides = [{'mode': 'rigid'}, {'mode': 'sliding'}]
             elif kind == 'ground':
                 overrides = [{'z': 0.0}]
+            elif kind == 'acrylic_pool':
+                overrides = [{'steps': True}]                      # entry steps are off by default
             elif kind == 'penthouse':
                 overrides = [{'window': True, 'door': True}]
             elif kind == 'wall_opening':

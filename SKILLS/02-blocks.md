@@ -50,7 +50,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 
 `penthouse`: `door_side` e/w/n/s, `doors` 1 or 2, `window_w` glazed share of the front, `roof_hatch`=true.
 
-`acrylic_pool`: `steps_end` both/w/e, `coping` stone edge where sunk in a deck, `cutaway`=true section view, `highlight_edges`, `caustics_drop` (-1 auto, 0 off).
+`acrylic_pool`: `wall_thick` side and `bottom_thick` slab acrylic (m), `steps_end` both/w/e, `coping` stone edge where sunk in a deck, `cutaway`=true section view, `highlight_edges`, `caustics_drop` (-1 auto, 0 off).
 A pool placed into a roof deck cuts its own recess; do not cut the building yourself.
 
 ## Arrows, bars and cracks drawn on a reference

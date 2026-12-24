@@ -19,6 +19,7 @@ Write the answer to `film.json` → `meta.engine` (`"three"` or `"blender"`). Ne
 7. `PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id>` — inspect every tile; `SKILLS/05-review.md`
    If the user gave reference images: put them in `projects/<id>/assets/refs/` (name them by shot id) and loop
    `ref-points`, then `match-refs`, until it prints PASS (`SKILLS/05-review.md`). Do not call the model done before that.
+   A front elevation or orthographic sheet is measured first with `film skeleton` (`SKILLS/05-review.md`).
 8. Draft render → user approval → full render / ZIP. `SKILLS/06-render.md`
 
 **Lost at any step?** `PYTHONPATH=sdk python3 -m mograph.film next projects/<id>` prints the one next action.

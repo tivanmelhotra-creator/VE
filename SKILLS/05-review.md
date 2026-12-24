@@ -27,6 +27,13 @@ Viewing a tiny 400 px thumbnail and declaring "looks great" without checking clo
 PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 ```
 
+## Measure an orthographic reference first (front elevation or 5-view sheet)
+`PYTHONPATH=sdk python3 -m mograph.film skeleton projects/<id> --ref sheet.png` (needs numpy + OpenCV)
+- Panels default to `FRONT|RIGHT|BACK|LEFT|TOP` (else `--views`). Give `--height` (m); else 3.2 m per storey is assumed.
+- Read `build/skeleton/skeleton_overlay.png` against the reference, then every `warning:` line: a view disagrees or a value is assumed.
+- Size `world.blocks` from `skeleton_blueprint.json`; `load_skeleton_blender.py` shows the wireframe in Blender.
+- Perspective, isometric and close-up pictures are refused: use the loop below for those.
+
 ## Reference matching loop (required when the user gave reference images)
 **Unsure what to do? Run `python3 -m mograph.film next projects/<id>` and do the one line it prints. Repeat.**
 

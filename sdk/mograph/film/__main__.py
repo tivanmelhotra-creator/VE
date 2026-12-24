@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import blocks, compiler, doctor, ortho_skeleton, ref_diff, ref_pose, sheet
+from . import blocks, compiler, doctor, ortho_sheet, ortho_skeleton, ref_diff, ref_pose, sheet
 
 SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
@@ -88,6 +88,8 @@ def main(argv=None):
             p.add_argument('--ref', required=True, help='5-panel ortho sheet or front elevation reference image')
             p.add_argument('--out', help='output folder (default <project>/build/skeleton)')
             p.add_argument('--height', type=float, default=0.0, help='known total building height in metres (0 = auto)')
+            p.add_argument('--views', help='panel names left to right, e.g. FRONT,RIGHT,TOP (default: by panel count)')
+            p.add_argument('--force', action='store_true', help='run even if the image does not look orthographic')
         if name == 'ref-points':
             p.add_argument('--refs', help='folder with the reference images and points.json')
             p.add_argument('--out', help='output folder (default <project>/build/ref_points)')
@@ -267,8 +269,15 @@ def main(argv=None):
         elif args.command == 'skeleton':
             res = ortho_skeleton.extract_skeleton(
                 project, ref_path=args.ref, out_dir=args.out, height_m=args.height,
+                views=args.views.split(',') if args.views else None, force=args.force,
             )
-            print(f"skeleton: {res['files']['obj']} (storeys={res['storeys']}, masses={len(res['masses_3d'])}, palette={res['palette_hints']})")
+            dims = res['dimensions_m']
+            print(f"skeleton: {res['files']['obj']} (storeys={res['storeys']}, elements={len(res['elements'])}, "
+                  f"W x D x H = {dims['width']} x {dims['depth']} x {dims['height']} m, {res['scale_source']})")
+            print('  ' + ', '.join(f'{k}={v}' for k, v in res['counts'].items()))
+            for w in res['warnings']:
+                print(f'  warning: {w}')
+            print(f"  review: {res['files']['overlay']}")
         elif args.command == 'render':
             compiled = compiler.compile_project(project)
             engine = compiled.get('meta', {}).get('engine', 'blender')
@@ -313,9 +322,14 @@ def main(argv=None):
         print(f'could not run: {exc}', file=sys.stderr)
         return 2
     except ValueError as exc:
-        if args.command not in ('match-refs', 'ref-points'):
+        if args.command not in ('match-refs', 'ref-points', 'skeleton'):
             raise
         print(f'{args.command}: {exc}', file=sys.stderr)
+        return 1
+    except (FileNotFoundError, RuntimeError) as exc:     # unreadable reference, or no numpy / OpenCV
+        if args.command != 'skeleton':
+            raise
+        print(f'skeleton: {exc}', file=sys.stderr)
         return 1
     except compiler.CompileError as exc:
         for p in exc.problems:
