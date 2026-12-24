@@ -73,7 +73,8 @@ def _corner_signs(code):
 def _build_plinth(ctx, bid, at, p, mats):
     w, d = p['size']
     h = p['height']
-    obj = L.box(f'{bid}_base', _vadd(at, (0.0, 0.0, -h / 2)), (w, d, h), mats['plinth'], bevel=0.02)
+    pmat = mats.get(p.get('material', 'plinth'), mats['plinth'])
+    obj = L.box(f'{bid}_base', _vadd(at, (0.0, 0.0, -h / 2)), (w, d, h), pmat, bevel=0.02)
     ctx.add(obj, bid, f'{bid}.base')
 
 
@@ -424,6 +425,7 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
+                frame_key = 'wood' if p.get('frame_material', 'dark') in ('wood', 'bronze') else 'frame'
 
                 def _tall_bay(tag_name, pos_x, pos_y, span, along_x, is_corner, sign_out):
                     def put(name, offset, width, depth, height, z, mat, inward, extra=()):
@@ -452,11 +454,11 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     ctx.add(L.box(f'{bid}_win_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), pane_sz, mats['glass'], bevel=0.0),
                             bid, f'{bid}.facade', *extra, f'{bid}.s{s}', f'{bid}.{s}')
                     m_sz = (f_t, 0.07, win_h - 0.02) if along_x else (0.07, f_t, win_h - 0.02)
-                    ctx.add(L.box(f'{bid}_mul_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), m_sz, mats['frame'], bevel=0.004),
+                    ctx.add(L.box(f'{bid}_mul_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), m_sz, mats[frame_key], bevel=0.004),
                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     tr_z = (z_bot + win_h * 0.72) if s == 0 else (z_bot + win_h * 0.34)
                     t_sz = (span - 0.04, 0.065, f_t * 0.85) if along_x else (0.065, span - 0.04, f_t * 0.85)
-                    ctx.add(L.box(f'{bid}_trn_{tag_name}', _vadd(at, (gx_p, gy_p, tr_z)), t_sz, mats['frame'], bevel=0.004),
+                    ctx.add(L.box(f'{bid}_trn_{tag_name}', _vadd(at, (gx_p, gy_p, tr_z)), t_sz, mats[frame_key], bevel=0.004),
                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     if is_balc:
                         rail_h = min(0.95, win_h * 0.44)
@@ -484,6 +486,17 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             if style in ('narrow', 'wall'):
                                 _panel_bay(f'{stag}{s}_{i}', mx, y_val, span, True, sign_y, style == 'narrow')
                                 continue
+                            if style == 'louver':
+                                _add_bay(f'{stag}{s}_{i}', mx, y_val, span, True, False, is_fc, sign_y)
+                                l_span = min(span * 0.42, 0.85)
+                                n_slats = max(3, min(6, round(l_span / 0.13)))
+                                base_off = -span * 0.5 + l_span * 0.5 + 0.05
+                                for k in range(n_slats):
+                                    u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
+                                    ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{i}_{k}', _vadd(at, (mx + u, y_val + sign_y * 0.02, win_z)),
+                                                  (0.045, 0.11, win_h - 0.02), mats['wood'], bevel=0.003),
+                                            bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
+                                continue
                             if style == 'tall':
                                 _tall_bay(f'{stag}{s}_{i}', mx, y_val, span, True, is_fc, sign_y)
                                 continue
@@ -507,6 +520,17 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                                 continue
                             if style in ('narrow', 'wall'):
                                 _panel_bay(f'{stag}{s}_{j}', x_val, my, span, False, sign_x, style == 'narrow')
+                                continue
+                            if style == 'louver':
+                                _add_bay(f'{stag}{s}_{j}', x_val, my, span, False, False, is_fc, sign_x)
+                                l_span = min(span * 0.42, 0.85)
+                                n_slats = max(3, min(6, round(l_span / 0.13)))
+                                base_off = -span * 0.5 + l_span * 0.5 + 0.05
+                                for k in range(n_slats):
+                                    u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
+                                    ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{j}_{k}', _vadd(at, (x_val + sign_x * 0.02, my + u, win_z)),
+                                                  (0.11, 0.045, win_h - 0.02), mats['wood'], bevel=0.003),
+                                            bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                                 continue
                             if style == 'tall':
                                 _tall_bay(f'{stag}{s}_{j}', x_val, my, span, False, is_fc, sign_x)
@@ -675,6 +699,9 @@ def _build_penthouse(ctx, bid, at, p, mats):
                              'opening': [0.0, oz, ow, oh], 'fill': 'glass',
                              'recess': 0.05, 'frame': 0.04}, mats,
                             name_prefix=f'{bid}_front', extra_tags=(f'{bid}.window',))
+    else:
+        ctx.add(L.box(f'{bid}_front', _vadd(at, (0.0, -d / 2 + t / 2, h / 2)), (w, t, h),
+                      mats['concrete'], bevel=0.01), bid, f'{bid}.wall')
     if p.get('roof_hatch'):
         ctx.add(L.box(f'{bid}_hatch', _vadd(at, (0.0, d * 0.08, h + 0.21)), (w * 0.42, d * 0.2, 0.12),
                       mats['concrete'], bevel=0.01), bid, f'{bid}.roof')
@@ -978,7 +1005,7 @@ def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
     water_len = L_len - 0.08 if cutaway else L_len - 2 * wt - 0.04
     ctx.add(L.box(f'{bid}_water', _vadd(at, (0, 0, bt + water_h / 2)), (water_len, in_w - 0.02, water_h), mats['water'], bevel=0.005), bid, f'{bid}.water')
     ctx.add(L.box(f'{bid}_water_surface', _vadd(at, (0, 0, bt + water_h + 0.006)), (water_len, in_w - 0.02, 0.008), mats['water_surface'], bevel=0.0), bid, f'{bid}.water')
-    if p.get('steps', True) and L_len > 4.0:
+    if p.get('steps', False) and L_len > 4.0:
         n_steps, step_d = 5, 0.34
         step_h = (water_h * 0.96) / n_steps
         only = {'w': -1, 'e': 1}.get(p.get('steps_end'))
@@ -987,6 +1014,14 @@ def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
                 sh_k = step_h * (n_steps - k)
                 sx = d_sgn * (L_len / 2 - wt - step_d * (k + 0.5) - 0.02)
                 ctx.add(L.box(f'{bid}_step_{d_sgn}_{k}', _vadd(at, (sx, 0, bt + sh_k / 2)), (step_d - 0.04, in_w - 0.06, sh_k), mats['pool_tile'], bevel=0.006), bid, f'{bid}.steps')
+    if p.get('end_cradles'):
+        c_len, c_bot, c_side, c_h = min(1.6, L_len * 0.14), 0.42, 0.28, H + 0.16
+        for end_tag, sx in (('w', -1), ('e', 1)):
+            ex = sx * (L_len / 2 - c_len / 2 + 0.14)
+            ctx.add(L.box(f'{bid}_cradle_bot_{end_tag}', _vadd(at, (ex, 0.0, -c_bot / 2)), (c_len, W + 2 * c_side, c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
+            for s_tag, sy in (('s', -1), ('n', 1)):
+                ctx.add(L.box(f'{bid}_cradle_{s_tag}_{end_tag}', _vadd(at, (ex, sy * (W / 2 + c_side / 2), c_h / 2 - c_bot / 2)), (c_len, c_side, c_h + c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
+            ctx.add(L.box(f'{bid}_cradle_cap_{end_tag}', _vadd(at, (sx * (L_len / 2 + 0.14), 0.0, c_h / 2 - c_bot / 2)), (0.28, W + 2 * c_side, c_h + c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
     if p.get('coping', True):
         _pool_coping(ctx, bid, at, (L_len, W, H), mats, all_blocks)
 
@@ -1016,6 +1051,25 @@ def _build_bridge_bearing(ctx, bid, at, p, mats):
     accent = mats['teal_steel'] if p.get('role', 'restraint') == 'restraint' else mats['roles'][p['role']]
     plate_h, pad_h = H * 0.16, H * 0.22
     rocker_h = H - plate_h * 2 - pad_h
+    if p.get('style') == 'pot':
+        r_out = min(W, D) * 0.40
+        r_in = r_out * 0.80
+        ctx.add(L.box(f'{bid}_base_plate', _vadd(at, (0, 0, plate_h / 2)), (W, D, plate_h), mats['steel'], bevel=0.01), bid, f'{bid}.base_plate')
+        b_r = min(W, D) * 0.05
+        for idx, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+            bx, by = sx * W * 0.38, sy * D * 0.38
+            ctx.add(L.cylinder(f'{bid}_bbolt_{idx}', _vadd(at, (bx, by, plate_h)), _vadd(at, (bx, by, plate_h + b_r * 1.5)), b_r, mats['steel'], sides=6), bid, f'{bid}.bolts')
+            ctx.add(L.cylinder(f'{bid}_tbolt_{idx}', _vadd(at, (bx, by, H - plate_h - b_r * 1.2)), _vadd(at, (bx, by, H - plate_h)), b_r, mats['steel'], sides=6), bid, f'{bid}.bolts')
+        pot_h = (H - 2 * plate_h) * 0.56
+        ring_h = (H - 2 * plate_h) * 0.16
+        ctx.add(L.cylinder(f'{bid}_pot', _vadd(at, (0, 0, plate_h)), _vadd(at, (0, 0, plate_h + pot_h)), r_out, mats['steel'], sides=24), bid, f'{bid}.slider')
+        ctx.add(L.cylinder(f'{bid}_pad', _vadd(at, (0, 0, plate_h + pot_h)), _vadd(at, (0, 0, plate_h + pot_h + ring_h)), r_in * 1.03, mats['neoprene'], sides=24), bid, f'{bid}.pad')
+        ctx.add(L.cylinder(f'{bid}_piston', _vadd(at, (0, 0, plate_h + pot_h + ring_h)), _vadd(at, (0, 0, H - plate_h)), r_in, mats['steel'], sides=24), bid, f'{bid}.slider')
+        ctx.add(L.box(f'{bid}_top_plate', _vadd(at, (0, 0, H - plate_h / 2)), (W * 0.96, D * 0.96, plate_h), mats['steel'], bevel=0.01), bid, f'{bid}.top_plate')
+        if p.get('recess'):
+            wt = max(0.10, min(W, D) * 0.14)
+            ctx.add(L.box(f'{bid}_seat', _vadd(at, (0, 0, -wt * 0.5)), (W + wt * 2.2, D + wt * 1.4, wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
+        return
     ctx.add(L.box(f'{bid}_base_plate', _vadd(at, (0, 0, plate_h / 2)), (W, D, plate_h), accent, bevel=0.012), bid, f'{bid}.base_plate')
     b_r = min(W, D) * 0.055
     for idx, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):

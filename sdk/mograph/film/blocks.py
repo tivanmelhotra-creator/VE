@@ -279,8 +279,10 @@ REGISTRY: dict[str, Block] = {
                 'balcony_faces': Param('str', 'n,s,e,w',
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
                 'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall", or one '
-                                     'style per bay with "|": "s:balcony|tall|tall". Faces n,s,e,w; styles balcony, '
-                                     'window, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                                     'style per bay with "|": "s:balcony|louver|tall". Faces n,s,e,w; styles balcony, '
+                                     'window, louver, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                'frame_material': Param('str', 'dark', choices=('dark', 'wood', 'bronze'),
+                                        help='Window mullion/frame material: dark metal, warm wood, or bronze'),
                 'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
@@ -466,6 +468,8 @@ REGISTRY: dict[str, Block] = {
             params={
                 'size': Param('vec2', [10.0, 9.0], help='Plinth width and depth (m)'),
                 'height': Param('float', 0.46, 0.1, 2.0, 'm', 'Plinth thickness'),
+                'material': Param('str', 'plinth', choices=('plinth', 'wood', 'concrete', 'stone'),
+                                  help='Plinth surface material: default architectural plinth, warm wood, concrete, or stone'),
             },
             anchors=_plinth_anchors,
             bounds=_plinth_bounds,
@@ -652,8 +656,9 @@ REGISTRY.update({
             'wall_thick': Param('float', 0.20, min=0.05, max=0.6, unit='m', help='Side acrylic wall thickness'),
             'bottom_thick': Param('float', 0.30, min=0.08, max=0.8, unit='m', help='Bottom acrylic slab thickness'),
             'water_level': Param('float', 0.82, min=0.1, max=0.96, help='Fill ratio of water height inside pool'),
-            'steps': Param('bool', True, help='Include submerged entry steps at the pool ends'),
+            'steps': Param('bool', False, help='Include submerged entry steps at the pool ends (default off so pool stays clear)'),
             'steps_end': Param('str', 'both', choices=('both', 'w', 'e'), help='Which end(s) get the steps (w=-x, e=+x)'),
+            'end_cradles': Param('bool', False, help='Concrete U-cradle saddles at both ends wrapping bottom + front/back lateral cheeks'),
             'cutaway': Param('bool', False, help='Open front U-channel section cutaway to show wall/floor thickness'),
             'highlight_edges': Param('bool', False, help='Glowing cyan outline along U-channel acrylic cross-section'),
             'caustics_drop': Param('float', -1.0, min=-1.0, max=60.0, unit='m', help='Water light on the surface below: -1 = automatic (highest plinth under it), 0 = off, else metres below the pool bottom'),
@@ -677,6 +682,7 @@ REGISTRY.update({
             'size': Param('vec3', [1.2, 1.2, 0.7], help='Bearing assembly footprint & height [w, d, h] (m)'),
             'role': Param('str', 'restraint', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Accent coat color role'),
             'slide_axis': Param('str', 'x', choices=('x', 'y'), help='Primary sliding / thermal expansion axis'),
+            'style': Param('str', 'rocker', choices=('rocker', 'pot'), help='Bearing style: rocker clevis or cylindrical brushed-steel pot bearing'),
             'recess': Param('bool', False, help='Wrap bearing in a recessed concrete pocket/corbel seat'),
         },
         anchors=lambda p: {

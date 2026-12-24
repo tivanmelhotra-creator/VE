@@ -309,7 +309,8 @@ function addIndexed(ctx, counts, obj, bid, tag, ...extra) {
 function buildPlinth(T, ctx, bid, at, p, mats) {
   const [w, d] = p.size;
   const h = p.height;
-  const obj = makeBox(T, `${bid}_base`, vadd(at, [0, 0, -h / 2]), [w, d, h], mats.plinth);
+  const pMat = mats[p.material] || mats.plinth;
+  const obj = makeBox(T, `${bid}_base`, vadd(at, [0, 0, -h / 2]), [w, d, h], pMat);
   ctx.add(obj, bid, `${bid}.base`);
 }
 
@@ -559,9 +560,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
       } else if (gh > 0.3) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
-        const winMat = p.interior_rooms === 'off' ? winMat
+        const winMat = p.interior_rooms === 'off' ? mats.glass
           : (p.interior_rooms === 'warm' ? mats.interior_glass_warm
             : (p.interior_rooms === 'day' ? mats.interior_glass_day : mats.interior_glass));
+        const frameMat = p.frame_material === 'wood' ? mats.wood
+          : (p.frame_material === 'bronze' ? mats.wood : mats.frame);
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
         const styles = parseFaceStyles(p.face_styles);
         const styleAt = (face, k) => (styles[face] ? styles[face][k % styles[face].length]
@@ -638,15 +641,15 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           ctx.add(pane, bid, `${bid}.facade`, ...extra, ...sTags);
           // Center vertical mullion + horizontal transom
           const mSz = alongX ? [fT, 0.07, winH - 0.02] : [0.07, fT, winH - 0.02];
-          ctx.add(makeBox(T, `${bid}_mul_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          ctx.add(makeBox(T, `${bid}_mul_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), mSz, frameMat), bid, `${bid}.facade`, ...sTags);
           const trZ = s === 0 ? (zBot + winH * 0.72) : (zBot + winH * 0.34);
           const tSz = alongX ? [span - 0.04, 0.065, fT * 0.85] : [0.065, span - 0.04, fT * 0.85];
-          ctx.add(makeBox(T, `${bid}_trn_${tagName}`, vadd(at, [gxPos, gyPos, trZ]), tSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          ctx.add(makeBox(T, `${bid}_trn_${tagName}`, vadd(at, [gxPos, gyPos, trZ]), tSz, frameMat), bid, `${bid}.facade`, ...sTags);
           // Side jambs
           for (const sideSign of [-1, 1]) {
             const jx = alongX ? gxPos + sideSign * (span * 0.5 - fT * 0.6) : gxPos;
             const jy = alongX ? gyPos : gyPos + sideSign * (span * 0.5 - fT * 0.6);
-            ctx.add(makeBox(T, `${bid}_jmb_${tagName}_${sideSign > 0 ? 'p' : 'n'}`, vadd(at, [jx, jy, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+            ctx.add(makeBox(T, `${bid}_jmb_${tagName}_${sideSign > 0 ? 'p' : 'n'}`, vadd(at, [jx, jy, winZ]), mSz, frameMat), bid, `${bid}.facade`, ...sTags);
           }
           // Balcony glass railing along outer edge
           if (isBalc) {
@@ -660,6 +663,21 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
             ctx.add(rPane, bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
             const topBarSz = alongX ? [span - 0.04, 0.05, 0.04] : [0.05, span - 0.04, 0.04];
             ctx.add(makeBox(T, `${bid}_balr_${tagName}`, vadd(at, [rx, ry, zBot + railH + 0.02]), topBarSz, mats.frame), bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
+          }
+        };
+
+        // "louver" = window bay with vertical warm-wood architectural louver screen on one side
+        const addLouverBay = (tagName, posX, posY, span, alongX, isCorner, signOut) => {
+          addBayWindow(tagName, posX, posY, span, alongX, false, isCorner, signOut);
+          const lSpan = Math.min(span * 0.42, 0.85);
+          const nSlats = Math.max(3, Math.min(6, Math.round(lSpan / 0.13)));
+          const baseOff = -span * 0.5 + lSpan * 0.5 + 0.05;
+          for (let k = 0; k < nSlats; k++) {
+            const u = baseOff - lSpan * 0.45 + (lSpan * 0.9 * k) / Math.max(1, nSlats - 1);
+            const lx = alongX ? posX + u : posX + signOut * 0.02;
+            const ly = alongX ? posY + signOut * 0.02 : posY + u;
+            const lSz = alongX ? [0.045, 0.11, winH - 0.02] : [0.11, 0.045, winH - 0.02];
+            ctx.add(makeBox(T, `${bid}_lvr_${tagName}_${k}`, vadd(at, [lx, ly, winZ]), lSz, mats.wood), bid, `${bid}.facade`, ...sTags);
           }
         };
 
@@ -703,6 +721,10 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
                 addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, style === 'narrow');
                 continue;
               }
+              if (style === 'louver') {
+                addLouverBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, isFreeC, signY);
+                continue;
+              }
               if (style === 'tall') {
                 addTallBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, isFreeC, signY);
                 continue;
@@ -731,6 +753,10 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               }
               if (style === 'narrow' || style === 'wall') {
                 addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, style === 'narrow');
+                continue;
+              }
+              if (style === 'louver') {
+                addLouverBay(`${sideTag}${s}_${j}`, xVal, my, span, false, isFreeC, signX);
                 continue;
               }
               if (style === 'tall') {
@@ -942,6 +968,8 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
       size: [w - 2 * t - 0.02, h], thickness: t,
       opening: [0, oz, ow, oh], fill: 'glass', recess: 0.05, frame: 0.04,
     }, mats, `${bid}_front`, [`${bid}.window`]);
+  } else {
+    ctx.add(makeBox(T, `${bid}_front`, vadd(at, [0, -d / 2 + t / 2, h / 2]), [w, t, h], mats.concrete), bid, `${bid}.wall`);
   }
   // Recessed roof parapet rim on top of penthouse roof (architectural detail)
   const rRimH = 0.14, rRimT = 0.12;
@@ -1484,8 +1512,8 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
   floorCaust.userData.veAnimateUv = [-0.025, 0.018];
   ctx.add(floorCaust, bid, `${bid}.caustics`);
 
-  // Optional submerged entry steps at pool ends
-  if (p.steps !== false && L > 4.0) {
+  // Optional submerged entry steps at pool ends (off by default so acrylic pool stays crystal-clear)
+  if (p.steps === true && L > 4.0) {
     const nSteps = 5;
     const stepD = 0.34;
     const stepH = (waterH * 0.96) / nSteps;
@@ -1497,6 +1525,25 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
         const st = makeBox(T, `${bid}_step_${dir > 0 ? 'e' : 'w'}_${k}`, vadd(at, [sx, 0, bt + sH / 2]), [stepD - 0.04, inW - 0.06, sH], mats.pool_tile);
         ctx.add(st, bid, `${bid}.steps`);
       }
+    }
+  }
+
+  // Optional 3-sided concrete U-cradle saddles at both ends (bottom + end cap + front/back lateral restraint cheeks)
+  if (p.end_cradles) {
+    const cLen = Math.min(1.6, L * 0.14);
+    const cBot = 0.42;
+    const cSide = 0.28;
+    const cH = H + 0.16;
+    for (const [endTag, sx] of [['w', -1], ['e', 1]]) {
+      const ex = sx * (L / 2 - cLen / 2 + 0.14);
+      // Bottom concrete cradle beam under pool end
+      ctx.add(makeBox(T, `${bid}_cradle_bot_${endTag}`, vadd(at, [ex, 0, -cBot / 2]), [cLen, W + 2 * cSide, cBot], mats.concrete), bid, `${bid}.rim`);
+      // Front (-Y) and Back (+Y) lateral restraint cheeks preventing sideways drawer-slippage
+      for (const [sTag, sy] of [['s', -1], ['n', 1]]) {
+        ctx.add(makeBox(T, `${bid}_cradle_${sTag}_${endTag}`, vadd(at, [ex, sy * (W / 2 + cSide / 2), cH / 2 - cBot / 2]), [cLen, cSide, cH + cBot], mats.concrete), bid, `${bid}.rim`);
+      }
+      // Outer end concrete cap wall
+      ctx.add(makeBox(T, `${bid}_cradle_cap_${endTag}`, vadd(at, [sx * (L / 2 + 0.14), 0, cH / 2 - cBot / 2]), [0.28, W + 2 * cSide, cH + cBot], mats.concrete), bid, `${bid}.rim`);
     }
   }
 
@@ -1544,6 +1591,32 @@ function buildBridgeBearing(T, ctx, bid, at, p, mats) {
   const plateH = H * 0.16;
   const padH = H * 0.22;
   const rockerH = H - plateH * 2 - padH;
+  if (p.style === 'pot') {
+    const rOuter = Math.min(W, D) * 0.40;
+    const rInner = rOuter * 0.80;
+    ctx.add(makeBox(T, `${bid}_base_plate`, vadd(at, [0, 0, plateH / 2]), [W, D, plateH], mats.steel), bid, `${bid}.base_plate`);
+    const bOffX = W * 0.38, bOffY = D * 0.38, boltR = Math.min(W, D) * 0.05;
+    let bi = 0;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        ctx.add(makeCylinder(T, `${bid}_bbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, plateH]), vadd(at, [sx * bOffX, sy * bOffY, plateH + boltR * 1.5]), boltR, mats.steel, 6), bid, `${bid}.bolts`);
+        ctx.add(makeCylinder(T, `${bid}_tbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, H - plateH - boltR * 1.2]), vadd(at, [sx * bOffX, sy * bOffY, H - plateH]), boltR, mats.steel, 6), bid, `${bid}.bolts`);
+        bi++;
+      }
+    }
+    const potH = (H - 2 * plateH) * 0.56;
+    const ringH = (H - 2 * plateH) * 0.16;
+    const pistonH = (H - 2 * plateH) - potH - ringH;
+    ctx.add(makeCylinder(T, `${bid}_pot`, vadd(at, [0, 0, plateH]), vadd(at, [0, 0, plateH + potH]), rOuter, mats.steel, 24), bid, `${bid}.slider`);
+    ctx.add(makeCylinder(T, `${bid}_pad`, vadd(at, [0, 0, plateH + potH]), vadd(at, [0, 0, plateH + potH + ringH]), rInner * 1.03, mats.neoprene, 24), bid, `${bid}.pad`);
+    ctx.add(makeCylinder(T, `${bid}_piston`, vadd(at, [0, 0, plateH + potH + ringH]), vadd(at, [0, 0, H - plateH]), rInner, mats.steel, 24), bid, `${bid}.slider`);
+    ctx.add(makeBox(T, `${bid}_top_plate`, vadd(at, [0, 0, H - plateH / 2]), [W * 0.96, D * 0.96, plateH], mats.steel), bid, `${bid}.top_plate`);
+    if (p.recess) {
+      const wt = Math.max(0.10, Math.min(W, D) * 0.14);
+      ctx.add(makeBox(T, `${bid}_seat`, vadd(at, [0, 0, -wt * 0.5]), [W + wt * 2.2, D + wt * 1.4, wt], mats.concrete), bid, `${bid}.base_plate`);
+    }
+    return;
+  }
 
   // Base anchor plate
   ctx.add(makeBox(T, `${bid}_base_plate`, vadd(at, [0, 0, plateH / 2]), [W, D, plateH], accentMat), bid, `${bid}.base_plate`);

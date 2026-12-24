@@ -26,7 +26,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `moment_ring` | `centre`=[0.0, 0.0, 2.0], `axis`=x, `radius`=0.46 | `ring` | `centre` |
 | `arc_ribbon` | `centre`=[-1.5, 1.5, 9.0], `radius`=3.4, `a0`=-45.0, `a1`=35.0 | `body` `head` | `centre` `tip` |
 | `map_pin` | `at`=[0.0, 0.0, 9.6], `foot_z`=8.5, `role`=restraint | `stem` `ball` | `head` `foot` |
-| `plinth` | `size`=[10.0, 9.0], `height`=0.46 | `base` | `top` `base` |
+| `plinth` | `size`=[10.0, 9.0], `height`=0.46, `material`=plinth/wood/concrete/stone | `base` | `top` `base` |
 | `ground` | `size`=260.0, `z`=-0.46 | `base` | `center` |
 | `glb_model` | `file`=model.glb, `size`=[1.0, 1.0, 1.0] | `mesh` | `center` `top` `base` |
 | `text3d` | `text`=VE, `size`=[2.0, 0.2, 0.6], `role`=load | `glyphs` | `center` `top` `base` |
@@ -38,12 +38,12 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `particles` | `count`=24, `seed`=42, `spread`=[2.0, 2.0, 2.0], `radius`=0.05 | `dots` | `center` |
 | `device_mockup` | `kind`=phone, `size`=[0.75, 0.08, 1.55] | `body` `screen` | `center` `top` `base` |
 | `chart3d` | `values`=[1.2, 2.4, 1.8, 3.1], `kind`=bar, `width`=3.2, `role`=tension | `bars` `base` | `center` `top` |
-| `acrylic_pool` | `size`=[10.0, 3.2, 2.8], `wall_thick`=0.2, `bottom_thick`=0.3, `water_level`=0.82 | `walls` `bottom` `water` `steps` `rim` | `center` `surface` `left_end` `right_end` `soffit` |
-| `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `role`=restraint, `slide_axis`=x, `recess`=False | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
+| `acrylic_pool` | `size`=[10.0, 3.2, 2.8], `steps`=False, `end_cradles`=False, `water_level`=0.82 | `walls` `bottom` `water` `steps` `rim` | `center` `surface` `left_end` `right_end` `soffit` |
+| `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `style`=rocker/pot, `slide_axis`=x, `recess`=False | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
 
 ## Building options (to match a reference)
 `rc_building` facade. Bays are counted from -x on s/n faces and from -y on e/w faces.
-- `face_styles`="s:balcony|tall|tall,e:small|wall|narrow": one style per face, or one per bay with `|`. Styles: `balcony` `window` `tall` `narrow` `small` `wall`.
+- `face_styles`="s:balcony|louver|tall,e:small|wall|narrow": per face or bay (`|`). Styles: `balcony` `window` `louver` `tall` `narrow` `small` `wall`. `frame_material`=dark/wood/bronze.
 - `ground_h` taller ground floor. `bands`="1,2,2,3" floor groups bottom-up (sum = `storeys`). `piers`=true continuous columns.
 - `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. Leave `railing_open_sides`="" (intersecting pools/bridges auto-clip).
 - `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton. `interior_rooms` auto/day/warm/off.
