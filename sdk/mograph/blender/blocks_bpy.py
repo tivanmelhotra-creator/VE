@@ -25,13 +25,13 @@ def _palette(look=None):
     mood = (look or {}).get('mood', 'studio')
     warm_emit = 0.0 if mood == 'studio' else (0.35 if mood == 'golden_hour' else 0.72)
     return {
-        'concrete': L.material('blk_concrete', '#c1bbaf', rough=0.82, noise=0.09, noise_scale=8.0),
-        'slab': L.material('blk_slab', '#b7b0a3', rough=0.84, noise=0.08, noise_scale=7.0),
-        'plinth': L.material('blk_plinth', '#b0aa9e', rough=0.86, noise=0.07, noise_scale=5.0),
-        'steel': L.material('blk_steel', '#6a7780', rough=0.34, metal=0.84, noise=0.04, noise_scale=18.0),
+        'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.84, noise=0.14, noise_scale=11.0),
+        'slab': L.material('blk_slab', '#d5cec2', rough=0.86, noise=0.13, noise_scale=9.5),
+        'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.88, noise=0.12, noise_scale=7.5),
+        'steel': L.material('blk_steel', '#7a8790', rough=0.30, metal=0.86, noise=0.04, noise_scale=18.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
-        'frame': L.material('blk_frame', '#252a30', rough=0.38, metal=0.65),
-        'glass': L.material('blk_glass', '#2e4350' if warm_emit == 0.0 else '#e6b87c', rough=0.06, metal=0.12, alpha=0.78, emit=warm_emit),
+        'frame': L.material('blk_frame', '#2c3239', rough=0.35, metal=0.68),
+        'glass': L.material('blk_glass', '#58788a' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.18, alpha=0.76, emit=warm_emit),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
         'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
         'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
@@ -44,7 +44,7 @@ def _palette(look=None):
                             transmission=0.90, ior=1.333, emit=0.35 if mood == 'night' else (0.24 if mood == 'twilight' else 0.0)),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
         'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
-        'stone': L.material('blk_stone', '#d8d3c6', rough=0.8),
+        'stone': L.material('blk_stone', '#d8d3c6', rough=0.84, noise=0.13, noise_scale=10.0),
         'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
                                     transmission=0.90, veins='#e6fbff',
                                     emit=0.32 if mood == 'night' else (0.22 if mood == 'twilight' else 0.0)),
@@ -194,7 +194,7 @@ def _edge_cuts_from_neighbors(bid, at, axis, fixed, z_min, z_max, all_blocks, pa
             continue
         if types_only and nb.get('type') not in types_only:
             continue
-        if nb.get('type') in ('arrow', 'ground_plane', 'plinth', 'brace_x', 'seismic_waves', 'load_path'):
+        if nb.get('type') in ('arrow', 'force_arrow', 'moment_ring', 'arc_ribbon', 'map_pin', 'anchor_bars', 'text3d', 'svg_extrude', 'tube_path', 'particles', 'ground', 'ground_plane', 'plinth', 'brace_x', 'x_brace', 'seismic_waves', 'load_path'):
             continue
         box = _block_world_aabb(nb)
         if not box:
@@ -817,8 +817,8 @@ def _build_force_arrow(ctx, bid, at, p, mats):
     mat = mats['roles'][p['role']]
     if p.get('form', 'flat') != 'round':
         arr = L.flat_arrow(
-            f'{bid}_arr', a, b, 0.18 * p['thickness'], max(0.04, 0.055 * p['thickness']),
-            mat, double_headed=bool(p.get('double_headed', False)),
+            f'{bid}_arr', a, b, 0.18 * p['thickness'], max(0.055, 0.085 * p['thickness']),
+            mat, double_headed=bool(p.get('double_headed', False)), face=p.get('face', 'auto'),
         )
         arr['ve_grow_x'] = 1
         ctx.add(arr, bid, f'{bid}.stem', f'{bid}.tip', annotation=True)

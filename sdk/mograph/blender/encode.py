@@ -15,6 +15,7 @@ from ..film.encode_ff import (
     Progress,
     ffmpeg_encode,
     find_ffmpeg,
+    verify as verify_ff,
 )
 from . import compat
 
@@ -83,12 +84,16 @@ def vse_encode(frames_dir, numbers, layers, layer_width, audio, output, size, fp
         bpy.data.scenes.remove(scene)
 
 
-def verify(path, frames, fps, wants_audio):
+def verify(path, frames, fps, wants_audio, package_root=None):
     if not path.exists():
         raise EncodeError('no video file was written')
-    minimum = 50_000 if frames / fps >= 10 else 1000
+    minimum = 200_000 if frames / fps >= 10 else 1000
     if path.stat().st_size < minimum:
         raise EncodeError(f'video is only {path.stat().st_size} bytes')
+    raw_head_tail = path.read_bytes()
+    if b'ftyp' not in raw_head_tail[:64] or b'moov' not in raw_head_tail:
+        raise EncodeError('MP4 is missing ftyp/moov atom (corrupt or truncated on full disk)')
+    verify_ff(path, frames, fps, wants_audio, package_root=package_root)
     try:
         clip = bpy.data.movieclips.load(str(path))
     except RuntimeError as exc:
@@ -97,8 +102,6 @@ def verify(path, frames, fps, wants_audio):
     bpy.data.movieclips.remove(clip)
     if abs(found - frames) > 1:
         raise EncodeError(f'video has {found} frames, expected {frames}')
-    if wants_audio and b'soun' not in path.read_bytes():
-        raise EncodeError('video has no audio track')
 
 
 def layers_from(plates_dir, overlays_dir, numbers, fps_timeline):
@@ -145,6 +148,6 @@ def encode(frames_dir, numbers, plates_dir, overlays_dir, audio, output, size, f
         print(f'[VE] encoder: {used}', flush=True)
         layers, width = layers_from(plates_dir, overlays_dir, numbers, fps_timeline)
         vse_encode(frames_dir, numbers, layers, width, audio, partial, size, fps)
-    verify(partial, len(numbers), fps, bool(audio))
+    verify(partial, len(numbers), fps, bool(audio), package_root=package_root)
     os.replace(partial, output)
     return used

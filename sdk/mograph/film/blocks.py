@@ -411,6 +411,7 @@ REGISTRY: dict[str, Block] = {
                 'form': Param('str', 'flat', choices=('flat', 'round'), help='Extruded flat 2D block arrow (default) or round'),
                 'thickness': Param('float', 1.0, 0.3, 6.0, help='Size multiplier of shaft and head'),
                 'double_headed': Param('bool', False, help='Arrowheads at both ends (flat form)'),
+                'face': Param('str', 'auto', choices=('auto', 'up', 'front'), help='Broad face normal for flat arrow (auto/up/front)'),
             },
             anchors=_force_arrow_anchors,
             bounds=_force_arrow_bounds,

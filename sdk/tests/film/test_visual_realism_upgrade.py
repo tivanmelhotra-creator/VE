@@ -370,8 +370,30 @@ class TestPhotorealMoodAndInteriorMapping(unittest.TestCase):
 
         lib_src = (repo / 'sdk/mograph/blender/lib.py').read_text()
         self.assertIn("shading.light, shading.color_type = 'STUDIO', 'MATERIAL'", lib_src)
-        self.assertIn("def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False):", lib_src)
+        self.assertIn("def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False, face='auto'):", lib_src)
         self.assertIn("Matrix((u, side, normal)).transposed().to_euler()", lib_src)
+
+
+
+
+    def test_railing_ignores_force_arrows_and_resume_png_mp4_validation(self):
+        from mograph.film.blocks import REGISTRY
+        blk = REGISTRY['force_arrow']
+        self.assertIn('face', blk.params)
+        self.assertEqual(blk.params['face'].default, 'auto')
+
+        repo = Path(__file__).resolve().parents[3]
+        bpy_src = (repo / 'sdk/mograph/blender/blocks_bpy.py').read_text()
+        three_src = (repo / 'sdk/mograph/three_scene/blocks_three.mjs').read_text()
+        self.assertIn("'force_arrow', 'moment_ring', 'arc_ribbon'", bpy_src)
+        self.assertIn("'force_arrow', 'moment_ring', 'arc_ribbon'", three_src)
+
+        enc_ff = (repo / 'sdk/mograph/film/encode_ff.py').read_text()
+        self.assertIn("'-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.1'", enc_ff)
+        enc_bpy = (repo / 'sdk/mograph/blender/encode.py').read_text()
+        self.assertIn("b'moov' not in raw_head_tail", enc_bpy)
+        pipe_src = (repo / 'sdk/mograph/blender/pipeline.py').read_text()
+        self.assertIn("head[12:16] != b'IHDR'", pipe_src)
 
 
 if __name__ == '__main__':
