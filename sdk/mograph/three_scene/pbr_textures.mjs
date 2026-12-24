@@ -329,12 +329,19 @@ export function makeInteriorGlassMaterial(T, {
       uOpacity: { value: Number(opacity) },
     },
     vertexShader: `
+      attribute vec3 aRestPos;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying vec3 vRestPos;
+      varying vec3 vLocalNormal;
+      varying vec3 vRestPos;
+      varying vec3 vLocalNormal;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vRestPos = aRestPos;
+        vLocalNormal = normal;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -363,12 +370,13 @@ export function makeInteriorGlassMaterial(T, {
         vec3 U = normalize(cross(upRef, N));
         vec3 B = cross(N, U);
 
-        // Room cell index and local window UV [0..1]
-        float hCoord = abs(N.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
-        float faceId = (N.x * 2.0 + N.z * 3.0);
+        // Object-space locked room coordinates (vRestPos in Z-up building space -> ZERO sliding during sway/motion!)
+        float hCoord = abs(vLocalNormal.x) > 0.5 ? vRestPos.y : vRestPos.x;
+        float vCoord = vRestPos.z;
+        float faceId = floor(vLocalNormal.x * 2.0 + vLocalNormal.y * 3.0 + 0.5);
         float cellX = floor(hCoord / uBayWidth);
-        float cellY = floor((vWorldPos.y + 0.5) / uFloorHeight);
-        vec2 ruv = vec2(fract(hCoord / uBayWidth), fract((vWorldPos.y + 0.5) / uFloorHeight));
+        float cellY = floor((vCoord + 0.5) / uFloorHeight);
+        vec2 ruv = vec2(fract(hCoord / uBayWidth), fract((vCoord + 0.5) / uFloorHeight));
 
         float r1 = hash21(vec2(cellX + faceId * 13.7, cellY * 7.3));
         float r2 = hash21(vec2(cellX * 5.1, cellY + faceId * 19.3));

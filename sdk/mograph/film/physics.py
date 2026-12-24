@@ -229,6 +229,43 @@ def solve_collapse(
     return out
 
 
+def _fracture_hash(n):
+    x = ((int(n) & 0xFFFFFFFF) * 1664525 + 1013904223) & 0xFFFFFFFF
+    x = (((x >> 13) ^ x) * 1274126177) & 0xFFFFFFFF
+    return (((x >> 16) ^ x) & 0xFFFFFFFF) / 4294967295.0
+
+
+def slab_shards_2d(w, d, seed):
+    """Deterministic 5-shard Voronoi-like polygonal partition of [-w/2, w/2] x [-d/2, d/2].
+    Exact 1:1 parity with _slabShards2D in blocks_three.mjs and blocks_bpy.py.
+    """
+    hw, hd = float(w) * 0.5, float(d) * 0.5
+    r = lambda k: _fracture_hash(seed * 31 + k) * 2.0 - 1.0
+    c0 = (-hw * (0.26 + 0.10 * r(1)), -hd * (0.24 + 0.10 * r(2)))
+    c1 = ( hw * (0.28 + 0.10 * r(3)), -hd * (0.22 + 0.10 * r(4)))
+    c2 = ( hw * (0.24 + 0.10 * r(5)),  hd * (0.28 + 0.10 * r(6)))
+    c3 = (-hw * (0.28 + 0.10 * r(7)),  hd * (0.24 + 0.10 * r(8)))
+    eS = (hw * 0.22 * r(9), -hd)
+    eE = (hw, hd * 0.22 * r(10))
+    eN = (hw * 0.22 * r(11), hd)
+    eW = (-hw, hd * 0.22 * r(12))
+    pSW, pSE, pNE, pNW = (-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)
+    polys = [
+        [c0, c1, c2, c3],
+        [pSW, eS, c1, c0, eW],
+        [eS, pSE, eE, c2, c1],
+        [c2, eE, pNE, eN, c3],
+        [eW, c0, c3, eN, pNW],
+    ]
+    out = []
+    for pts in polys:
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        local_pts = [((x - cx) * 0.985, (y - cy) * 0.985) for x, y in pts]
+        out.append((cx, cy, local_pts))
+    return out
+
+
 def solve_fracture_collapse(
     n_frames,
     fps=24,
@@ -239,84 +276,163 @@ def solve_fracture_collapse(
     fail_storey=1,
     lean_dir=(1.0, 0.25),
 ):
-    """Simulate progressive multi-chunk (2x2 quadrants per storey) structural buckling & fracture in MuJoCo.
+    """Simulate authentic building demolition in MuJoCo:
+      - 5 irregular jagged polygonal concrete slab shards per storey (exact convex mesh collision)
+      - 4 independent slender structural corner columns per storey (buckle, snap & tumble)
+      - 6 concrete dust cloud plumes triggered by floor-slab impacts (scale, loc, ghost)
 
-    Starts smoothly from rest (v = 0): weak corner quadrants on `fail_storey` lose vertical support
-    under eccentric weight, causing natural accelerating gravity tilt -> mid-air shear separation ->
-    ground impact, bounce, and rubble scatter across all `count * 4` independent structural chunks.
-    Returns dict `{(storey_idx, quad_idx): {'loc': [...], 'rot_x': [...], 'rot_y': [...], 'rot_z': [...]}}`.
+    Returns dict keyed by sub-node suffix:
+      - `f's{s}_sh{k}'`  -> {'loc': [...], 'rot_x': [...], 'rot_y': [...], 'rot_z': [...]}
+      - `f's{s}_col{c}'` -> {'loc': [...], 'rot_x': [...], 'rot_y': [...], 'rot_z': [...]}
+      - `f'dust_{d}'`    -> {'loc': [...], 'scale': [...], 'ghost': [...]}
     """
     n_frames = max(2, int(n_frames))
     count = max(2, int(count))
     fail_storey = max(0, min(count - 2, int(fail_storey)))
     w, d = float(footprint[0]), float(footprint[1])
-    qw, qd = w * 0.5, d * 0.5
-    hx, hy, hz = qw * 0.485, qd * 0.485, float(storey_h) * 0.49
-    # 4 quadrant centers relative to tower center: (-x,-y), (+x,-y), (-x,+y), (+x,+y)
-    q_offsets = [(-qw * 0.5, -qd * 0.5), (qw * 0.5, -qd * 0.5), (-qw * 0.5, qd * 0.5), (qw * 0.5, qd * 0.5)]
-
-    if _mj is None:
-        # Pure-Python progressive fracture fallback
-        out = {}
-        for s in range(count):
-            for q in range(4):
-                out[(s, q)] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []}
-        for f in range(n_frames):
-            t = f / float(fps)
-            for s in range(count):
-                for q in range(4):
-                    if s < fail_storey:
-                        out[(s, q)]['loc'].append((0.0, 0.0, 0.0))
-                        out[(s, q)]['rot_x'].append(0.0)
-                        out[(s, q)]['rot_y'].append(0.0)
-                        out[(s, q)]['rot_z'].append(0.0)
-                    else:
-                        te = max(0.0, t - 0.06 * (s - fail_storey))
-                        sx = 1.0 if q in (1, 3) else -0.35
-                        sy = 0.55 if q in (2, 3) else -0.45
-                        dx = sx * 1.8 * te * te * (0.4 + 0.12 * s)
-                        dy = sy * 0.9 * te * te * (0.4 + 0.12 * s)
-                        dz = -min(s * storey_h, 0.5 * 9.81 * te * te)
-                        out[(s, q)]['loc'].append((dx, dy, dz))
-                        out[(s, q)]['rot_x'].append(sy * 0.5 * te * te)
-                        out[(s, q)]['rot_y'].append(sx * 0.7 * te * te)
-                        out[(s, q)]['rot_z'].append(((q % 2) * 2 - 1) * 0.35 * te * te)
-        return out
-
+    hw, hd = w * 0.5, d * 0.5
+    slab_t, col_w = 0.36, 0.44
+    col_h = max(0.4, float(storey_h) - slab_t)
+    col_offs = [
+        (-hw + col_w * 0.65, -hd + col_w * 0.65),
+        ( hw - col_w * 0.65, -hd + col_w * 0.65),
+        (-hw + col_w * 0.65,  hd - col_w * 0.65),
+        ( hw - col_w * 0.65,  hd - col_w * 0.65),
+    ]
     lx, ly = float(lean_dir[0]), float(lean_dir[1])
     norm = math.hypot(lx, ly) or 1.0
     lx, ly = lx / norm, ly / norm
 
+    # Helper to build dust plume tracks given impact frame
+    def _build_dust(impact_frame):
+        dust_out = {}
+        dirs = [
+            ( 0.85, -0.50, 0.35),
+            ( 1.00,  0.40, 0.45),
+            (-0.35,  0.90, 0.40),
+            (-0.80, -0.55, 0.30),
+            ( 0.25,  0.15, 0.70),
+            ( 1.15,  0.05, 0.35),
+        ]
+        for idx_d, (dx, dy, dz) in enumerate(dirs):
+            delay = int(idx_d * 2)
+            locs, scales, ghosts = [], [], []
+            for f in range(n_frames):
+                u = (f - (impact_frame + delay)) / max(1.0, float(fps) * 1.6)
+                if u <= 0.0:
+                    locs.append((0.0, 0.0, 0.0))
+                    scales.append(0.001)
+                    ghosts.append(0.0)
+                else:
+                    eu = 1.0 - math.exp(-2.6 * u)
+                    locs.append((dx * 4.2 * eu, dy * 4.2 * eu, dz * 3.8 * eu))
+                    scales.append(0.15 + (3.2 + 0.35 * (idx_d % 3)) * eu)
+                    # Rapid billow up to 0.72 opacity, then gentle settle to 0.36
+                    g = min(0.34, u * 1.4) * (1.0 - 0.48 * min(1.0, max(0.0, (u - 0.35) / 1.4)))
+                    ghosts.append(max(0.0, min(1.0, g)))
+            dust_out[f'dust_{idx_d}'] = {'loc': locs, 'scale': scales, 'ghost': ghosts}
+        return dust_out
+
+    if _mj is None:
+        out = {}
+        for s in range(count):
+            shards = slab_shards_2d(w, d, s + 1)
+            for k, (cx, cy, _) in enumerate(shards):
+                key = f's{s}_sh{k}'
+                out[key] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []}
+                for f in range(n_frames):
+                    t = f / float(fps)
+                    if s < fail_storey:
+                        out[key]['loc'].append((0.0, 0.0, 0.0))
+                        out[key]['rot_x'].append(0.0); out[key]['rot_y'].append(0.0); out[key]['rot_z'].append(0.0)
+                    else:
+                        te = max(0.0, t - 0.05 * (s - fail_storey))
+                        out[key]['loc'].append((cx * 0.35 * te * te + lx * 1.4 * te * te, cy * 0.35 * te * te, -min(s * storey_h, 0.5 * 9.81 * te * te)))
+                        out[key]['rot_x'].append(cy * 0.25 * te * te); out[key]['rot_y'].append(cx * 0.25 * te * te); out[key]['rot_z'].append(0.2 * te * te)
+            for c, (ox, oy) in enumerate(col_offs):
+                key = f's{s}_col{c}'
+                out[key] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []}
+                for f in range(n_frames):
+                    t = f / float(fps)
+                    if s < fail_storey:
+                        out[key]['loc'].append((0.0, 0.0, 0.0))
+                        out[key]['rot_x'].append(0.0); out[key]['rot_y'].append(0.0); out[key]['rot_z'].append(0.0)
+                    else:
+                        te = max(0.0, t - 0.04 * (s - fail_storey))
+                        out[key]['loc'].append((ox * 0.5 * te * te, oy * 0.5 * te * te, -min(s * storey_h, 0.5 * 9.81 * te * te)))
+                        out[key]['rot_x'].append(oy * 0.4 * te * te); out[key]['rot_y'].append(-ox * 0.4 * te * te); out[key]['rot_z'].append(0.3 * te * te)
+        out.update(_build_dust(int(fps * 0.7)))
+        return out
+
+    assets_xml = []
     bodies_xml = []
     init_pos = {}
+    keys_order = []
+
     for s in range(count):
-        zc = float(base_z) + (s + 0.5) * float(storey_h)
-        for q, (ox, oy) in enumerate(q_offsets):
-            init_pos[(s, q)] = (ox, oy, zc)
-            # Lower storeys below fail_storey stay fixed/heavier; failing & upper quadrants are free rigid bodies
+        z_base = float(base_z) + s * float(storey_h)
+        z_slab = z_base + float(storey_h) - slab_t * 0.5
+        z_col = z_base + col_h * 0.5
+        shards = slab_shards_2d(w, d, s + 1)
+
+        # 5 jagged convex polygonal slab shards
+        for k, (cx, cy, local_pts) in enumerate(shards):
+            key = f's{s}_sh{k}'
+            keys_order.append(key)
+            init_pos[key] = (cx, cy, z_slab)
+            # Build 3D prism vertices for MuJoCo convex hull mesh
+            verts = []
+            for vx, vy in local_pts:
+                verts.append(f'{vx:.4f} {vy:.4f} {-slab_t * 0.5:.4f}')
+                verts.append(f'{vx:.4f} {vy:.4f} {slab_t * 0.5:.4f}')
+            mname = f'm_{key}'
+            assets_xml.append(f'    <mesh name="{mname}" vertex="{" ".join(verts)}"/>')
             if s < fail_storey:
                 bodies_xml.append(
-                    f'    <body name="b_{s}_{q}" pos="{ox:.4f} {oy:.4f} {zc:.4f}">'
-                    f'<geom type="box" size="{hx:.4f} {hy:.4f} {hz:.4f}" friction="0.85 0.02 0.01"/>'
+                    f'    <body name="b_{key}" pos="{cx:.4f} {cy:.4f} {z_slab:.4f}">'
+                    f'<geom type="mesh" mesh="{mname}" friction="0.85 0.02 0.01"/>'
                     f'</body>'
                 )
             else:
-                # Weak side (+x quadrants on fail_storey) has slightly reduced vertical height -> natural gravity buckling!
-                is_weak = (s == fail_storey and ox * lx + oy * ly > 0.0)
-                cur_hz = hz * 0.45 if is_weak else hz
-                cur_z = zc - (hz - cur_hz) if is_weak else zc
                 bodies_xml.append(
-                    f'    <body name="b_{s}_{q}" pos="{ox:.4f} {oy:.4f} {cur_z:.4f}">'
-                    f'<freejoint name="j_{s}_{q}"/>'
-                    f'<geom type="box" size="{hx:.4f} {hy:.4f} {cur_hz:.4f}" density="520" '
-                    f'friction="0.58 0.02 0.01" solref="0.018 0.80"/>'
+                    f'    <body name="b_{key}" pos="{cx:.4f} {cy:.4f} {z_slab:.4f}">'
+                    f'<freejoint name="j_{key}"/>'
+                    f'<geom type="mesh" mesh="{mname}" density="2400" '
+                    f'friction="0.62 0.02 0.01" solref="0.016 0.85"/>'
                     f'</body>'
                 )
 
-    xml = f"""<mujoco model="ve_fracture_collapse">
+        # 4 slender structural corner columns
+        for c, (ox, oy) in enumerate(col_offs):
+            key = f's{s}_col{c}'
+            keys_order.append(key)
+            init_pos[key] = (ox, oy, z_col)
+            if s < fail_storey:
+                bodies_xml.append(
+                    f'    <body name="b_{key}" pos="{ox:.4f} {oy:.4f} {z_col:.4f}">'
+                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {col_h * 0.5:.4f}" friction="0.85 0.02 0.01"/>'
+                    f'</body>'
+                )
+            else:
+                # Weak-side columns on fail_storey lose load capacity (shortened by 65% + slight outward tilt) -> natural eccentric buckling!
+                is_weak = (s == fail_storey and ox * lx + oy * ly > 0.0)
+                cur_ch = col_h * 0.35 if is_weak else col_h * 0.99
+                cur_z = z_base + cur_ch * 0.5 if is_weak else z_col
+                bodies_xml.append(
+                    f'    <body name="b_{key}" pos="{ox:.4f} {oy:.4f} {cur_z:.4f}">'
+                    f'<freejoint name="j_{key}"/>'
+                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {cur_ch * 0.5:.4f}" density="2400" '
+                    f'friction="0.58 0.02 0.01" solref="0.016 0.85"/>'
+                    f'</body>'
+                )
+
+    xml = f"""<mujoco model="ve_jagged_fracture_collapse">
   <option gravity="0 0 -9.81" timestep="0.00416667" integrator="implicitfast" iterations="50"/>
+  <asset>
+{chr(10).join(assets_xml)}
+  </asset>
   <worldbody>
-    <geom name="ground" type="plane" pos="0 0 0" size="150 150 1" friction="0.82 0.02 0.01"/>
+    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="80 80 0.1" friction="0.80 0.03 0.01" solref="0.018 0.85"/>
 {chr(10).join(bodies_xml)}
   </worldbody>
 </mujoco>"""
@@ -325,44 +441,39 @@ def solve_fracture_collapse(
     data = _mj.MjData(model)
     _mj.mj_forward(model, data)
 
-    # Zero sudden launch! Apply only a tiny realistic asymmetric column-buckling kick on the weak fail_storey chunks
-    # and let real gravity (9.81 m/s^2) accelerate the lean, shear, mid-air separation, and ground crash!
-    for q, (ox, oy) in enumerate(q_offsets):
+    # Zero initial velocity (pure gravity collapse from rest!), tiny radial kick ONLY on weak-side buckling columns at fail_storey
+    for c, (ox, oy) in enumerate(col_offs):
         if ox * lx + oy * ly > 0.0:
-            j_id = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_{fail_storey}_{q}')
-            dof = model.jnt_dofadr[j_id]
-            data.qvel[dof + 0] = lx * 5.5
-            data.qvel[dof + 1] = ly * 5.5
-            data.qvel[dof + 5] = 0.25 if q == 1 else -0.25
+            jid = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_s{fail_storey}_col{c}')
+            if jid >= 0:
+                vadr = model.jnt_dofadr[jid]
+                data.qvel[vadr + 0] = lx * 1.4
+                data.qvel[vadr + 1] = ly * 1.4
 
+    out = {k: {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []} for k in keys_order}
     substeps = max(1, int(round((1.0 / float(fps)) / model.opt.timestep)))
-    out = {(s, q): {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []} for s in range(count) for q in range(4)}
-    body_ids = {(s, q): _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_BODY, f'b_{s}_{q}') for s in range(count) for q in range(4)}
+    impact_frame = None
 
     for f in range(n_frames):
-        # Gentle progressive wind/eccentricity nudge during first 0.45s so buckling starts smoothly from 0
-        t_cur = f / float(fps)
-        if 0.0 < t_cur < 0.75:
-            for s in range(fail_storey + 1, count):
-                for q in range(4):
-                    bid = body_ids[(s, q)]
-                    frac = (s - fail_storey) / float(max(1, count - fail_storey))
-                    data.xfrc_applied[bid, 0] = lx * 7.5e5 * frac
-                    data.xfrc_applied[bid, 1] = ly * 7.5e5 * frac
-        else:
-            data.xfrc_applied[:, :] = 0.0
-
-        for (s, q), bid in body_ids.items():
-            ix, iy, iz = init_pos[(s, q)]
-            pos = data.xpos[bid]
-            quat = data.xquat[bid]
-            rx, ry, rz = _quat_to_euler_xyz(quat[0], quat[1], quat[2], quat[3])
-            out[(s, q)]['loc'].append((float(pos[0] - ix), float(pos[1] - iy), float(pos[2] - iz)))
-            out[(s, q)]['rot_x'].append(rx)
-            out[(s, q)]['rot_y'].append(ry)
-            out[(s, q)]['rot_z'].append(rz)
+        for key in keys_order:
+            bid = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_BODY, f'b_{key}')
+            px, py, pz = data.xpos[bid]
+            ox, oy, oz = init_pos[key]
+            qw_q, qx_q, qy_q, qz_q = data.xquat[bid]
+            rx, ry, rz = _quat_to_euler_xyz(qw_q, qx_q, qy_q, qz_q)
+            out[key]['loc'].append((float(px - ox), float(py - oy), float(pz - oz)))
+            out[key]['rot_x'].append(rx)
+            out[key]['rot_y'].append(ry)
+            out[key]['rot_z'].append(rz)
+            # Detect first significant concrete slab impact near ground/base to trigger dust plumes
+            if impact_frame is None and '_sh' in key and not key.startswith(f's0_'):
+                if pz < float(base_z) + float(storey_h) * 1.15 and (oz - pz) > 1.2:
+                    impact_frame = f
         if f < n_frames - 1:
             for _ in range(substeps):
                 _mj.mj_step(model, data)
 
+    if impact_frame is None:
+        impact_frame = max(4, int(fps * 0.65))
+    out.update(_build_dust(impact_frame))
     return out

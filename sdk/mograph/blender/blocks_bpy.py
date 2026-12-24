@@ -1234,28 +1234,86 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
 
 
 def _build_fracture_tower(ctx, bid, at, p, mats):
-    import bpy
+    import bpy, bmesh
+    from mograph.film.physics import slab_shards_2d
     W, D = p.get('footprint', (10.0, 10.0))
     storeys = max(2, int(round(p.get('storeys', 8))))
     sh = float(p.get('storey_h', 3.1))
-    qw, qd = W * 0.5, D * 0.5
-    q_offs = [(-qw * 0.5, -qd * 0.5, -1, -1), (qw * 0.5, -qd * 0.5, 1, -1), (-qw * 0.5, qd * 0.5, -1, 1), (qw * 0.5, qd * 0.5, 1, 1)]
-    slab_t, col_w = 0.28, 0.42
+    slab_t, col_w = 0.36, 0.44
+    col_h = max(0.4, sh - slab_t)
+    hw, hd = W * 0.5, D * 0.5
+    col_offs = [
+        (-hw + col_w * 0.65, -hd + col_w * 0.65),
+        ( hw - col_w * 0.65, -hd + col_w * 0.65),
+        (-hw + col_w * 0.65,  hd - col_w * 0.65),
+        ( hw - col_w * 0.65,  hd - col_w * 0.65),
+    ]
     for s in range(storeys):
-        zc = (s + 0.5) * sh
-        for q, (ox, oy, sx, sy) in enumerate(q_offs):
-            grp = bpy.data.objects.new(f'{bid}_chunk_{s}_{q}', None)
-            grp.location = _vadd(at, (ox, oy, zc))
+        z_base = s * sh
+        z_slab = z_base + sh - slab_t * 0.5
+        z_col = z_base + col_h * 0.5
+        shards = slab_shards_2d(W, D, s + 1)
+        for k, (cx, cy, local_pts) in enumerate(shards):
+            grp = bpy.data.objects.new(f'{bid}_s{s}_sh{k}', None)
+            grp.location = _vadd(at, (cx, cy, z_slab))
             bpy.context.collection.objects.link(grp)
-            ctx.add(grp, bid, f'{bid}.{s}', f'{bid}.{s}_{q}', f'{bid}.chunks')
-            for nm, loc, dim, mt in (
-                (f'{bid}_slb_{s}_{q}', (0.0, 0.0, -sh / 2 + slab_t / 2), (qw - 0.04, qd - 0.04, slab_t), mats['slab']),
-                (f'{bid}_top_{s}_{q}', (0.0, 0.0, sh / 2 - slab_t / 2), (qw - 0.04, qd - 0.04, slab_t), mats['concrete']),
-                (f'{bid}_colc_{s}_{q}', (sx * (qw / 2 - col_w / 2), sy * (qd / 2 - col_w / 2), 0.0), (col_w, col_w, sh), mats['concrete']),
-                (f'{bid}_glz_{s}_{q}', (sx * 0.06, sy * 0.06, 0.0), (qw - 0.22, qd - 0.22, sh - slab_t * 2), mats['glass']),
-            ):
-                ob = L.box(nm, loc, dim, mt, bevel=0.01)
-                ob.parent = grp
+            ctx.add(grp, bid, f'{bid}.{s}', f'{bid}.s{s}_sh{k}', f'{bid}.shards')
+            mesh = bpy.data.meshes.new(f'{bid}_slab_{s}_{k}')
+            bm = bmesh.new()
+            bot_v = [bm.verts.new((vx, vy, -slab_t * 0.5)) for vx, vy in local_pts]
+            top_v = [bm.verts.new((vx, vy,  slab_t * 0.5)) for vx, vy in local_pts]
+            bm.faces.new(bot_v[::-1])
+            bm.faces.new(top_v)
+            n_v = len(local_pts)
+            for i in range(n_v):
+                j = (i + 1) % n_v
+                bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.to_mesh(mesh)
+            bm.free()
+            ob = bpy.data.objects.new(f'{bid}_slab_{s}_{k}', mesh)
+            ob.data.materials.append(mats['slab'] if k == 0 else mats['concrete'])
+            bpy.context.collection.objects.link(ob)
+            ob.parent = grp
+        for c, (ox, oy) in enumerate(col_offs):
+            cgrp = bpy.data.objects.new(f'{bid}_s{s}_col{c}', None)
+            cgrp.location = _vadd(at, (ox, oy, z_col))
+            bpy.context.collection.objects.link(cgrp)
+            ctx.add(cgrp, bid, f'{bid}.{s}', f'{bid}.s{s}_col{c}', f'{bid}.columns')
+            cob = L.box(f'{bid}_cbody_{s}_{c}', (0.0, 0.0, 0.0), (col_w, col_w, col_h), mats['concrete'], bevel=0.01)
+            cob.parent = cgrp
+            sx = -1.0 if ox > 0 else 1.0
+            sy = -1.0 if oy > 0 else 1.0
+            for idx_g, (gloc, gdim) in enumerate((
+                ((sx * (W * 0.19), sy * 0.12, 0.0), (W * 0.36, 0.05, col_h * 0.88)),
+                ((sx * 0.12, sy * (D * 0.19), 0.0), (0.05, D * 0.36, col_h * 0.88)),
+            )):
+                gob = L.box(f'{bid}_cglz_{s}_{c}_{idx_g}', gloc, gdim, mats['glass'], bevel=0.005)
+                gob.parent = cgrp
+    # 6 concrete dust plumes
+    dust_mat = bpy.data.materials.new(f'{bid}_dust_mat')
+    dust_mat.use_nodes = True
+    bsdf = dust_mat.node_tree.nodes.get('Principled BSDF')
+    if bsdf:
+        bsdf.inputs['Base Color'].default_value = (0.78, 0.76, 0.72, 1.0)
+        bsdf.inputs['Roughness'].default_value = 0.98
+        bsdf.inputs['Alpha'].default_value = 0.55
+    dust_mat.blend_method = 'BLEND'
+    dust_ring = [
+        ( W * 0.35, -D * 0.25, 1.1), ( W * 0.55,  D * 0.20, 1.4),
+        (-W * 0.20,  D * 0.45, 1.2), (-W * 0.45, -D * 0.30, 1.0),
+        ( W * 0.10,  D * 0.05, 1.8), ( W * 0.72,  D * 0.00, 1.3),
+    ]
+    for d_i, (dx, dy, dz) in enumerate(dust_ring):
+        dgrp = bpy.data.objects.new(f'{bid}_dust_{d_i}', None)
+        dgrp.location = _vadd(at, (dx, dy, dz))
+        bpy.context.collection.objects.link(dgrp)
+        ctx.add(dgrp, bid, f'{bid}.dust_{d_i}', f'{bid}.dust')
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.3, location=(0.0, 0.0, 0.0))
+        sob = bpy.context.active_object
+        sob.name = f'{bid}_dust_m_{d_i}'
+        sob.data.materials.append(dust_mat)
+        sob.parent = dgrp
 
 
 def _build_mep_risers(ctx, bid, at, p, mats):

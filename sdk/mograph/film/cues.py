@@ -297,22 +297,41 @@ def bake(cues, fps, total):
                 fail_storey=int(cue.get('fail_storey', 1)),
                 lean_dir=tuple(cue.get('lean_dir', (1.0, 0.25))),
             )
-            for (s, q), tr in sol.items():
-                sname = f'{node}.{s}_{q}'
-                sloc = track(sname, 'loc')
-                srx = track(sname, 'rot_x')
-                sry = track(sname, 'rot_y')
-                srz = track(sname, 'rot_z')
-                end_loc = tr['loc'][-1]
-                end_rx, end_ry, end_rz = tr['rot_x'][-1], tr['rot_y'][-1], tr['rot_z'][-1]
-                for f in range(max(0, f0), total):
-                    k = min(n_frames - 1, f - f0)
-                    dl = tr['loc'][k] if f < f0 + n_frames else end_loc
-                    p0 = sloc[f]
-                    sloc[f] = (p0[0] + dl[0], p0[1] + dl[1], p0[2] + dl[2])
-                    srx[f] += tr['rot_x'][k] if f < f0 + n_frames else end_rx
-                    sry[f] += tr['rot_y'][k] if f < f0 + n_frames else end_ry
-                    srz[f] += tr['rot_z'][k] if f < f0 + n_frames else end_rz
+            for sub_key, tr in sol.items():
+                sname = f'{node}.{sub_key}'
+                if 'scale' in tr:
+                    # Dust plume: hidden (scale=0.001, ghost=0.0) before f0, then billows outward
+                    sloc = track(sname, 'loc')
+                    sscale = track(sname, 'scale')
+                    sghost = track(sname, 'ghost')
+                    for f in range(0, min(total, max(0, f0))):
+                        sscale[f] = 0.001
+                        sghost[f] = 0.0
+                    end_loc = tr['loc'][-1]
+                    end_sc = tr['scale'][-1]
+                    end_gh = tr['ghost'][-1]
+                    for f in range(max(0, f0), total):
+                        k = min(n_frames - 1, f - f0)
+                        dl = tr['loc'][k] if f < f0 + n_frames else end_loc
+                        p0 = sloc[f]
+                        sloc[f] = (p0[0] + dl[0], p0[1] + dl[1], p0[2] + dl[2])
+                        sscale[f] = tr['scale'][k] if f < f0 + n_frames else end_sc
+                        sghost[f] = tr['ghost'][k] if f < f0 + n_frames else end_gh
+                else:
+                    sloc = track(sname, 'loc')
+                    srx = track(sname, 'rot_x')
+                    sry = track(sname, 'rot_y')
+                    srz = track(sname, 'rot_z')
+                    end_loc = tr['loc'][-1]
+                    end_rx, end_ry, end_rz = tr['rot_x'][-1], tr['rot_y'][-1], tr['rot_z'][-1]
+                    for f in range(max(0, f0), total):
+                        k = min(n_frames - 1, f - f0)
+                        dl = tr['loc'][k] if f < f0 + n_frames else end_loc
+                        p0 = sloc[f]
+                        sloc[f] = (p0[0] + dl[0], p0[1] + dl[1], p0[2] + dl[2])
+                        srx[f] += tr['rot_x'][k] if f < f0 + n_frames else end_rx
+                        sry[f] += tr['rot_y'][k] if f < f0 + n_frames else end_ry
+                        srz[f] += tr['rot_z'][k] if f < f0 + n_frames else end_rz
     return out
 
 def chain(node):

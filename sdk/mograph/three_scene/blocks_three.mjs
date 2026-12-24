@@ -262,6 +262,14 @@ function makePalette(T, look = {}) {
 
 function makeBox(T, name, pos, size, mat) {
   const geo = new T.BoxGeometry(size[0], size[1], size[2]);
+  const posAttr = geo.attributes.position;
+  const restPos = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    restPos[i * 3] = pos[0] + posAttr.getX(i);
+    restPos[i * 3 + 1] = pos[1] + posAttr.getY(i);
+    restPos[i * 3 + 2] = pos[2] + posAttr.getZ(i);
+  }
+  geo.setAttribute('aRestPos', new T.BufferAttribute(restPos, 3));
   const mesh = new T.Mesh(geo, mat.clone());
   mesh.name = name;
   mesh.position.set(pos[0], pos[1], pos[2]);
@@ -1851,32 +1859,162 @@ function buildTunedMassDamper(T, ctx, bid, at, p, mats) {
   }
 }
 
+function _fractureHash(n) {
+  let x = (n | 0) * 1664525 + 1013904223;
+  x = ((x >>> 13) ^ x) * 1274126177;
+  return (((x >>> 16) ^ x) >>> 0) / 4294967295.0;
+}
+
+function _slabShards2D(W, D, seed) {
+  // Deterministic 5-shard Voronoi-like polygonal partition of [-W/2, W/2] x [-D/2, D/2]
+  // Exact match with physics.py _slab_shards_2d(W, D, seed).
+  const hw = W * 0.5, hd = D * 0.5;
+  const r = (k) => _fractureHash(seed * 31 + k) * 2.0 - 1.0; // [-1, 1]
+  // Inner jagged 4-vertex core polygon (asymmetric diamond/quad)
+  const c0 = [-hw * (0.26 + 0.10 * r(1)), -hd * (0.24 + 0.10 * r(2))];
+  const c1 = [ hw * (0.28 + 0.10 * r(3)), -hd * (0.22 + 0.10 * r(4))];
+  const c2 = [ hw * (0.24 + 0.10 * r(5)),  hd * (0.28 + 0.10 * r(6))];
+  const c3 = [-hw * (0.28 + 0.10 * r(7)),  hd * (0.24 + 0.10 * r(8))];
+  // Staggered perimeter break points along the 4 edges
+  const eS = [hw * 0.22 * r(9), -hd];
+  const eE = [hw, hd * 0.22 * r(10)];
+  const eN = [hw * 0.22 * r(11), hd];
+  const eW = [-hw, hd * 0.22 * r(12)];
+  const pSW = [-hw, -hd], pSE = [hw, -hd], pNE = [hw, hd], pNW = [-hw, hd];
+  // 5 non-overlapping jagged polygons tiling the full slab
+  const polys = [
+    [c0, c1, c2, c3],                    // 0: inner core shard
+    [pSW, eS, c1, c0, eW],               // 1: SW jagged pentagon
+    [eS, pSE, eE, c2, c1],               // 2: SE jagged pentagon
+    [c2, eE, pNE, eN, c3],               // 3: NE jagged pentagon
+    [eW, c0, c3, eN, pNW],               // 4: NW jagged pentagon
+  ];
+  return polys.map((pts) => {
+    let cx = 0, cy = 0;
+    for (const [x, y] of pts) { cx += x; cy += y; }
+    cx /= pts.length; cy /= pts.length;
+    // Slight inward shrink (2cm) for crisp hairline fracture seam
+    const localPts = pts.map(([x, y]) => [(x - cx) * 0.985, (y - cy) * 0.985]);
+    return { cx, cy, pts: localPts };
+  });
+}
+
+function _makeShardMesh(T, name, localPts, thickness, mat) {
+  const shape = new T.Shape();
+  localPts.forEach(([x, y], idx) => {
+    if (idx === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  shape.closePath();
+  const geo = new T.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.02,
+    bevelSegments: 1,
+  });
+  // Center extrusion in Z around 0
+  geo.translate(0, 0, -thickness * 0.5);
+  const mesh = new T.Mesh(geo, mat.clone());
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function buildFractureTower(T, ctx, bid, at, p, mats) {
   const [W, D] = p.footprint || [10.0, 10.0];
   const storeys = Math.max(2, Math.round(p.storeys ?? 8));
   const sh = Number(p.storey_h ?? 3.1);
-  const qw = W * 0.5, qd = D * 0.5;
-  const qOffs = [[-qw * 0.5, -qd * 0.5, -1, -1], [qw * 0.5, -qd * 0.5, 1, -1], [-qw * 0.5, qd * 0.5, -1, 1], [qw * 0.5, qd * 0.5, 1, 1]];
-  const slabT = 0.28, colW = 0.42;
+  const slabT = 0.36, colW = 0.44;
+  const colH = Math.max(0.4, sh - slabT);
+  const hw = W * 0.5, hd = D * 0.5;
+  const colOffs = [
+    [-hw + colW * 0.65, -hd + colW * 0.65],
+    [ hw - colW * 0.65, -hd + colW * 0.65],
+    [-hw + colW * 0.65,  hd - colW * 0.65],
+    [ hw - colW * 0.65,  hd - colW * 0.65],
+  ];
+
   for (let s = 0; s < storeys; s++) {
-    const zc = (s + 0.5) * sh;
-    for (let q = 0; q < 4; q++) {
-      const [ox, oy, sx, sy] = qOffs[q];
+    const zBase = s * sh;
+    const zSlab = zBase + sh - slabT * 0.5;
+    const zCol = zBase + colH * 0.5;
+    const shards = _slabShards2D(W, D, s + 1);
+
+    // 5 irregular jagged concrete floor slab shards per storey
+    for (let k = 0; k < shards.length; k++) {
+      const shd = shards[k];
       const grp = new T.Group();
-      grp.name = `${bid}_chunk_${s}_${q}`;
-      grp.position.set(at[0] + ox, at[1] + oy, at[2] + zc);
-      // Floor slab & ceiling spandrel
-      grp.add(makeBox(T, `${bid}_slb_${s}_${q}`, [0, 0, -sh / 2 + slabT / 2], [qw - 0.04, qd - 0.04, slabT], mats.slab));
-      grp.add(makeBox(T, `${bid}_top_${s}_${q}`, [0, 0, sh / 2 - slabT / 2], [qw - 0.04, qd - 0.04, slabT], mats.concrete));
-      // Outer corner column + mid columns
-      grp.add(makeBox(T, `${bid}_colc_${s}_${q}`, [sx * (qw / 2 - colW / 2), sy * (qd / 2 - colW / 2), 0], [colW, colW, sh], mats.concrete));
-      grp.add(makeBox(T, `${bid}_colx_${s}_${q}`, [0, sy * (qd / 2 - colW / 2), 0], [colW * 0.85, colW, sh], mats.concrete));
-      grp.add(makeBox(T, `${bid}_coly_${s}_${q}`, [sx * (qw / 2 - colW / 2), 0, 0], [colW, colW * 0.85, sh], mats.concrete));
-      // Recessed glazing & warm interior backing
-      grp.add(makeBox(T, `${bid}_glz_${s}_${q}`, [sx * 0.06, sy * 0.06, 0], [qw - 0.22, qd - 0.22, sh - slabT * 2], mats.glass));
-      grp.add(makeBox(T, `${bid}_in_${s}_${q}`, [-sx * 0.12, -sy * 0.12, 0], [qw - 0.85, qd - 0.85, sh - slabT * 2.2], mats.interior_dark));
-      ctx.add(grp, bid, `${bid}.${s}`, `${bid}.${s}_${q}`, `${bid}.chunks`);
+      grp.name = `${bid}_s${s}_sh${k}`;
+      grp.position.set(at[0] + shd.cx, at[1] + shd.cy, at[2] + zSlab);
+      const slabMat = k === 0 ? mats.slab : mats.concrete;
+      grp.add(_makeShardMesh(T, `${bid}_slab_${s}_${k}`, shd.pts, slabT, slabMat));
+      // Broken dark-steel rebar stubs sticking slightly out of fracture edge on outer shards
+      if (k > 0) {
+        const [px, py] = shd.pts[0];
+        const stub = makeBox(T, `${bid}_reb_${s}_${k}`, [px * 0.45, py * 0.45, 0], [0.55, 0.045, 0.045], mats.steel);
+        stub.rotation.z = k * 1.15;
+        grp.add(stub);
+      }
+      ctx.add(grp, bid, `${bid}.${s}`, `${bid}.s${s}_sh${k}`, `${bid}.shards`);
     }
+
+    // 4 independent slender structural corner columns per storey (snap & tumble separately)
+    for (let c = 0; c < 4; c++) {
+      const [ox, oy] = colOffs[c];
+      const cGrp = new T.Group();
+      cGrp.name = `${bid}_s${s}_col${c}`;
+      cGrp.position.set(at[0] + ox, at[1] + oy, at[2] + zCol);
+      cGrp.add(makeBox(T, `${bid}_cbody_${s}_${c}`, [0, 0, 0], [colW, colW, colH], mats.concrete));
+      // Subtle recessed dark-glass spandrel fin attached to column for intact building readability
+      const sx = ox > 0 ? -1 : 1, sy = oy > 0 ? -1 : 1;
+      cGrp.add(makeBox(T, `${bid}_cglz_${s}_${c}`, [sx * (W * 0.19), sy * 0.12, 0], [W * 0.36, 0.05, colH * 0.88], mats.glass));
+      cGrp.add(makeBox(T, `${bid}_cglz2_${s}_${c}`, [sx * 0.12, sy * (D * 0.19), 0], [0.05, D * 0.36, colH * 0.88], mats.glass));
+      ctx.add(cGrp, bid, `${bid}.${s}`, `${bid}.s${s}_col${c}`, `${bid}.columns`);
+    }
+  }
+
+  // 6 soft translucent low-lying concrete dust plumes (hidden at rest via scale=0.001, billow on impact)
+  const dustMat = new T.MeshLambertMaterial({
+    color: 0xa69f94,
+    emissive: 0x2a2722,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  const dustRing = [
+    [ W * 0.35, -D * 0.25, 0.8],
+    [ W * 0.55,  D * 0.20, 1.0],
+    [-W * 0.20,  D * 0.45, 0.9],
+    [-W * 0.45, -D * 0.30, 0.8],
+    [ W * 0.10,  D * 0.05, 1.2],
+    [ W * 0.72,  D * 0.00, 0.9],
+  ];
+  for (let d = 0; d < dustRing.length; d++) {
+    const [dx, dy, dz] = dustRing[d];
+    const dGrp = new T.Group();
+    dGrp.name = `${bid}_dust_${d}`;
+    dGrp.position.set(at[0] + dx, at[1] + dy, at[2] + dz);
+    const puffs = [
+      [0, 0, 0, 1.45, 0.52],
+      [0.95, 0.45, 0.25, 1.15, 0.48],
+      [-0.85, 0.55, 0.20, 1.05, 0.50],
+      [0.40, -0.85, 0.30, 1.10, 0.45],
+      [-0.45, -0.50, 0.55, 0.95, 0.55],
+    ];
+    for (let j = 0; j < puffs.length; j++) {
+      const [px, py, pz, rad, zSquash] = puffs[j];
+      const sGeo = new T.IcosahedronGeometry(rad, 2);
+      const sMesh = new T.Mesh(sGeo, dustMat.clone());
+      sMesh.name = `${bid}_dust_${d}_${j}`;
+      sMesh.position.set(px, py, pz);
+      sMesh.scale.set(1.0, 1.0, zSquash);
+      sMesh.castShadow = false;
+      sMesh.receiveShadow = false;
+      dGrp.add(sMesh);
+    }
+    ctx.add(dGrp, bid, `${bid}.dust_${d}`, `${bid}.dust`);
   }
 }
 
