@@ -91,7 +91,7 @@ def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
 
 def _rc_building_bounds(p: dict) -> Box:
     gx, gy = p['grid_x'], p['grid_y']
-    h = rc_height(p) + (1.2 if p['roof'] else 0.25)
+    h = rc_height(p) + ((max(gy) - min(gy)) * float(p.get('roof_pitch', 0.36)) + 0.4 if p.get('pitched_roof') else (1.2 if p['roof'] else 0.25))
     pad = 0.35
     return ((min(gx) - pad, min(gy) - pad, 0.0), (max(gx) + pad, max(gy) + pad, h))
 
@@ -255,6 +255,40 @@ def _ground_bounds(p: dict) -> Box:
     return ((-s / 2, -s / 2, p['z'] - 0.05), (s / 2, s / 2, p['z']))
 
 
+
+def _foundation_piles_anchors(p: dict) -> dict[str, Vec3]:
+    mt = float(p['mat_thick'])
+    pd = float(p['pile_depth'])
+    return {'top': (0.0, 0.0, 0.0), 'center': (0.0, 0.0, -(mt + pd) / 2), 'tip': (0.0, 0.0, -(mt + pd))}
+
+
+def _foundation_piles_bounds(p: dict) -> Box:
+    w, d = p['size']
+    mt, pd = float(p['mat_thick']), float(p['pile_depth'])
+    pad = 1.6 if p.get('soil_cutaway', True) else 0.0
+    return ((-w / 2 - pad, -d / 2 - pad, -(mt + pd + (1.4 if p.get('soil_cutaway', True) else 0.0))),
+            (w / 2 + pad, d / 2 + pad, 0.0))
+
+
+def _tmd_anchors(p: dict) -> dict[str, Vec3]:
+    _, _, h = p['size']
+    return {'center': (0.0, 0.0, h * 0.46), 'pivot': (0.0, 0.0, h - 0.3), 'mass': (0.0, 0.0, h * 0.44)}
+
+
+def _tmd_bounds(p: dict) -> Box:
+    w, d, h = p['size']
+    return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+
+
+def _mep_risers_anchors(p: dict) -> dict[str, Vec3]:
+    h = float(p['height'])
+    return {'base': (0.0, 0.0, 0.0), 'center': (0.0, 0.0, h / 2), 'top': (0.0, 0.0, h), 'cab': (0.0, 0.0, h * 0.35)}
+
+
+def _mep_risers_bounds(p: dict) -> Box:
+    w, h = float(p['width']), float(p['height'])
+    return ((-w / 2, -1.6, 0.0), (w / 2, 1.6, h))
+
 REGISTRY: dict[str, Block] = {
     b.name: b for b in (
         Block(
@@ -285,6 +319,9 @@ REGISTRY: dict[str, Block] = {
                                         help='Window mullion/frame material: dark metal, warm wood, or bronze'),
                 'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
+            'pitched_roof': Param('bool', False, help='Build a gabled pitched residential roof instead of a flat slab'),
+            'roof_pitch': Param('float', 0.36, min=0.15, max=0.85, help='Pitched gable rise-to-span ratio'),
+            'roof_color': Param('str', 'terracotta', choices=('terracotta', 'slate', 'concrete'), help='Pitched roof cladding finish'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
                                    help='Optional finished rooftop deck surface'),
                 'roof_railing': Param('bool', False, help='Include perimeter dark-metal rooftop safety railing (auto-clips at pools/penthouses)'),
@@ -676,6 +713,46 @@ REGISTRY.update({
         tags=('walls', 'bottom', 'water', 'steps', 'rim'),
         channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
         summary='Transparent cast-acrylic sky-pool bridge with rippled water, steps, optional cutaway and projected caustics',
+    ),
+    'foundation_piles': Block(
+        name='foundation_piles',
+        params={
+            'size': Param('vec2', [18.0, 14.0], unit='m', help='Mat raft slab [W, D]'),
+            'mat_thick': Param('float', 1.6, min=0.4, max=5.0, unit='m', help='Concrete mat slab thickness'),
+            'pile_depth': Param('float', 14.0, min=2.0, max=60.0, unit='m', help='Deep pile shaft length below mat'),
+            'pile_radius': Param('float', 0.48, min=0.15, max=2.0, unit='m', help='Cylindrical pile radius'),
+            'pile_grid': Param('vec2', [4, 3], help='[nx, ny] pile array counts'),
+            'soil_cutaway': Param('bool', True, help='Show translucent layered soil & bedrock cutaway around piles'),
+        },
+        anchors=_foundation_piles_anchors,
+        bounds=_foundation_piles_bounds,
+        tags=('mat', 'piles', 'soil', 'bedrock'),
+        channels=('visible', 'ghost', 'blink', 'loc'),
+    ),
+    'tuned_mass_damper': Block(
+        name='tuned_mass_damper',
+        params={
+            'size': Param('vec3', [8.0, 8.0, 9.0], unit='m', help='Structural frame [W, D, H]'),
+            'mass_radius': Param('float', 2.4, min=0.5, max=6.0, unit='m', help='Suspended pendulum sphere radius'),
+            'finish': Param('str', 'brass', choices=('brass', 'steel', 'orange'), help='Pendulum sphere finish'),
+        },
+        anchors=_tmd_anchors,
+        bounds=_tmd_bounds,
+        tags=('frame', 'cables', 'mass', 'pistons'),
+        channels=('visible', 'ghost', 'blink', 'loc'),
+    ),
+    'mep_risers': Block(
+        name='mep_risers',
+        params={
+            'height': Param('float', 40.0, min=6.0, max=250.0, unit='m', help='Total vertical riser/shaft height'),
+            'width': Param('float', 6.0, min=2.0, max=20.0, unit='m', help='Horizontal span across risers and shaft'),
+            'zones': Param('int', 3, min=1, max=5, help='Number of water pressure zones with transfer tanks'),
+            'elevator': Param('bool', True, help='Include steel elevator shaft frame and illuminated cab'),
+        },
+        anchors=_mep_risers_anchors,
+        bounds=_mep_risers_bounds,
+        tags=('risers', 'tanks', 'shaft', 'cab'),
+        channels=('visible', 'ghost', 'blink', 'loc'),
     ),
     'bridge_bearing': Block(
         name='bridge_bearing',

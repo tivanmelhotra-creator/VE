@@ -10,7 +10,7 @@ COMMON = ('at', 'verb', 'node', 'dur', 'ease')
 # verb: (extra keys, default duration)
 VERBS = {
     'show': ((), 0.0), 'hide': ((), 0.0), 'ghost': (('to',), 0.5), 'pulse': (('hz', 'lo', 'hi'), 1.0),
-    'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count'), 0.7), 'draw': ((), 1.0),
+    'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count', 'start'), 0.7), 'draw': ((), 1.0),
     'deflect': (('to',), 1.0), 'twist': (('amp', 'bias', 'omega', 'cr', 'count'), 1.0), 'creep': (('by',), 1.0),
     'move': (('by', 'to'), 1.0), 'rotate': (('deg', 'by'), 1.0), 'scale_to': (('to',), 0.6),
     'follow_path': (('points',), 1.5), 'explode': (('radius', 'count', 'axis'), 1.0),
@@ -108,7 +108,8 @@ def bake(cues, fps, total):
             put(node, 'visible', f1, f1, lambda u, p: 0)
         elif verb == 'assemble':
             offset, count = cue.get('offset', (0.0, 0.0, 0.0)), cue.get('count')
-            names = [f'{node}.{i}' for i in range(count)] if count else [node]
+            start = int(cue.get('start', 0) or 0)
+            names = [f'{node}.{i}' for i in range(start, start + count)] if count else [node]
             for i, name in enumerate(names):
                 a = f0 + timing.frame_of(i * cue.get('stagger', 0.0), fps)
                 fresh = 'visible' not in out.get(name, {})

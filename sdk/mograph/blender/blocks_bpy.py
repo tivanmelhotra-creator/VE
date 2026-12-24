@@ -56,6 +56,18 @@ def _palette(look=None):
         'water_volume': L.material('blk_water_vol', '#2e7f91', rough=0.08, alpha=0.52, transmission=0.85, ior=1.333,
                                    emit=0.52 if mood == 'night' else (0.38 if mood == 'twilight' else 0.0)),
         'neoprene': L.material('blk_neoprene', '#1f2328', rough=0.88, metal=0.05),
+        'terracotta': L.material('blk_terracotta', '#a64d36', rough=0.76, noise=0.12, noise_scale=12.0, ao=0.28),
+        'slate_roof': L.material('blk_slate_roof', '#3b434d', rough=0.62, noise=0.10, noise_scale=10.0, ao=0.28),
+        'brass': L.material('blk_brass', '#cfa24b', rough=0.24, metal=0.86, noise=0.03, noise_scale=18.0),
+        'soil_top': L.material('blk_soil_top', '#7d634a', rough=0.92, alpha=0.45, noise=0.18, noise_scale=8.0),
+        'soil_deep': L.material('blk_soil_deep', '#534336', rough=0.94, alpha=0.52, noise=0.18, noise_scale=7.0),
+        'bedrock': L.material('blk_bedrock', '#3c4047', rough=0.90, alpha=0.65, noise=0.15, noise_scale=6.0),
+        'mep_z0': L.material('blk_mep_z0', '#0c4a8a', rough=0.34, metal=0.25),
+        'mep_z1': L.material('blk_mep_z1', '#1578c7', rough=0.32, metal=0.25),
+        'mep_z2': L.material('blk_mep_z2', '#25a8d9', rough=0.30, metal=0.25),
+        'mep_z3': L.material('blk_mep_z3', '#4fd1e8', rough=0.28, metal=0.20),
+        'mep_z4': L.material('blk_mep_z4', '#88e8f5', rough=0.26, metal=0.15),
+        'cab_glow': L.material('blk_cab_glow', '#f5c97a', rough=0.25, metal=0.1, emit=0.55),
         'teal_steel': L.material('blk_teal_steel', '#0a8a77', rough=0.34, metal=0.52, noise=0.03, noise_scale=14.0),
         'accent': L.material('blk_accent', '#e6513b', rough=0.40, emit=0.12),
         'strip': L.material('blk_strip', '#008974', rough=0.45, emit=0.08),
@@ -585,7 +597,28 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
         )
         ctx.add(int_obj, bid, f'{bid}.interior', f'{bid}.s{s}', f'{bid}.{s}')
 
-    if p['roof']:
+    if p.get('pitched_roof'):
+        roof_top = height
+        pitch = float(p.get('roof_pitch', 0.36))
+        over = 0.42
+        span_x, span_y = sw + over * 2, sd + over * 2
+        rise = max(0.8, sd * pitch)
+        r_mat = mats['slate_roof'] if p.get('roof_color') == 'slate' else (mats['concrete'] if p.get('roof_color') == 'concrete' else mats['terracotta'])
+        # Stepped gable infill core + two tilted overhanging roof planes + ridge cap
+        steps = 6
+        for k in range(steps):
+            frac = (k + 0.5) / steps
+            gw = sd * (1.0 - frac)
+            gh = rise / steps + 0.04
+            ctx.add(L.box(f'{bid}_gable_{k}', _vadd(at, (cx, cy, roof_top + rise * frac)), (sw - 0.08, max(0.2, gw), gh), mats['concrete'], bevel=0.005), bid, f'{bid}.roof')
+        slope_len = math.hypot(span_y / 2.0, rise + 0.18)
+        tilt = math.atan2(rise, sd / 2.0)
+        for tag, sy in (('s', -1), ('n', 1)):
+            ro = L.box(f'{bid}_roof_slope_{tag}', _vadd(at, (cx, cy + sy * (span_y / 4.0), roof_top + rise / 2.0 + 0.12)), (span_x, slope_len, 0.16), r_mat, bevel=0.01)
+            ro.rotation_euler[0] = sy * (-tilt)
+            ctx.add(ro, bid, f'{bid}.roof')
+        ctx.add(L.box(f'{bid}_roof_ridge', _vadd(at, (cx, cy, roof_top + rise + 0.22)), (span_x + 0.06, 0.26, 0.18), r_mat, bevel=0.01), bid, f'{bid}.roof')
+    elif p['roof']:
         roof_top = height
         rz = roof_top + 0.20
         parapet_h, parapet_t = 0.36, 0.16
@@ -1122,6 +1155,85 @@ def _build_bridge_bearing(ctx, bid, at, p, mats):
             ctx.add(L.box(f'{bid}_pocket_side_{sx}', _vadd(at, (sx * (W * 0.5 + wt * 0.6), 0, pocket_h * 0.5 - wt * 0.5)), (wt, pad_y, pocket_h + wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
 
 
+
+
+def _build_foundation_piles(ctx, bid, at, p, mats):
+    W, D = p.get('size', (18.0, 14.0))
+    mt = float(p.get('mat_thick', 1.6))
+    pd = float(p.get('pile_depth', 14.0))
+    pr = float(p.get('pile_radius', 0.48))
+    nx, ny = [max(1, int(round(v))) for v in p.get('pile_grid', (4, 3))]
+    ctx.add(L.box(f'{bid}_mat', _vadd(at, (0.0, 0.0, -mt / 2)), (W, D, mt), mats['concrete'], bevel=0.02), bid, f'{bid}.mat')
+    pad_x, pad_y = max(pr * 2.2, W * 0.10), max(pr * 2.2, D * 0.10)
+    pi = 0
+    for ix in range(nx):
+        px = 0.0 if nx == 1 else -W / 2 + pad_x + ((W - 2 * pad_x) * ix) / (nx - 1)
+        for iy in range(ny):
+            py = 0.0 if ny == 1 else -D / 2 + pad_y + ((D - 2 * pad_y) * iy) / (ny - 1)
+            ctx.add(L.cylinder(f'{bid}_pile_{pi}', _vadd(at, (px, py, -mt)), _vadd(at, (px, py, -(mt + pd))), pr, mats['slab'], verts=16), bid, f'{bid}.piles')
+            pi += 1
+    if p.get('soil_cutaway', True):
+        sw, sd = W + 3.2, D + 3.2
+        h1, h2, h3 = pd * 0.42, pd * 0.48, max(1.4, pd * 0.18)
+        ctx.add(L.box(f'{bid}_soil_top', _vadd(at, (0.0, 0.0, -(mt + h1 / 2))), (sw, sd, h1), mats['soil_top'], bevel=0.01), bid, f'{bid}.soil')
+        ctx.add(L.box(f'{bid}_soil_deep', _vadd(at, (0.0, 0.0, -(mt + h1 + h2 / 2))), (sw, sd, h2), mats['soil_deep'], bevel=0.01), bid, f'{bid}.soil')
+        ctx.add(L.box(f'{bid}_bedrock', _vadd(at, (0.0, 0.0, -(mt + h1 + h2 + h3 / 2))), (sw, sd, h3), mats['bedrock'], bevel=0.01), bid, f'{bid}.bedrock')
+
+
+def _build_tuned_mass_damper(ctx, bid, at, p, mats):
+    import bpy
+    W, D, H = p.get('size', (8.0, 8.0, 9.0))
+    r = min(float(p.get('mass_radius', 2.4)), min(W, D) * 0.42)
+    col_t = max(0.24, min(W, D) * 0.045)
+    mass_z = H * 0.42
+    f_mat = mats['steel'] if p.get('finish') == 'steel' else (mats['accent'] if p.get('finish') == 'orange' else mats['brass'])
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            ctx.add(L.box(f'{bid}_col_{sx}_{sy}', _vadd(at, (sx * (W / 2 - col_t / 2), sy * (D / 2 - col_t / 2), H / 2)), (col_t, col_t, H), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+        ctx.add(L.box(f'{bid}_tbeam_y_{sx}', _vadd(at, (sx * (W / 2 - col_t / 2), 0.0, H - col_t / 2)), (col_t, D, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+    for sy in (-1, 1):
+        ctx.add(L.box(f'{bid}_tbeam_x_{sy}', _vadd(at, (0.0, sy * (D / 2 - col_t / 2), H - col_t / 2)), (W, col_t, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+    ctx.add(L.box(f'{bid}_pivot_x', _vadd(at, (0.0, 0.0, H - col_t * 0.8)), (W - col_t, col_t * 0.9, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+    ctx.add(L.box(f'{bid}_pivot_y', _vadd(at, (0.0, 0.0, H - col_t * 0.8)), (col_t * 0.9, D - col_t, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=r, location=_vadd(at, (0.0, 0.0, mass_z)))
+    sp = bpy.context.active_object
+    sp.name = f'{bid}_mass_sphere'
+    sp.data.materials.append(f_mat)
+    ctx.add(sp, bid, f'{bid}.mass')
+    top_off = min(W, D) * 0.22
+    cab_r = max(0.04, r * 0.025)
+    ci = 0
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            ctx.add(L.cylinder(f'{bid}_cable_{ci}', _vadd(at, (sx * top_off, sy * top_off, H - col_t)), _vadd(at, (sx * r * 0.55, sy * r * 0.55, mass_z + r * 0.72)), cab_r, mats['steel'], verts=10), bid, f'{bid}.cables')
+            ctx.add(L.cylinder(f'{bid}_piston_{ci}', _vadd(at, (sx * W * 0.44, sy * D * 0.44, 0.2)), _vadd(at, (sx * r * 0.58, sy * r * 0.58, mass_z - r * 0.62)), cab_r * 1.8, mats['accent'], verts=12), bid, f'{bid}.pistons')
+            ci += 1
+
+
+def _build_mep_risers(ctx, bid, at, p, mats):
+    H = float(p.get('height', 40.0))
+    W = float(p.get('width', 6.0))
+    zones = max(1, min(5, int(round(p.get('zones', 3)))))
+    z_mats = [mats['mep_z0'], mats['mep_z1'], mats['mep_z2'], mats['mep_z3'], mats['mep_z4']]
+    zh = H / zones
+    for z in range(zones):
+        z0, z1 = z * zh, (z + 1) * zh
+        zm = z_mats[z % len(z_mats)]
+        x_pipe = -W * 0.34 + z * 0.55
+        ctx.add(L.cylinder(f'{bid}_riser_{z}', _vadd(at, (x_pipe, 0.0, z0)), _vadd(at, (x_pipe, 0.0, z1)), 0.22, zm, verts=14), bid, f'{bid}.risers')
+        if z > 0:
+            ctx.add(L.box(f'{bid}_tank_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.65)), (W * 0.38, 1.35, 1.2), zm, bevel=0.01), bid, f'{bid}.tanks')
+            ctx.add(L.box(f'{bid}_manifold_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.08)), (W * 0.44, 1.45, 0.16), mats['steel'], bevel=0.008), bid, f'{bid}.tanks')
+    if p.get('elevator', True):
+        ex = W * 0.24
+        sw, sd = min(2.6, W * 0.42), 2.4
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                ctx.add(L.box(f'{bid}_rail_{sx}_{sy}', _vadd(at, (ex + sx * (sw / 2), sy * (sd / 2), H / 2)), (0.12, 0.12, H), mats['frame'], bevel=0.005), bid, f'{bid}.shaft')
+        ctx.add(L.box(f'{bid}_cab', _vadd(at, (ex, 0.0, H * 0.35)), (sw - 0.24, sd - 0.24, 3.0), mats['cab_glow'], bevel=0.02), bid, f'{bid}.cab')
+        ctx.add(L.cylinder(f'{bid}_hoist', _vadd(at, (ex, 0.0, H * 0.35 + 1.5)), _vadd(at, (ex, 0.0, H)), 0.05, mats['steel'], verts=8), bid, f'{bid}.shaft')
+
+
 BUILDERS = {
     'rc_building': _build_rc_building,
     'wall_opening': _build_wall_opening,
@@ -1149,6 +1261,9 @@ BUILDERS = {
     'chart3d': _build_chart3d,
     'acrylic_pool': _build_acrylic_pool,
     'bridge_bearing': _build_bridge_bearing,
+    'foundation_piles': _build_foundation_piles,
+    'tuned_mass_damper': _build_tuned_mass_damper,
+    'mep_risers': _build_mep_risers,
 }
 
 
