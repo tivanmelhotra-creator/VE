@@ -741,6 +741,25 @@ REGISTRY.update({
         tags=('frame', 'cables', 'mass', 'pistons'),
         channels=('visible', 'ghost', 'blink', 'loc'),
     ),
+    'fracture_tower': Block(
+        name='fracture_tower',
+        params={
+            'footprint': Param('vec2', [10.0, 10.0], unit='m', help='Tower footprint [W, D]'),
+            'storeys': Param('int', 8, min=2, max=24, help='Number of storeys (each split into 2x2 fracture chunks)'),
+            'storey_h': Param('float', 3.1, min=2.2, max=6.0, unit='m', help='Height per storey'),
+        },
+        anchors=lambda p: {
+            'base': (0.0, 0.0, 0.0),
+            'mid': (0.0, 0.0, p['storeys'] * p['storey_h'] * 0.5),
+            'top': (0.0, 0.0, p['storeys'] * p['storey_h']),
+        },
+        bounds=lambda p: (
+            (-p['footprint'][0] / 2, -p['footprint'][1] / 2, 0.0),
+            (p['footprint'][0] / 2, p['footprint'][1] / 2, p['storeys'] * p['storey_h']),
+        ),
+        tags=('chunks',),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z'),
+    ),
     'mep_risers': Block(
         name='mep_risers',
         params={

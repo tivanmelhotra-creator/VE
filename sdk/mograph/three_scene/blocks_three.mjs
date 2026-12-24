@@ -1851,6 +1851,35 @@ function buildTunedMassDamper(T, ctx, bid, at, p, mats) {
   }
 }
 
+function buildFractureTower(T, ctx, bid, at, p, mats) {
+  const [W, D] = p.footprint || [10.0, 10.0];
+  const storeys = Math.max(2, Math.round(p.storeys ?? 8));
+  const sh = Number(p.storey_h ?? 3.1);
+  const qw = W * 0.5, qd = D * 0.5;
+  const qOffs = [[-qw * 0.5, -qd * 0.5, -1, -1], [qw * 0.5, -qd * 0.5, 1, -1], [-qw * 0.5, qd * 0.5, -1, 1], [qw * 0.5, qd * 0.5, 1, 1]];
+  const slabT = 0.28, colW = 0.42;
+  for (let s = 0; s < storeys; s++) {
+    const zc = (s + 0.5) * sh;
+    for (let q = 0; q < 4; q++) {
+      const [ox, oy, sx, sy] = qOffs[q];
+      const grp = new T.Group();
+      grp.name = `${bid}_chunk_${s}_${q}`;
+      grp.position.set(at[0] + ox, at[1] + oy, at[2] + zc);
+      // Floor slab & ceiling spandrel
+      grp.add(makeBox(T, `${bid}_slb_${s}_${q}`, [0, 0, -sh / 2 + slabT / 2], [qw - 0.04, qd - 0.04, slabT], mats.slab));
+      grp.add(makeBox(T, `${bid}_top_${s}_${q}`, [0, 0, sh / 2 - slabT / 2], [qw - 0.04, qd - 0.04, slabT], mats.concrete));
+      // Outer corner column + mid columns
+      grp.add(makeBox(T, `${bid}_colc_${s}_${q}`, [sx * (qw / 2 - colW / 2), sy * (qd / 2 - colW / 2), 0], [colW, colW, sh], mats.concrete));
+      grp.add(makeBox(T, `${bid}_colx_${s}_${q}`, [0, sy * (qd / 2 - colW / 2), 0], [colW * 0.85, colW, sh], mats.concrete));
+      grp.add(makeBox(T, `${bid}_coly_${s}_${q}`, [sx * (qw / 2 - colW / 2), 0, 0], [colW, colW * 0.85, sh], mats.concrete));
+      // Recessed glazing & warm interior backing
+      grp.add(makeBox(T, `${bid}_glz_${s}_${q}`, [sx * 0.06, sy * 0.06, 0], [qw - 0.22, qd - 0.22, sh - slabT * 2], mats.glass));
+      grp.add(makeBox(T, `${bid}_in_${s}_${q}`, [-sx * 0.12, -sy * 0.12, 0], [qw - 0.85, qd - 0.85, sh - slabT * 2.2], mats.interior_dark));
+      ctx.add(grp, bid, `${bid}.${s}`, `${bid}.${s}_${q}`, `${bid}.chunks`);
+    }
+  }
+}
+
 function buildMepRisers(T, ctx, bid, at, p, mats) {
   const H = Number(p.height ?? 40.0);
   const W = Number(p.width ?? 6.0);
@@ -1915,6 +1944,7 @@ export const BUILDERS = Object.freeze({
   bridge_bearing: buildBridgeBearing,
   foundation_piles: buildFoundationPiles,
   tuned_mass_damper: buildTunedMassDamper,
+  fracture_tower: buildFractureTower,
   mep_risers: buildMepRisers,
 });
 

@@ -19,6 +19,7 @@ VERBS = {
     'play_clip': (('clip', 'speed'), 1.0),
     'sway_tmd': (('building', 'storeys', 'amp', 'freq', 'mass_ratio', 'damping', 'pendulum_len', 'gust_dur', 'axis', 'max_angle_deg'), 3.2),
     'collapse': (('count', 'start', 'storey_h', 'footprint', 'base_z', 'lean_dir', 'fail_storey', 'impulse'), 2.4),
+    'collapse_fracture': (('count', 'storey_h', 'footprint', 'base_z', 'lean_dir', 'fail_storey'), 3.6),
 }
 
 def _clamp01(u):
@@ -283,6 +284,35 @@ def bake(cues, fps, total):
                     srx[f] += sol[i]['rot_x'][k] if f < f0 + n_frames else end_rx
                     sry[f] += sol[i]['rot_y'][k] if f < f0 + n_frames else end_ry
                     srz[f] += sol[i]['rot_z'][k] if f < f0 + n_frames else end_rz
+        elif verb == 'collapse_fracture':
+            n_frames = max(2, f1 - f0)
+            count = max(2, int(cue.get('count', 8)))
+            sol = physics.solve_fracture_collapse(
+                n_frames,
+                fps=fps,
+                count=count,
+                storey_h=float(cue.get('storey_h', 3.1)),
+                footprint=tuple(cue.get('footprint', (10.0, 10.0))),
+                base_z=float(cue.get('base_z', 0.0)),
+                fail_storey=int(cue.get('fail_storey', 1)),
+                lean_dir=tuple(cue.get('lean_dir', (1.0, 0.25))),
+            )
+            for (s, q), tr in sol.items():
+                sname = f'{node}.{s}_{q}'
+                sloc = track(sname, 'loc')
+                srx = track(sname, 'rot_x')
+                sry = track(sname, 'rot_y')
+                srz = track(sname, 'rot_z')
+                end_loc = tr['loc'][-1]
+                end_rx, end_ry, end_rz = tr['rot_x'][-1], tr['rot_y'][-1], tr['rot_z'][-1]
+                for f in range(max(0, f0), total):
+                    k = min(n_frames - 1, f - f0)
+                    dl = tr['loc'][k] if f < f0 + n_frames else end_loc
+                    p0 = sloc[f]
+                    sloc[f] = (p0[0] + dl[0], p0[1] + dl[1], p0[2] + dl[2])
+                    srx[f] += tr['rot_x'][k] if f < f0 + n_frames else end_rx
+                    sry[f] += tr['rot_y'][k] if f < f0 + n_frames else end_ry
+                    srz[f] += tr['rot_z'][k] if f < f0 + n_frames else end_rz
     return out
 
 def chain(node):

@@ -1233,6 +1233,31 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
             ci += 1
 
 
+def _build_fracture_tower(ctx, bid, at, p, mats):
+    import bpy
+    W, D = p.get('footprint', (10.0, 10.0))
+    storeys = max(2, int(round(p.get('storeys', 8))))
+    sh = float(p.get('storey_h', 3.1))
+    qw, qd = W * 0.5, D * 0.5
+    q_offs = [(-qw * 0.5, -qd * 0.5, -1, -1), (qw * 0.5, -qd * 0.5, 1, -1), (-qw * 0.5, qd * 0.5, -1, 1), (qw * 0.5, qd * 0.5, 1, 1)]
+    slab_t, col_w = 0.28, 0.42
+    for s in range(storeys):
+        zc = (s + 0.5) * sh
+        for q, (ox, oy, sx, sy) in enumerate(q_offs):
+            grp = bpy.data.objects.new(f'{bid}_chunk_{s}_{q}', None)
+            grp.location = _vadd(at, (ox, oy, zc))
+            bpy.context.collection.objects.link(grp)
+            ctx.add(grp, bid, f'{bid}.{s}', f'{bid}.{s}_{q}', f'{bid}.chunks')
+            for nm, loc, dim, mt in (
+                (f'{bid}_slb_{s}_{q}', (0.0, 0.0, -sh / 2 + slab_t / 2), (qw - 0.04, qd - 0.04, slab_t), mats['slab']),
+                (f'{bid}_top_{s}_{q}', (0.0, 0.0, sh / 2 - slab_t / 2), (qw - 0.04, qd - 0.04, slab_t), mats['concrete']),
+                (f'{bid}_colc_{s}_{q}', (sx * (qw / 2 - col_w / 2), sy * (qd / 2 - col_w / 2), 0.0), (col_w, col_w, sh), mats['concrete']),
+                (f'{bid}_glz_{s}_{q}', (sx * 0.06, sy * 0.06, 0.0), (qw - 0.22, qd - 0.22, sh - slab_t * 2), mats['glass']),
+            ):
+                ob = L.box(nm, loc, dim, mt, bevel=0.01)
+                ob.parent = grp
+
+
 def _build_mep_risers(ctx, bid, at, p, mats):
     H = float(p.get('height', 40.0))
     W = float(p.get('width', 6.0))
@@ -1286,6 +1311,7 @@ BUILDERS = {
     'bridge_bearing': _build_bridge_bearing,
     'foundation_piles': _build_foundation_piles,
     'tuned_mass_damper': _build_tuned_mass_damper,
+    'fracture_tower': _build_fracture_tower,
     'mep_risers': _build_mep_risers,
 }
 
