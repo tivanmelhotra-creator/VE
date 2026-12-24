@@ -678,7 +678,10 @@ TURBO = {'raytracing': False, 'fill_shadows': False, 'transparent_shadows': Fals
 def eevee_settings(scene, samples, raytracing=False, fill_shadows=False, transparent_shadows=False):
     scene.eevee.taa_render_samples = samples
     compat.set_if(scene.eevee, use_raytracing=raytracing, use_fast_gi=True, use_gtao=True,
-                  shadow_ray_count=1, shadow_step_count=4, use_shadows=True, use_soft_shadows=True)
+                  gtao_distance=1.2, gtao_factor=1.1,
+                  shadow_ray_count=1, shadow_step_count=4, use_shadows=True, use_soft_shadows=True,
+                  shadow_cube_size='2048', shadow_cascade_size='2048',
+                  use_volumetric_shadows=True, volumetric_tile_size='4', volumetric_samples=48)
     for obj in scene.objects:
         if obj.type == 'LIGHT' and obj.name.startswith(('fill_cool', 'rim')):
             obj.data.use_shadow = fill_shadows
