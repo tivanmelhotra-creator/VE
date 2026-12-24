@@ -76,22 +76,32 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
         link(rest.outputs[0], scale.inputs[0])
         tex = nodes.new('ShaderNodeTexNoise')
         tex.inputs['Scale'].default_value = noise_scale
-        tex.inputs['Detail'].default_value = 6
+        tex.inputs['Detail'].default_value = 10
+        if 'Roughness' in tex.inputs:
+            tex.inputs['Roughness'].default_value = 0.65
         link(scale.outputs[0], tex.inputs['Vector'])
         ramp = nodes.new('ShaderNodeMapRange')
-        ramp.inputs['From Min'].default_value = 0.3
-        ramp.inputs['From Max'].default_value = 0.7
+        ramp.inputs['From Min'].default_value = 0.28
+        ramp.inputs['From Max'].default_value = 0.72
         ramp.inputs['To Min'].default_value = 1 - noise
-        ramp.inputs['To Max'].default_value = 1 + noise * 0.5
+        ramp.inputs['To Max'].default_value = 1 + noise * 0.55
         link(tex.outputs['Fac'], ramp.inputs['Value'])
         mul = nodes.new('ShaderNodeVectorMath')
         mul.operation = 'SCALE'
         mul.inputs[0].default_value = srgb(color)[:3]
         link(ramp.outputs['Result'], mul.inputs['Scale'])
         link(mul.outputs[0], bsdf.inputs['Base Color'])
+        # Tactile roughness micro-variation (prevents smooth/soapy plastic look on concrete & stone)
+        r_var = nodes.new('ShaderNodeMapRange')
+        r_var.inputs['From Min'].default_value = 0.25
+        r_var.inputs['From Max'].default_value = 0.75
+        r_var.inputs['To Min'].default_value = max(0.04, rough - noise * 0.6)
+        r_var.inputs['To Max'].default_value = min(0.98, rough + noise * 0.5)
+        link(tex.outputs['Fac'], r_var.inputs['Value'])
+        link(r_var.outputs['Result'], bsdf.inputs['Roughness'])
         bump = nodes.new('ShaderNodeBump')
-        bump.inputs['Strength'].default_value = 0.25
-        bump.inputs['Distance'].default_value = 0.02
+        bump.inputs['Strength'].default_value = min(0.55, 0.28 + noise * 1.4)
+        bump.inputs['Distance'].default_value = 0.035
         link(tex.outputs['Fac'], bump.inputs['Height'])
         link(bump.outputs['Normal'], bsdf.inputs['Normal'])
     if veins:                                         # organic domain-warped caustic network

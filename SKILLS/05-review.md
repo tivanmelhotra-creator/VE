@@ -60,7 +60,8 @@ limits balconies to the faces that have them in the reference.
 The pixel score only locates differences: a render missing a whole pool can still score about 90.
 A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).
 
-## Orthographic 5-view turnaround sheet
-`PYTHONPATH=sdk python3 -m mograph.film ortho-sheet projects/<id> [--ref ortho_ref.png]` renders zero-perspective FRONT/RIGHT/BACK/LEFT/TOP views at unified metric scale to verify proportions and hidden faces before perspective shots.
+## Orthographic 5-view blueprint & structural safety gate (BLOCKING)
+- Run `PYTHONPATH=sdk python3 -m mograph.film ortho-sheet projects/<id> --ref ortho_ref.png` and verify ALL 5 panels (`FRONT/RIGHT/BACK/LEFT/TOP`) match floor count, bays, symmetry, continuous safety railings, and underneath load-bearing supports before perspective shots.
+- Reject any scene where a heavy span lacks credible underneath support, accessible roof/deck edges lack safety railings, or materials look smooth/soapy instead of full-scale architectural textures.
 ## Mandatory pre-package visual check (even for `engine: blender`)
 Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Three.js (`ortho-sheet`, `match-refs`, and `sheet`) so zero shots are blocked by columns or misoriented.

@@ -25,9 +25,9 @@ def _palette(look=None):
     mood = (look or {}).get('mood', 'studio')
     warm_emit = 0.0 if mood == 'studio' else (0.35 if mood == 'golden_hour' else 0.72)
     return {
-        'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.78, noise=0.08, noise_scale=8.0),
-        'slab': L.material('blk_slab', '#d5cec2', rough=0.80, noise=0.07, noise_scale=7.0),
-        'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.82, noise=0.06, noise_scale=5.0),
+        'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.84, noise=0.14, noise_scale=11.0),
+        'slab': L.material('blk_slab', '#d5cec2', rough=0.86, noise=0.13, noise_scale=9.5),
+        'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.88, noise=0.12, noise_scale=7.5),
         'steel': L.material('blk_steel', '#7a8790', rough=0.30, metal=0.86, noise=0.04, noise_scale=18.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#2c3239', rough=0.35, metal=0.68),
@@ -44,7 +44,7 @@ def _palette(look=None):
                             transmission=0.90, ior=1.333, emit=0.35 if mood == 'night' else (0.24 if mood == 'twilight' else 0.0)),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
         'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
-        'stone': L.material('blk_stone', '#d8d3c6', rough=0.8),
+        'stone': L.material('blk_stone', '#d8d3c6', rough=0.84, noise=0.13, noise_scale=10.0),
         'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
                                     transmission=0.90, veins='#e6fbff',
                                     emit=0.32 if mood == 'night' else (0.22 if mood == 'twilight' else 0.0)),
