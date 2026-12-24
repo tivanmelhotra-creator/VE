@@ -1170,7 +1170,7 @@ def _build_foundation_piles(ctx, bid, at, p, mats):
         px = 0.0 if nx == 1 else -W / 2 + pad_x + ((W - 2 * pad_x) * ix) / (nx - 1)
         for iy in range(ny):
             py = 0.0 if ny == 1 else -D / 2 + pad_y + ((D - 2 * pad_y) * iy) / (ny - 1)
-            ctx.add(L.cylinder(f'{bid}_pile_{pi}', _vadd(at, (px, py, -mt)), _vadd(at, (px, py, -(mt + pd))), pr, mats['slab'], verts=16), bid, f'{bid}.piles')
+            ctx.add(L.cylinder(f'{bid}_pile_{pi}', _vadd(at, (px, py, -mt)), _vadd(at, (px, py, -(mt + pd))), pr, mats['slab']), bid, f'{bid}.piles')
             pi += 1
     if p.get('soil_cutaway', True):
         sw, sd = W + 3.2, D + 3.2
@@ -1215,7 +1215,7 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
     ci = 0
     for sx in (-1, 1):
         for sy in (-1, 1):
-            cab = L.cylinder(f'{bid}_cable_{ci}', (sx * top_off, sy * top_off, 0.0), (sx * r * 0.52, sy * r * 0.52, rel_mass_z + r * 0.74), cab_r, mats['steel'], verts=10)
+            cab = L.cylinder(f'{bid}_cable_{ci}', (sx * top_off, sy * top_off, 0.0), (sx * r * 0.52, sy * r * 0.52, rel_mass_z + r * 0.74), cab_r, mats['steel'])
             cab.parent = pend
             # Target empty on sphere underside + Stretch-To hydraulic piston from floor corner
             tgt = bpy.data.objects.new(f'{bid}_piston_tgt_{ci}', None)
@@ -1224,7 +1224,7 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
             tgt.parent = pend
             p_base = _vadd(at, (sx * (W / 2 - col_t / 2), sy * (D / 2 - col_t / 2), 0.25))
             p_end = _vadd(at, (sx * r * 0.58, sy * r * 0.58, mass_z - r * 0.62))
-            pist = L.cylinder(f'{bid}_piston_{ci}', p_base, p_end, cab_r * 1.85, mats['accent'], verts=12)
+            pist = L.cylinder(f'{bid}_piston_{ci}', p_base, p_end, cab_r * 1.85, mats['accent'])
             # Shift origin to floor base & attach native Blender STRETCH_TO constraint
             con = pist.constraints.new('STRETCH_TO')
             con.target = tgt
@@ -1243,7 +1243,7 @@ def _build_mep_risers(ctx, bid, at, p, mats):
         z0, z1 = z * zh, (z + 1) * zh
         zm = z_mats[z % len(z_mats)]
         x_pipe = -W * 0.34 + z * 0.55
-        ctx.add(L.cylinder(f'{bid}_riser_{z}', _vadd(at, (x_pipe, 0.0, z0)), _vadd(at, (x_pipe, 0.0, z1)), 0.22, zm, verts=14), bid, f'{bid}.risers')
+        ctx.add(L.cylinder(f'{bid}_riser_{z}', _vadd(at, (x_pipe, 0.0, z0)), _vadd(at, (x_pipe, 0.0, z1)), 0.22, zm), bid, f'{bid}.risers')
         if z > 0:
             ctx.add(L.box(f'{bid}_tank_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.65)), (W * 0.38, 1.35, 1.2), zm, bevel=0.01), bid, f'{bid}.tanks')
             ctx.add(L.box(f'{bid}_manifold_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.08)), (W * 0.44, 1.45, 0.16), mats['steel'], bevel=0.008), bid, f'{bid}.tanks')
@@ -1254,7 +1254,7 @@ def _build_mep_risers(ctx, bid, at, p, mats):
             for sy in (-1, 1):
                 ctx.add(L.box(f'{bid}_rail_{sx}_{sy}', _vadd(at, (ex + sx * (sw / 2), sy * (sd / 2), H / 2)), (0.12, 0.12, H), mats['frame'], bevel=0.005), bid, f'{bid}.shaft')
         ctx.add(L.box(f'{bid}_cab', _vadd(at, (ex, 0.0, H * 0.35)), (sw - 0.24, sd - 0.24, 3.0), mats['cab_glow'], bevel=0.02), bid, f'{bid}.cab')
-        ctx.add(L.cylinder(f'{bid}_hoist', _vadd(at, (ex, 0.0, H * 0.35 + 1.5)), _vadd(at, (ex, 0.0, H)), 0.05, mats['steel'], verts=8), bid, f'{bid}.shaft')
+        ctx.add(L.cylinder(f'{bid}_hoist', _vadd(at, (ex, 0.0, H * 0.35 + 1.5)), _vadd(at, (ex, 0.0, H)), 0.05, mats['steel']), bid, f'{bid}.shaft')
 
 
 BUILDERS = {
