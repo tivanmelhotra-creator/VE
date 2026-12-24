@@ -599,6 +599,14 @@ function Invoke-Film($Blender, [string]$RenderMode, $Plan, [string[]]$AudioArgs)
         if ($job.status -ne 'ok') { Say 'The .blend/.fbx export failed; the video is not affected.' }
     }
     while ($true) {
+        try {
+            $diEnc = New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Out).Path))
+            $freeEncGb = [Math]::Round($diEnc.AvailableFreeSpace / 1GB, 2)
+            if ($freeEncGb -lt 0.5) {
+                Say "[FAIL] Free disk space before encode is too low ($freeEncGb GB). Free at least 1 GB so MP4 encoding does not truncate."
+                return @{ Code = 1; Mode = $RenderMode }
+            }
+        } catch { }
         $job = Invoke-Pipeline $Blender $RenderMode 'encode' $AudioArgs
         if ($job.status -eq 'ok') { Say "VIDEO: $($job.output)"; return @{ Code = 0; Mode = $RenderMode } }
         if ($job.code -eq 'E_AUDIO') {
@@ -643,11 +651,11 @@ function Test-Prerequisites {
         $driveRoot = [System.IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Out).Path)
         $di = New-Object System.IO.DriveInfo($driveRoot)
         $freeGb = [Math]::Round($di.AvailableFreeSpace / 1GB, 1)
-        if ($freeGb -lt 0.5) {
-            Say "[FAIL] Free disk space is critically low ($freeGb GB). Free at least 3 GB."
+        if ($freeGb -lt 1.0) {
+            Say "[FAIL] Free disk space is critically low ($freeGb GB). Free at least 5 GB for 1080p frames + MP4 encode."
             $ok = $false
-        } elseif ($freeGb -lt 3.0) {
-            Say "[WARN] Low free disk space ($freeGb GB); downloading Blender and rendering may need 3+ GB."
+        } elseif ($freeGb -lt 5.0) {
+            Say "[WARN] Low free disk space ($freeGb GB); 1080p EEVEE/Cycles frames + MP4 encode usually need 5-6 GB."
         } else {
             Say "[OK]   Free disk space ($freeGb GB)"
         }

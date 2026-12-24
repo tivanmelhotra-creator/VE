@@ -406,13 +406,18 @@ def ribbon_arc(name, centre, radius, a0, a1, width, thick, mat, parent=None, hea
     return [body, head]
 
 
-def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False):
+def flat_arrow(name, start, end, width, thick, mat, parent=None, double_headed=False, face='auto'):
     """Extruded 2D architectural block arrow oriented cleanly in 3D (horizontal, vertical, or diagonal)."""
     a, b = Vector(start), Vector(end)
     d = b - a
     length = max(0.1, d.length)
     u = d.normalized() if d.length > 1e-6 else Vector((1.0, 0.0, 0.0))
-    ref = Vector((0.0, 0.0, 1.0)) if abs(u.z) < 0.7 else Vector((0.0, -1.0, 0.0))
+    if face == 'front':
+        ref = Vector((0.0, -1.0, 0.0))
+    elif face == 'up':
+        ref = Vector((0.0, 0.0, 1.0))
+    else:
+        ref = Vector((0.0, 0.0, 1.0)) if abs(u.z) < 0.7 else Vector((0.0, -1.0, 0.0))
     side = ref.cross(u)
     if side.length < 1e-6:
         side = Vector((1.0, 0.0, 0.0)).cross(u)

@@ -22,7 +22,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `steel_jacket` | `column`=[0.0, -3.2, 0.0], `height`=3.4, `battens`=4 | `angles` `battens` `bolts` `base` | `base` `mid` `top` |
 | `x_brace` | `bay`=[[-3.6, -3.2], [-3.6, 0.0]], `z0`=0.0, `storeys`=2, `storey_h`=1.7 | `bars` `gussets` `posts` | `base` `mid` `top` |
 | `glazing_head` | `mode`=sliding, `width`=2.5 | `slab` `track` `pane` `strip` `cracks` | `head` `pane` `center` |
-| `force_arrow` | `a`=[3.6, -3.2, 4.5], `b`=[3.6, -3.2, 2.2], `role`=compression, `form`=flat, `thickness`=1.0, `double_headed`=False | `stem` `tip` | `tail` `tip` `mid` |
+| `force_arrow` | `a`=[3.6, -3.2, 4.5], `b`=[3.6, -3.2, 2.2], `role`=compression, `form`=flat, `thickness`=1.0, `double_headed`=False, `face`=auto | `stem` `tip` | `tail` `tip` `mid` |
 | `moment_ring` | `centre`=[0.0, 0.0, 2.0], `axis`=x, `radius`=0.46 | `ring` | `centre` |
 | `arc_ribbon` | `centre`=[-1.5, 1.5, 9.0], `radius`=3.4, `a0`=-45.0, `a1`=35.0 | `body` `head` | `centre` `tip` |
 | `map_pin` | `at`=[0.0, 0.0, 9.6], `foot_z`=8.5, `role`=restraint | `stem` `ball` | `head` `foot` |
@@ -45,7 +45,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 `rc_building` facade. Bays are counted from -x on s/n faces and from -y on e/w faces.
 - `face_styles`="s:balcony|tall|tall,e:small|wall|narrow": one style per face, or one per bay with `|`. Styles: `balcony` `window` `tall` `narrow` `small` `wall`.
 - `ground_h` taller ground floor. `bands`="1,2,2,3" floor groups bottom-up (sum = `storeys`). `piers`=true continuous columns.
-- `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. `railing_open_sides`="e" (side that meets a pool).
+- `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. Leave `railing_open_sides`="" (intersecting pools/bridges auto-clip).
 - `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton. `interior_rooms` auto/day/warm/off.
 
 `penthouse`: `door_side` e/w/n/s, `doors` 1 or 2, `window_w` glazed share of the front, `roof_hatch`=true.

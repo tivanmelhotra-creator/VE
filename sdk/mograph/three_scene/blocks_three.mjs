@@ -423,7 +423,7 @@ function edgeCutsFromNeighbors(bid, at, axis, fixedCoord, zMin, zMax, allBlocks,
   for (const nb of allBlocks || []) {
     if (!nb || nb.id === bid) continue;
     if (typesOnly && !typesOnly.includes(nb.type)) continue;
-    if (['arrow', 'ground_plane', 'plinth', 'brace_x', 'seismic_waves', 'load_path'].includes(nb.type)) continue;
+    if (['arrow', 'force_arrow', 'moment_ring', 'arc_ribbon', 'map_pin', 'anchor_bars', 'text3d', 'svg_extrude', 'tube_path', 'particles', 'ground', 'ground_plane', 'plinth', 'brace_x', 'x_brace', 'seismic_waves', 'load_path'].includes(nb.type)) continue;
     const box = blockWorldAabb(nb);
     if (!box) continue;
     const [bx0, bx1, by0, by1, bz0, bz1] = box;
@@ -1106,7 +1106,7 @@ function buildForceArrow(T, ctx, bid, at, p, mats) {
   if (form !== 'round') {
     // Extruded flat 2D architectural block arrow oriented cleanly in 3D
     const width = 0.18 * t;
-    const thick = Math.max(0.04, 0.055 * t);
+    const thick = Math.max(0.055, 0.085 * t);
     const w = width * 0.5, hw = width * 1.15;
     const shape = new T.Shape();
     if (p.double_headed) {
@@ -1137,7 +1137,10 @@ function buildForceArrow(T, ctx, bid, at, p, mats) {
       bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2,
     });
     geo.translate(0, 0, -thick * 0.5);
-    const ref = Math.abs(u.z) < 0.7 ? new T.Vector3(0, 0, 1) : new T.Vector3(0, -1, 0);
+    const face = p.face || 'auto';
+    const ref = face === 'front' ? new T.Vector3(0, -1, 0)
+      : (face === 'up' ? new T.Vector3(0, 0, 1)
+        : (Math.abs(u.z) < 0.7 ? new T.Vector3(0, 0, 1) : new T.Vector3(0, -1, 0)));
     let xAxis = new T.Vector3().crossVectors(u, ref);
     if (xAxis.lengthSq() < 1e-6) xAxis = new T.Vector3().crossVectors(u, new T.Vector3(1, 0, 0));
     xAxis.normalize();

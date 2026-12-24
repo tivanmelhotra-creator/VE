@@ -135,10 +135,12 @@ def ffmpeg_encode(exe, codec, frames_dir, numbers, plates_dir, audio, output, si
     if audio:
         cmd += ['-map', f'{2 if plates_dir else 1}:a', '-c:a', 'aac', '-b:a', '192k', '-af', 'apad']
     if codec == 'libx264':
-        cmd += ['-c:v', codec, '-preset', 'slow' if final_quality else 'veryfast', '-crf',
+        cmd += ['-c:v', codec, '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.1',
+                '-preset', 'slow' if final_quality else 'veryfast', '-crf',
                 '16' if final_quality else '18']
     else:
-        cmd += ['-c:v', codec, '-preset', 'p5', '-cq', '19']
+        cmd += ['-c:v', codec, '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.1',
+                '-preset', 'p5', '-cq', '19']
     cmd += ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-r', fps_str,
             '-frames:v', str(len(numbers)), '-t', f'{len(numbers) / fps_float:.6f}', '-movflags', '+faststart', str(output)]
     report = Progress('encode', len(numbers))
@@ -161,7 +163,7 @@ def verify(path, frames, fps, wants_audio, package_root=None):
     path = Path(path)
     if not path.exists():
         raise EncodeError('no video file was written')
-    minimum = 50_000 if frames / float(fps) >= 10 else 1000
+    minimum = 200_000 if frames / float(fps) >= 10 else 1000
     if path.stat().st_size < minimum:
         raise EncodeError(f'video is only {path.stat().st_size} bytes')
     probe = find_ffprobe(package_root)

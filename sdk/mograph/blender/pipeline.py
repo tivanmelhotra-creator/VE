@@ -140,9 +140,19 @@ def overlay_key(project, audio):
 
 
 def complete_png(path):
-    """A frame is reusable only if the file reaches the PNG end chunk (not truncated)."""
+    """A frame is reusable only if it has valid PNG header, non-zero IHDR dimensions, min size, and IEND trailer."""
     try:
+        st = os.stat(path)
+        if st.st_size < 1024:
+            return False
         with open(path, 'rb') as handle:
+            head = handle.read(24)
+            if len(head) < 24 or head[:8] != b'\x89PNG\r\n\x1a\n' or head[12:16] != b'IHDR':
+                return False
+            w = int.from_bytes(head[16:20], 'big')
+            h = int.from_bytes(head[20:24], 'big')
+            if w <= 0 or h <= 0:
+                return False
             handle.seek(-len(PNG_END), 2)
             return handle.read() == PNG_END
     except OSError:
