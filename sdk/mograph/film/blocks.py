@@ -16,7 +16,7 @@ import math
 Vec3 = tuple[float, float, float]
 Box = tuple[Vec3, Vec3]
 
-CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag')
+CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z', 'scale', 'grow', 'sag')
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ KEYS = {
          'annotations'),
     'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
     'style': ('preset', 'accent', 'light', 'backdrop', 'mood', 'grade'),
-    'world': ('module', 'nodes', 'blocks'),
+    'world': ('module', 'nodes', 'blocks', 'fx'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
     'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide', 'frame',

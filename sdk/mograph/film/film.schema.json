@@ -121,6 +121,12 @@
               }
             }
           }
+        },
+        "fx": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },

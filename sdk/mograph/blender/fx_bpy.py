@@ -1,0 +1,1099 @@
+"""Native Blender VFX, Atmosphere, Fluid, Physics & Compositor toolkit for VE.
+
+Cross-version compatible (Blender 3.4 -> 5.x) and works in both EEVEE and Cycles
+without relying on Mantaflow fluid domains (which crash on headless Debian builds).
+
+Every builder can be invoked either:
+  1. Declaratively via `film.json` -> `world.fx: [{"type": "rain", ...}, ...]`
+  2. Programmatically from a project's `world.py` (`build_blender_fx(scene, ctx, data)`).
+"""
+import math
+import random
+
+import bpy
+from mathutils import Vector
+
+try:
+    from . import compat
+except ImportError:
+    import compat
+
+
+def _ensure_collection(name="VE_FX"):
+    col = bpy.data.collections.get(name)
+    if col is None:
+        col = bpy.data.collections.new(name)
+        bpy.context.scene.collection.children.link(col)
+    return col
+
+
+def _link(obj, col_name="VE_FX"):
+    col = _ensure_collection(col_name)
+    if obj.name not in col.objects:
+        col.objects.link(obj)
+    for other in list(obj.users_collection):
+        if other != col:
+            other.objects.unlink(obj)
+    return obj
+
+
+def _set_visible_window(obj, f0, f1, total):
+    """Keyframe viewport & render visibility cleanly for [f0, f1] (1-based)."""
+    if f0 <= 1 and f1 >= total:
+        return
+    for attr in ("hide_render", "hide_viewport"):
+        if f0 > 1:
+            setattr(obj, attr, True)
+            obj.keyframe_insert(attr, frame=1)
+            setattr(obj, attr, True)
+            obj.keyframe_insert(attr, frame=max(1, f0 - 1))
+        setattr(obj, attr, False)
+        obj.keyframe_insert(attr, frame=max(1, f0))
+        if f1 < total:
+            setattr(obj, attr, True)
+            obj.keyframe_insert(attr, frame=min(total, f1 + 1))
+
+
+def _set_blend_transparent(mat):
+    """Enable alpha/volumetric transparency safely across EEVEE & EEVEE Next."""
+    compat.set_if(mat, blend_method="BLEND")
+    compat.set_if(mat, shadow_method="NONE")
+
+
+# ---------------------------------------------------------------------------
+# 1. WIND & AERODYNAMICS
+# ---------------------------------------------------------------------------
+
+def wind_streamlines(
+    scene,
+    name="VE_WindStreamlines",
+    direction=(1.0, 0.0, 0.0),
+    origin=(-22.0, 0.0, 12.0),
+    span_x=48.0,
+    span_y=18.0,
+    span_z=24.0,
+    count=26,
+    radius=0.11,
+    color=(0.86, 0.92, 0.98, 1.0),
+    emission=1.35,
+    alpha=0.62,
+    f0=1,
+    f1=None,
+    speed=1.35,
+    seed=11,
+):
+    """Animated aerodynamic wind ribbons sweeping across the scene.
+
+    Makes lateral wind visually unmistakable in both EEVEE and Cycles by sliding
+    tapered beveled curves along the wind vector with turbulent wave undulation.
+    """
+    total = scene.frame_end
+    f1 = f1 or total
+    rng = random.Random(seed)
+    dir_v = Vector(direction)
+    if dir_v.length < 1e-6:
+        dir_v = Vector((1.0, 0.0, 0.0))
+    dir_v.normalize()
+
+    # Shared translucent aerodynamic streak shader
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    _set_blend_transparent(mat)
+    if hasattr(mat, "shadow_method"):
+        mat.shadow_method = "NONE"
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emis = nt.nodes.new("ShaderNodeEmission")
+    emis.inputs["Color"].default_value = color
+    emis.inputs["Strength"].default_value = emission
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    # Smooth head & tail fade along curve U (0..1)
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.0, 0.0, 0.0, 1.0)
+    mid = ramp.color_ramp.elements.new(0.45)
+    mid.color = (alpha, alpha, alpha, 1.0)
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["X"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emis.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+    objs = []
+    ox, oy, oz = origin
+    for i in range(count):
+        curve = bpy.data.curves.new(f"{name}_C{i:02d}", "CURVE")
+        curve.dimensions = "3D"
+        curve.bevel_depth = radius * rng.uniform(0.65, 1.55)
+        curve.bevel_resolution = 2
+        curve.use_map_taper = True
+        curve.splines.clear()
+        sp = curve.splines.new("POLY")
+        seg_len = rng.uniform(7.0, 14.5)
+        n_pts = 10
+        sp.points.add(n_pts - 1)
+        y_off = rng.uniform(-span_y * 0.5, span_y * 0.5)
+        z_off = rng.uniform(-span_z * 0.45, span_z * 0.52)
+        amp_z = rng.uniform(0.18, 0.65)
+        amp_y = rng.uniform(0.12, 0.45)
+        freq = rng.uniform(0.6, 1.4)
+        phase = rng.uniform(0.0, math.tau)
+        for p in range(n_pts):
+            u = p / (n_pts - 1)
+            px = (u - 0.5) * seg_len
+            py = math.sin(u * math.tau * freq + phase) * amp_y
+            pz = math.cos(u * math.tau * freq + phase) * amp_z
+            sp.points[p].co = (px, py, pz, 1.0)
+            # Taper ends softly
+            sp.points[p].radius = math.sin(u * math.pi) ** 0.65
+
+        obj = bpy.data.objects.new(f"{name}_{i:02d}", curve)
+        _link(obj)
+        obj.data.materials.append(mat)
+        if hasattr(obj, "visible_shadow"):
+            obj.visible_shadow = False
+        obj.rotation_euler = (0.0, 0.0, math.atan2(dir_v.y, dir_v.x))
+
+        # Cycle ribbons across span_x so wind flows continuously
+        cycle = max(14, int(round(rng.uniform(18, 30) / max(0.25, speed))))
+        offset_f = rng.randint(0, cycle - 1)
+        t_start = f0 - offset_f
+        while t_start < f1:
+            t_end = t_start + cycle
+            p0 = Vector((ox, oy + y_off, oz + z_off)) - dir_v * (seg_len * 0.4)
+            p1 = p0 + dir_v * (span_x + seg_len * 0.8)
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_start)
+            obj.location = p1
+            obj.keyframe_insert("location", frame=t_end - 1)
+            # Instant wrap-back
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_end)
+            # Fade ribbon thickness smoothly with wind ramp
+            curve.bevel_factor_start = 0.0
+            curve.bevel_factor_end = 1.0
+            t_start = t_end
+
+        for fc in compat.fcurves(obj):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+        _set_visible_window(obj, f0, f1, total)
+        objs.append(obj)
+    return objs
+
+
+def blowing_dust(
+    scene,
+    name="VE_BlowingDust",
+    center=(4.0, 0.0, 5.5),
+    size=(42.0, 26.0, 12.0),
+    direction=(1.0, 0.0, 0.0),
+    density=0.055,
+    color=(0.76, 0.72, 0.66, 1.0),
+    speed=0.75,
+    f0=1,
+    f1=None,
+    peak_frame=None,
+):
+    """Horizontal wind-advected volumetric dust & haze sheet (EEVEE & Cycles)."""
+    total = scene.frame_end
+    f1 = f1 or total
+    peak_frame = peak_frame or int(f0 + (f1 - f0) * 0.55)
+    dir_v = Vector(direction)
+    if dir_v.length < 1e-6:
+        dir_v = Vector((1.0, 0.0, 0.0))
+    dir_v.normalize()
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    dom = bpy.context.active_object
+    dom.name = name
+    dom.scale = size
+    _link(dom)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = color
+    vol.inputs["Anisotropy"].default_value = 0.35
+
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    # Stretch noise along wind axis for streaking gusts
+    mapping.inputs["Scale"].default_value = (0.35, 1.6, 1.8)
+    # Advect noise opposite wind direction so streaks move WITH wind
+    mapping.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    travel = max(1, f1 - f0) * speed * 0.22
+    mapping.inputs["Location"].default_value = (-dir_v.x * travel, -dir_v.y * travel, -0.15 * travel)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f1)
+
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 3.2
+    noise.inputs["Detail"].default_value = 5.0
+    noise.inputs["Roughness"].default_value = 0.62
+
+    # Soft box edge falloff using Generated coords (0..1)
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    # Z fade: thicker near plinth, fading smoothly higher up
+    z_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    z_ramp.color_ramp.elements[0].position = 0.02
+    z_ramp.color_ramp.elements[0].color = (1.0, 1.0, 1.0, 1.0)
+    z_ramp.color_ramp.elements[1].position = 0.92
+    z_ramp.color_ramp.elements[1].color = (0.0, 0.0, 0.0, 1.0)
+
+    n_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    n_ramp.color_ramp.elements[0].position = 0.44
+    n_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    n_ramp.color_ramp.elements[1].position = 0.78
+    n_ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+
+    mul1 = nt.nodes.new("ShaderNodeMath")
+    mul1.operation = "MULTIPLY"
+    mul2 = nt.nodes.new("ShaderNodeMath")
+    mul2.operation = "MULTIPLY"
+
+    # Keyframe density envelope
+    mul2.inputs[1].default_value = 0.0
+    mul2.inputs[1].keyframe_insert("default_value", frame=max(1, f0))
+    mul2.inputs[1].default_value = density
+    mul2.inputs[1].keyframe_insert("default_value", frame=min(f1, peak_frame))
+    mul2.inputs[1].default_value = density * 0.7
+    mul2.inputs[1].keyframe_insert("default_value", frame=f1)
+
+    nt.links.new(tex.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], n_ramp.inputs["Fac"])
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], z_ramp.inputs["Fac"])
+    nt.links.new(n_ramp.outputs["Color"], mul1.inputs[0])
+    nt.links.new(z_ramp.outputs["Color"], mul1.inputs[1])
+    nt.links.new(mul1.outputs["Value"], mul2.inputs[0])
+    nt.links.new(mul2.outputs["Value"], vol.inputs["Density"])
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+
+    dom.data.materials.append(mat)
+    _set_visible_window(dom, f0, f1, total)
+    return dom
+
+
+def wind_debris_particles(
+    scene,
+    name="VE_WindGrit",
+    origin=(-20.0, 0.0, 9.0),
+    span_x=48.0,
+    span_y=16.0,
+    span_z=18.0,
+    direction=(1.0, 0.0, 0.0),
+    count=55,
+    size=0.14,
+    speed=1.6,
+    f0=1,
+    f1=None,
+    seed=23,
+):
+    """Wind-borne grit & debris flecks racing downwind across the frame."""
+    total = scene.frame_end
+    f1 = f1 or total
+    rng = random.Random(seed)
+    dir_v = Vector(direction).normalized()
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (0.58, 0.55, 0.50, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.92
+
+    # Create a single low-poly irregular shard mesh shared across instances
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=size, location=(0, 0, -500))
+    proto = bpy.context.active_object
+    for v in proto.data.vertices:
+        v.co.x *= rng.uniform(1.1, 1.9)
+        v.co.y *= rng.uniform(0.5, 1.1)
+        v.co.z *= rng.uniform(0.3, 0.8)
+    proto.data.materials.append(mat)
+    mesh = proto.data
+    bpy.data.objects.remove(proto, do_unlink=True)
+
+    ox, oy, oz = origin
+    objs = []
+    for i in range(count):
+        obj = bpy.data.objects.new(f"{name}_{i:02d}", mesh)
+        _link(obj)
+        s = rng.uniform(0.5, 1.6)
+        obj.scale = (s, s * rng.uniform(0.6, 1.3), s * rng.uniform(0.4, 1.0))
+        y_off = rng.uniform(-span_y * 0.5, span_y * 0.5)
+        z_off = rng.uniform(-span_z * 0.48, span_z * 0.48)
+        cycle = max(12, int(round(rng.uniform(16, 26) / max(0.25, speed))))
+        t_start = f0 - rng.randint(0, cycle - 1)
+        spin = (rng.uniform(-9, 9), rng.uniform(-9, 9), rng.uniform(-9, 9))
+        while t_start < f1:
+            t_end = t_start + cycle
+            p0 = Vector((ox, oy + y_off, max(0.3, oz + z_off)))
+            p1 = p0 + dir_v * span_x + Vector((0.0, rng.uniform(-1.5, 1.5), rng.uniform(-2.0, 1.2)))
+            obj.location = p0
+            obj.rotation_euler = (0.0, 0.0, 0.0)
+            obj.keyframe_insert("location", frame=t_start)
+            obj.keyframe_insert("rotation_euler", frame=t_start)
+            obj.location = p1
+            obj.rotation_euler = spin
+            obj.keyframe_insert("location", frame=t_end - 1)
+            obj.keyframe_insert("rotation_euler", frame=t_end - 1)
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_end)
+            t_start = t_end
+        for fc in compat.fcurves(obj):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+        _set_visible_window(obj, f0, f1, total)
+        objs.append(obj)
+    return objs
+
+
+# ---------------------------------------------------------------------------
+# 2. WEATHER & ATMOSPHERE (Rain, Snow, Clouds, Fog, Lightning)
+# ---------------------------------------------------------------------------
+
+def rain(
+    scene,
+    name="VE_Rain",
+    center=(0.0, 0.0, 14.0),
+    span=(32.0, 26.0, 28.0),
+    count=120,
+    wind_slant=(0.25, 0.0),
+    streak_length=1.1,
+    speed=1.4,
+    f0=1,
+    f1=None,
+    seed=31,
+):
+    """Slanted falling raindrop streaks compatible with EEVEE & Cycles."""
+    total = scene.frame_end
+    f1 = f1 or total
+    rng = random.Random(seed)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    _set_blend_transparent(mat)
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emis = nt.nodes.new("ShaderNodeEmission")
+    emis.inputs["Color"].default_value = (0.82, 0.90, 0.98, 1.0)
+    emis.inputs["Strength"].default_value = 0.95
+    mix.inputs["Fac"].default_value = 0.42
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emis.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=5, radius=0.018, depth=streak_length, location=(0, 0, -500))
+    proto = bpy.context.active_object
+    proto.data.materials.append(mat)
+    mesh = proto.data
+    bpy.data.objects.remove(proto, do_unlink=True)
+
+    cx, cy, cz = center
+    sx, sy, sz = span
+    fall_vec = Vector((wind_slant[0] * sz, wind_slant[1] * sz, -sz))
+    rot_y = math.atan2(wind_slant[0], 1.0)
+    rot_x = -math.atan2(wind_slant[1], 1.0)
+
+    objs = []
+    for i in range(count):
+        obj = bpy.data.objects.new(f"{name}_{i:03d}", mesh)
+        _link(obj)
+        obj.rotation_euler = (rot_x, rot_y, 0.0)
+        x0 = cx + rng.uniform(-sx * 0.5, sx * 0.5)
+        y0 = cy + rng.uniform(-sy * 0.5, sy * 0.5)
+        z_top = cz + sz * 0.5
+        cycle = max(8, int(round(rng.uniform(11, 18) / max(0.25, speed))))
+        t_start = f0 - rng.randint(0, cycle - 1)
+        while t_start < f1:
+            t_end = t_start + cycle
+            p0 = Vector((x0, y0, z_top))
+            p1 = p0 + fall_vec
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_start)
+            obj.location = p1
+            obj.keyframe_insert("location", frame=t_end - 1)
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_end)
+            t_start = t_end
+        for fc in compat.fcurves(obj):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+        _set_visible_window(obj, f0, f1, total)
+        objs.append(obj)
+    return objs
+
+
+def snow(
+    scene,
+    name="VE_Snow",
+    center=(0.0, 0.0, 14.0),
+    span=(30.0, 24.0, 26.0),
+    count=90,
+    drift=(2.2, 0.6),
+    speed=0.45,
+    f0=1,
+    f1=None,
+    seed=37,
+):
+    """Drifting snowflakes with gentle lateral sway."""
+    total = scene.frame_end
+    f1 = f1 or total
+    rng = random.Random(seed)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (0.95, 0.97, 1.0, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.6
+
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.06, location=(0, 0, -500))
+    proto = bpy.context.active_object
+    proto.data.materials.append(mat)
+    mesh = proto.data
+    bpy.data.objects.remove(proto, do_unlink=True)
+
+    cx, cy, cz = center
+    sx, sy, sz = span
+    objs = []
+    for i in range(count):
+        obj = bpy.data.objects.new(f"{name}_{i:03d}", mesh)
+        _link(obj)
+        s = rng.uniform(0.6, 1.5)
+        obj.scale = (s, s, s)
+        x0 = cx + rng.uniform(-sx * 0.5, sx * 0.5)
+        y0 = cy + rng.uniform(-sy * 0.5, sy * 0.5)
+        z_top = cz + sz * 0.5
+        cycle = max(24, int(round(rng.uniform(34, 52) / max(0.15, speed))))
+        t_start = f0 - rng.randint(0, cycle - 1)
+        while t_start < f1:
+            t_end = t_start + cycle
+            p0 = Vector((x0, y0, z_top))
+            p_mid = p0 + Vector((drift[0] * 0.5 + rng.uniform(-1.0, 1.0), drift[1] * 0.5, -sz * 0.5))
+            p1 = p0 + Vector((drift[0], drift[1], -sz))
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_start)
+            obj.location = p_mid
+            obj.keyframe_insert("location", frame=(t_start + t_end) // 2)
+            obj.location = p1
+            obj.keyframe_insert("location", frame=t_end - 1)
+            obj.location = p0
+            obj.keyframe_insert("location", frame=t_end)
+            t_start = t_end
+        _set_visible_window(obj, f0, f1, total)
+        objs.append(obj)
+    return objs
+
+
+def clouds(
+    scene,
+    name="VE_Clouds",
+    center=(0.0, 28.0, 34.0),
+    size=(95.0, 65.0, 14.0),
+    density=0.14,
+    color=(0.94, 0.95, 0.98, 1.0),
+    drift_speed=0.12,
+    f0=1,
+    f1=None,
+):
+    """Drifting 3D volumetric cloud deck (Principled Volume, EEVEE & Cycles)."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    dom = bpy.context.active_object
+    dom.name = name
+    dom.scale = size
+    _link(dom)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = color
+    vol.inputs["Anisotropy"].default_value = 0.45
+
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    mapping.inputs["Location"].default_value = (-drift_speed * (f1 - f0) * 0.06, 0.0, 0.0)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f1)
+
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 2.6
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.58
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.46
+    ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    ramp.color_ramp.elements[1].position = 0.72
+    ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+
+    grad = nt.nodes.new("ShaderNodeTexGradient")
+    grad.gradient_type = "SPHERICAL"
+    g_map = nt.nodes.new("ShaderNodeMapping")
+    g_map.inputs["Location"].default_value = (-1.0, -1.0, -1.0)
+    g_map.inputs["Scale"].default_value = (2.0, 2.0, 2.0)
+
+    mul1 = nt.nodes.new("ShaderNodeMath")
+    mul1.operation = "MULTIPLY"
+    mul2 = nt.nodes.new("ShaderNodeMath")
+    mul2.operation = "MULTIPLY"
+    mul2.inputs[1].default_value = density
+
+    nt.links.new(tex.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(tex.outputs["Generated"], g_map.inputs["Vector"])
+    nt.links.new(g_map.outputs["Vector"], grad.inputs["Vector"])
+    nt.links.new(ramp.outputs["Color"], mul1.inputs[0])
+    nt.links.new(grad.outputs["Fac"], mul1.inputs[1])
+    nt.links.new(mul1.outputs["Value"], mul2.inputs[0])
+    nt.links.new(mul2.outputs["Value"], vol.inputs["Density"])
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+
+    dom.data.materials.append(mat)
+    _set_visible_window(dom, f0, f1, total)
+    return dom
+
+
+def fog(
+    scene,
+    name="VE_GroundFog",
+    center=(0.0, 0.0, 3.0),
+    size=(70.0, 70.0, 6.5),
+    density=0.045,
+    color=(0.86, 0.89, 0.92, 1.0),
+    f0=1,
+    f1=None,
+):
+    """Ground-hugging architectural fog/mist volume."""
+    return blowing_dust(
+        scene,
+        name=name,
+        center=center,
+        size=size,
+        direction=(1.0, 0.2, 0.0),
+        density=density,
+        color=color,
+        speed=0.12,
+        f0=f0,
+        f1=f1,
+        peak_frame=f0 + 4,
+    )
+
+
+def lightning(
+    scene,
+    name="VE_Lightning",
+    start=(-6.0, 12.0, 42.0),
+    end=(2.0, 10.0, 2.0),
+    strike_frames=(28, 30, 62),
+    color=(0.76, 0.88, 1.0, 1.0),
+    bolt_emission=85.0,
+    flash_energy=9000.0,
+    seed=41,
+):
+    """Procedural jagged branching lightning bolt + synchronized flash light."""
+    rng = random.Random(seed)
+    p0, p1 = Vector(start), Vector(end)
+    curve = bpy.data.curves.new(f"{name}_Curve", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.14
+    curve.bevel_resolution = 2
+    curve.splines.clear()
+
+    # Main jagged trunk
+    pts = [p0]
+    segs = 14
+    for i in range(1, segs):
+        t = i / segs
+        base = p0.lerp(p1, t)
+        jitter = Vector((rng.uniform(-2.2, 2.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.6, 0.6)))
+        pts.append(base + jitter * math.sin(t * math.pi))
+    pts.append(p1)
+
+    sp = curve.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for i, pt in enumerate(pts):
+        sp.points[i].co = (pt.x, pt.y, pt.z, 1.0)
+        sp.points[i].radius = 1.0 - 0.55 * (i / len(pts))
+
+    # 3 secondary branches
+    for b_idx in (4, 7, 10):
+        origin = pts[b_idx]
+        b_sp = curve.splines.new("POLY")
+        b_sp.points.add(4)
+        cur = origin.copy()
+        side = rng.choice((-1.0, 1.0))
+        for j in range(5):
+            b_sp.points[j].co = (cur.x, cur.y, cur.z, 1.0)
+            b_sp.points[j].radius = max(0.15, 0.55 - j * 0.1)
+            cur = cur + Vector((side * rng.uniform(1.0, 2.4), rng.uniform(-0.8, 0.8), -rng.uniform(1.5, 2.8)))
+
+    bolt = bpy.data.objects.new(name, curve)
+    _link(bolt)
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emis = nt.nodes.new("ShaderNodeEmission")
+    emis.inputs["Color"].default_value = color
+    emis.inputs["Strength"].default_value = bolt_emission
+    nt.links.new(emis.outputs["Emission"], out.inputs["Surface"])
+    bolt.data.materials.append(mat)
+
+    # Flash light illuminating the structure on strike frames
+    ldata = bpy.data.lights.new(f"{name}_Flash", "POINT")
+    ldata.color = color[:3]
+    ldata.shadow_soft_size = 4.0
+    flash = bpy.data.objects.new(f"{name}_Flash", ldata)
+    flash.location = p0.lerp(p1, 0.35) + Vector((0.0, -6.0, 0.0))
+    _link(flash)
+
+    # Default hidden/off, flash briefly on each strike frame
+    for attr in ("hide_render", "hide_viewport"):
+        setattr(bolt, attr, True)
+        bolt.keyframe_insert(attr, frame=1)
+    ldata.energy = 0.0
+    ldata.keyframe_insert("energy", frame=1)
+
+    for sf in strike_frames:
+        for attr in ("hide_render", "hide_viewport"):
+            setattr(bolt, attr, True)
+            bolt.keyframe_insert(attr, frame=max(1, sf - 1))
+            setattr(bolt, attr, False)
+            bolt.keyframe_insert(attr, frame=sf)
+            setattr(bolt, attr, True)
+            bolt.keyframe_insert(attr, frame=sf + 2)
+        ldata.energy = 0.0
+        ldata.keyframe_insert("energy", frame=max(1, sf - 1))
+        ldata.energy = flash_energy
+        ldata.keyframe_insert("energy", frame=sf)
+        ldata.energy = flash_energy * 0.35
+        ldata.keyframe_insert("energy", frame=sf + 1)
+        ldata.energy = 0.0
+        ldata.keyframe_insert("energy", frame=sf + 3)
+
+    return bolt, flash
+
+
+# ---------------------------------------------------------------------------
+# 3. ELEMENTAL & FLUIDS (Water, Fire, Smoke, Steam)
+# ---------------------------------------------------------------------------
+
+def water(
+    scene,
+    name="VE_Water",
+    center=(0.0, 0.0, 0.15),
+    size=(24.0, 24.0),
+    color=(0.04, 0.24, 0.32, 1.0),
+    wave_height=0.14,
+    wave_scale=2.2,
+    speed=0.65,
+    f0=1,
+    f1=None,
+):
+    """Animated procedural water surface with ripples, Fresnel reflection & transmission."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=48, y_subdivisions=48, size=1.0, location=center)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = (size[0], size[1], 1.0)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    _link(obj)
+
+    # Subtle animated Displace modifier driven by an empty
+    tex = bpy.data.textures.new(f"{name}_WaveTex", "CLOUDS")
+    tex.noise_scale = 0.65 / max(0.2, wave_scale)
+    tex.noise_depth = 3
+    ctrl = bpy.data.objects.new(f"{name}_WaveCtrl", None)
+    ctrl.location = (0.0, 0.0, 0.0)
+    ctrl.keyframe_insert("location", frame=f0)
+    ctrl.location = (speed * (f1 - f0) * 0.08, speed * (f1 - f0) * 0.05, 0.0)
+    ctrl.keyframe_insert("location", frame=f1)
+    _link(ctrl)
+
+    disp = obj.modifiers.new("Waves", "DISPLACE")
+    disp.texture = tex
+    disp.texture_coords = "OBJECT"
+    disp.texture_coords_object = ctrl
+    disp.strength = wave_height
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    compat.set_if(mat, use_screen_refraction=True)
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = 0.05
+    bsdf.inputs["IOR"].default_value = 1.333
+    if "Transmission Weight" in bsdf.inputs:
+        bsdf.inputs["Transmission Weight"].default_value = 0.82
+    elif "Transmission" in bsdf.inputs:
+        bsdf.inputs["Transmission"].default_value = 0.82
+
+    tcoord = nt.nodes.new("ShaderNodeTexCoord")
+    tmap = nt.nodes.new("ShaderNodeMapping")
+    tmap.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    tmap.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    tmap.inputs["Location"].default_value = (speed * (f1 - f0) * 0.04, 0.0, 0.0)
+    tmap.inputs["Location"].keyframe_insert("default_value", frame=f1)
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 14.0 * wave_scale
+    noise.inputs["Detail"].default_value = 6.0
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.16
+    bump.inputs["Distance"].default_value = 0.08
+
+    nt.links.new(tcoord.outputs["Object"], tmap.inputs["Vector"])
+    nt.links.new(tmap.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    obj.data.materials.append(mat)
+    _set_visible_window(obj, f0, f1, total)
+    return obj
+
+
+def _volumetric_plume(
+    scene,
+    name,
+    center,
+    size,
+    color,
+    density,
+    rise_speed,
+    emission_strength=0.0,
+    blackbody_intensity=0.0,
+    temperature=2400.0,
+    f0=1,
+    f1=None,
+):
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    dom = bpy.context.active_object
+    dom.name = name
+    dom.scale = size
+    _link(dom)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = color
+    vol.inputs["Anisotropy"].default_value = 0.25
+    if blackbody_intensity > 0.0:
+        vol.inputs["Blackbody Intensity"].default_value = blackbody_intensity
+        vol.inputs["Temperature"].default_value = temperature
+    if emission_strength > 0.0:
+        vol.inputs["Emission Strength"].default_value = emission_strength
+        vol.inputs["Emission Color"].default_value = (1.0, 0.42, 0.08, 1.0)
+
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    mapping.inputs["Location"].default_value = (0.0, 0.0, -rise_speed * (f1 - f0) * 0.14)
+    mapping.inputs["Location"].keyframe_insert("default_value", frame=f1)
+
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 4.2
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.64
+
+    grad = nt.nodes.new("ShaderNodeTexGradient")
+    grad.gradient_type = "SPHERICAL"
+    g_map = nt.nodes.new("ShaderNodeMapping")
+    g_map.inputs["Location"].default_value = (-1.0, -1.0, -1.0)
+    g_map.inputs["Scale"].default_value = (2.0, 2.0, 2.0)
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.34
+    ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    ramp.color_ramp.elements[1].position = 0.72
+    ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+
+    mul1 = nt.nodes.new("ShaderNodeMath")
+    mul1.operation = "MULTIPLY"
+    mul2 = nt.nodes.new("ShaderNodeMath")
+    mul2.operation = "MULTIPLY"
+    mul2.inputs[1].default_value = density
+
+    nt.links.new(tex.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(tex.outputs["Generated"], g_map.inputs["Vector"])
+    nt.links.new(g_map.outputs["Vector"], grad.inputs["Vector"])
+    nt.links.new(ramp.outputs["Color"], mul1.inputs[0])
+    nt.links.new(grad.outputs["Fac"], mul1.inputs[1])
+    nt.links.new(mul1.outputs["Value"], mul2.inputs[0])
+    nt.links.new(mul2.outputs["Value"], vol.inputs["Density"])
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+
+    dom.data.materials.append(mat)
+    _set_visible_window(dom, f0, f1, total)
+    return dom
+
+
+def fire(scene, name="VE_Fire", center=(0.0, 0.0, 2.5), size=(3.2, 3.2, 5.2), intensity=1.0, f0=1, f1=None):
+    """Procedural volumetric fire plume + flickering warm light (EEVEE & Cycles)."""
+    dom = _volumetric_plume(
+        scene, name=name, center=center, size=size,
+        color=(0.15, 0.12, 0.10, 1.0),
+        density=0.95 * intensity,
+        rise_speed=1.35,
+        emission_strength=1.4 * intensity,
+        blackbody_intensity=1.0,
+        temperature=2800.0,
+        f0=f0, f1=f1,
+    )
+    ldata = bpy.data.lights.new(f"{name}_Light", "POINT")
+    ldata.color = (1.0, 0.48, 0.14)
+    ldata.shadow_soft_size = 1.2
+    lobj = bpy.data.objects.new(f"{name}_Light", ldata)
+    lobj.location = (center[0], center[1], center[2] + 0.5)
+    _link(lobj)
+    end = f1 or scene.frame_end
+    rng = random.Random(53)
+    for f in range(f0, end + 1, 3):
+        ldata.energy = 1400.0 * intensity * rng.uniform(0.75, 1.25)
+        ldata.keyframe_insert("energy", frame=f)
+    return dom, lobj
+
+
+def smoke(scene, name="VE_Smoke", center=(0.0, 0.0, 6.0), size=(6.0, 6.0, 10.0), density=0.45, color=(0.24, 0.24, 0.25, 1.0), f0=1, f1=None):
+    """Billowing rising volumetric smoke plume (EEVEE & Cycles)."""
+    return _volumetric_plume(
+        scene, name=name, center=center, size=size,
+        color=color, density=density, rise_speed=0.65, f0=f0, f1=f1,
+    )
+
+
+def steam(scene, name="VE_Steam", center=(0.0, 0.0, 3.5), size=(3.5, 3.5, 6.5), density=0.22, f0=1, f1=None):
+    """Soft rising white steam/vapor wisps (EEVEE & Cycles)."""
+    return _volumetric_plume(
+        scene, name=name, center=center, size=size,
+        color=(0.94, 0.96, 0.98, 1.0), density=density, rise_speed=0.85, f0=f0, f1=f1,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. PHYSICS & FORCE FIELDS (Wind/Turbulence/Vortex, Cloth Banner)
+# ---------------------------------------------------------------------------
+
+def force_field(
+    scene,
+    name="VE_ForceField",
+    field_type="WIND",
+    location=(-14.0, 0.0, 12.0),
+    rotation=(0.0, math.pi / 2.0, 0.0),
+    strength=1200.0,
+    noise=0.4,
+    flow=0.5,
+    gusts=None,
+):
+    """Create a native Blender Force Field (WIND, TURBULENCE, VORTEX, FORCE, DRAG)."""
+    bpy.ops.object.effector_add(type=field_type.upper(), location=location, rotation=rotation)
+    ff = bpy.context.active_object
+    ff.name = name
+    ff.field.strength = strength
+    ff.field.noise = noise
+    compat.set_if(ff.field, flow=flow)
+    _link(ff)
+    if gusts:
+        for frame, val in gusts:
+            ff.field.strength = float(val)
+            ff.field.keyframe_insert("strength", frame=int(frame))
+    return ff
+
+
+def cloth_flag(
+    scene,
+    name="VE_WindBanner",
+    location=(-6.0, -5.0, 16.0),
+    size=(3.2, 1.4),
+    color=(0.82, 0.16, 0.14, 1.0),
+):
+    """Native Blender CLOTH banner pinned on one edge that whips visibly in wind."""
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=14, y_subdivisions=6, size=1.0, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = (size[0], size[1], 1.0)
+    obj.rotation_euler = (math.pi / 2.0, 0.0, 0.0)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    _link(obj)
+
+    # Pin left-most column of vertices
+    vg = obj.vertex_groups.new(name="Pin")
+    min_x = min(v.co.x for v in obj.data.vertices)
+    pin_ids = [v.index for v in obj.data.vertices if v.co.x <= min_x + 0.08]
+    vg.add(pin_ids, 1.0, "REPLACE")
+
+    mod = obj.modifiers.new("Cloth", "CLOTH")
+    mod.settings.vertex_group_mass = "Pin"
+    mod.settings.mass = 0.25
+    mod.settings.air_damping = 0.8
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = color
+        bsdf.inputs["Roughness"].default_value = 0.72
+    obj.data.materials.append(mat)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# 5. CAMERA & COMPOSITOR FX
+# ---------------------------------------------------------------------------
+
+def camera_dof(scene, focus_distance=32.0, fstop=2.8, focus_object=None):
+    """Enable cinematic Depth of Field on the active camera."""
+    cam = scene.camera
+    if cam is None:
+        return None
+    cam.data.dof.use_dof = True
+    if focus_object is not None:
+        cam.data.dof.focus_object = focus_object
+    else:
+        cam.data.dof.focus_distance = float(focus_distance)
+    cam.data.dof.aperture_fstop = float(fstop)
+    return cam
+
+
+def camera_shake(scene, f0=1, f1=None, amplitude=0.14, rot_amp=0.008, seed=71):
+    """Add organic wind-buffeting / impact camera tremor over [f0, f1]."""
+    cam = scene.camera
+    if cam is None:
+        return None
+    f1 = f1 or scene.frame_end
+    rng = random.Random(seed)
+    base_loc = cam.location.copy()
+    base_rot = cam.rotation_euler.copy()
+    span = max(1, f1 - f0)
+    for f in range(f0, f1 + 1, 2):
+        u = (f - f0) / span
+        env = math.sin(u * math.pi)
+        cam.location = (
+            base_loc.x + rng.uniform(-amplitude, amplitude) * env,
+            base_loc.y + rng.uniform(-amplitude, amplitude) * env * 0.5,
+            base_loc.z + rng.uniform(-amplitude, amplitude) * env,
+        )
+        cam.keyframe_insert("location", frame=f)
+        if cam.rotation_mode != "QUATERNION":
+            cam.rotation_euler = (
+                base_rot.x + rng.uniform(-rot_amp, rot_amp) * env,
+                base_rot.y + rng.uniform(-rot_amp, rot_amp) * env,
+                base_rot.z + rng.uniform(-rot_amp, rot_amp) * env * 0.5,
+            )
+            cam.keyframe_insert("rotation_euler", frame=f)
+    cam.location = base_loc
+    cam.keyframe_insert("location", frame=f1 + 1)
+    return cam
+
+
+def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0):
+    """Attach a cross-version Blender Compositor node tree (Bloom/Glare + Lens)."""
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    comp = nt.nodes.new("CompositorNodeComposite")
+    last = rl.outputs["Image"]
+
+    if bloom:
+        glare = nt.nodes.new("CompositorNodeGlare")
+        glare.glare_type = "FOG_GLOW"
+        glare.quality = "HIGH"
+        glare.threshold = float(bloom_threshold)
+        glare.mix = float(glare_mix)
+        nt.links.new(last, glare.inputs["Image"])
+        last = glare.outputs["Image"]
+
+    if dispersion > 0.0:
+        lens = nt.nodes.new("CompositorNodeLensdist")
+        lens.inputs["Dispersion"].default_value = float(dispersion)
+        nt.links.new(last, lens.inputs["Image"])
+        last = lens.outputs["Image"]
+
+    nt.links.new(last, comp.inputs["Image"])
+    return nt
+
+
+# ---------------------------------------------------------------------------
+# 6. DECLARATIVE DISPATCHER (film.json -> world.fx)
+# ---------------------------------------------------------------------------
+
+BUILDERS = {
+    "wind_streamlines": wind_streamlines,
+    "blowing_dust": blowing_dust,
+    "wind_debris": wind_debris_particles,
+    "rain": rain,
+    "snow": snow,
+    "clouds": clouds,
+    "fog": fog,
+    "lightning": lightning,
+    "water": water,
+    "fire": fire,
+    "smoke": smoke,
+    "steam": steam,
+    "force_field": force_field,
+    "cloth_flag": cloth_flag,
+    "camera_dof": camera_dof,
+    "camera_shake": camera_shake,
+    "compositor_grade": compositor_grade,
+}
+
+
+def build_fx(scene, ctx, fx_list, total_frames):
+    """Build declarative Blender FX specs from `film.json` -> `world.fx`."""
+    created = []
+    if not fx_list:
+        return created
+    fps = scene.render.fps or 24
+    for idx, raw in enumerate(fx_list):
+        if not isinstance(raw, dict):
+            continue
+        spec = dict(raw)
+        kind = spec.pop("type", None)
+        if kind not in BUILDERS:
+            raise ValueError(f"Unknown world.fx type {kind!r}; supported: {sorted(BUILDERS)}")
+        spec.pop("id", None)
+        # Convert optional t0/t1 seconds into f0/f1 frames
+        if "t0" in spec:
+            spec["f0"] = max(1, int(round(float(spec.pop("t0")) * fps)) + 1)
+        if "t1" in spec:
+            spec["f1"] = min(total_frames, int(round(float(spec.pop("t1")) * fps)) + 1)
+        fn = BUILDERS[kind]
+        created.append(fn(scene, **spec))
+    return created

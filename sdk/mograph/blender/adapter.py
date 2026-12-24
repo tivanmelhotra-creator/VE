@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from ..film import compiler, cues
-from . import blocks_bpy, compat
+from . import blocks_bpy, compat, fx_bpy
 from . import lib as L
 
 class Context:
@@ -172,8 +172,9 @@ def build(project, data=None):
     if render.get('blocks'):
         blocks_bpy.build_blocks(ctx, render['blocks'], look=data['render'].get('style'))
     mod_path = project / render['module']
-    if mod_path.is_file():
-        load_module(mod_path).build_world(ctx)
+    world_mod = load_module(mod_path) if mod_path.is_file() else None
+    if world_mod is not None and hasattr(world_mod, 'build_world'):
+        world_mod.build_world(ctx)
     bpy.context.view_layer.update()
     for obj, _ in ctx.entries.values():
         obj['tex_off'] = tuple(obj.matrix_world.translation)
@@ -181,5 +182,9 @@ def build(project, data=None):
                          for node, tracks in render['channels'].items()}, render['frames'], pivots=render.get('pivots'))
     bake_camera(data)
     bake_cyc(data)
+    if render.get('fx'):
+        fx_bpy.build_fx(scene, ctx, render['fx'], render['frames'])
+    if world_mod is not None and hasattr(world_mod, 'build_blender_fx'):
+        world_mod.build_blender_fx(scene, ctx, data)
     scene.frame_set(1)
     return scene, ctx, data

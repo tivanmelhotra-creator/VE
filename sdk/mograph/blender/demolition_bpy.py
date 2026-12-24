@@ -29,7 +29,7 @@ from pathlib import Path
 _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
-import compat  # noqa: E402
+import compat, fx_bpy  # noqa: E402
 
 
 def _make_concrete_material(name, base_rgb, roughness, bump_scale, bump_strength):
@@ -732,6 +732,11 @@ def build_and_render_demolition(
         cob.keyframe_insert("scale", frame=f_start + 12)
         cob.scale = sc1
         cob.keyframe_insert("scale", frame=frames)
+        if force_mode == "wind":
+            cob.location = cloc
+            cob.keyframe_insert("location", frame=f_start)
+            cob.location = (cloc[0] + 9.5, cloc[1], cloc[2] + 0.6)
+            cob.keyframe_insert("location", frame=frames)
         cob.location = cloc
         cob.keyframe_insert("location", frame=f_start)
         drift_x = 3.2 if force_mode == "wind" else 1.4
@@ -781,6 +786,57 @@ def build_and_render_demolition(
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
         cam.keyframe_insert("location", frame=f)
         cam.keyframe_insert("rotation_euler", frame=f)
+
+    if force_mode == "wind":
+        total_h = storeys * storey_h
+        # Make wind physically & visually felt: aerodynamic ribbons, blowing dust sheets, wind grit, camera buffet
+        fx_bpy.wind_streamlines(
+            scene,
+            name="VE_WindRibbons",
+            direction=(1.0, 0.0, 0.04),
+            origin=(-22.0, 0.0, total_h * 0.52),
+            span_x=52.0,
+            span_y=16.0,
+            span_z=total_h * 1.05,
+            count=34,
+            radius=0.135,
+            color=(0.64, 0.85, 1.0, 1.0),
+            emission=1.55,
+            alpha=0.72,
+            f0=1,
+            f1=frames,
+            speed=1.55,
+            seed=seed + 7,
+        )
+        fx_bpy.blowing_dust(
+            scene,
+            name="VE_WindHaze",
+            center=(4.0, 0.0, 4.5),
+            size=(48.0, 26.0, 9.5),
+            direction=(1.0, 0.0, 0.0),
+            density=0.085,
+            color=(0.78, 0.75, 0.70, 1.0),
+            speed=1.15,
+            f0=1,
+            f1=frames,
+            peak_frame=min(frames, 52),
+        )
+        fx_bpy.wind_debris_particles(
+            scene,
+            name="VE_WindGrit",
+            origin=(-22.0, 0.0, total_h * 0.42),
+            span_x=52.0,
+            span_y=16.0,
+            span_z=total_h * 0.85,
+            direction=(1.0, 0.0, -0.04),
+            count=48,
+            size=0.19,
+            speed=1.85,
+            f0=4,
+            f1=frames,
+            seed=seed + 19,
+        )
+        fx_bpy.camera_shake(scene, f0=14, f1=min(frames, 86), amplitude=0.14, rot_amp=0.006, seed=seed + 31)
 
     if save_blend:
         os.makedirs(os.path.dirname(os.path.abspath(save_blend)), exist_ok=True)

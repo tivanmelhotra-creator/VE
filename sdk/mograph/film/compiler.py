@@ -130,7 +130,7 @@ class Film:
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
                 'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,
-                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, **({'style': look} if look else {}),
+                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, **({'style': look} if look else {}), **({'fx': self.film.get('world', {}).get('fx')} if self.film.get('world', {}).get('fx') else {}),
                            'module': self.film.get('world', {}).get('module',
                                                                                                     'scene.py')}}
 

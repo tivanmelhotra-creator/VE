@@ -40,15 +40,19 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `chart3d` | `values`=[1.2, 2.4, 1.8, 3.1], `kind`=bar, `width`=3.2, `role`=tension | `bars` `base` | `center` `top` |
 | `acrylic_pool` | `size`=[10.0, 3.2, 2.8], `steps`=False, `end_cradles`=False, `water_level`=0.82 | `walls` `bottom` `water` `steps` `rim` | `center` `surface` `left_end` `right_end` `soffit` |
 | `bridge_bearing` | `size`=[1.2, 1.2, 0.7], `style`=rocker/pot, `slide_axis`=x, `recess`=False | `base_plate` `bolts` `pad` `slider` `top_plate` | `base` `center` `top` |
+| `foundation_piles` | `size`=[10.0, 9.0], `depth`=6.0, `rows`=3, `cols`=3 | `cap` `piles` | `top` `base` `center` |
+| `tuned_mass_damper` | `radius`=1.2, `cables`=4, `cable_len`=3.5 | `frame` `cables` `sphere` `pistons` | `top` `center` `base` |
+| `mep_risers` | `height`=14.0, `ducts`=2, `pipes`=3 | `ducts` `pipes` `brackets` | `base` `mid` `top` |
+| `fracture_tower` | `storeys`=5, `storey_h`=2.2, `size`=[6.0, 6.0] | `shards` `dust` | `base` `center` `top` |
 
 ## Building options (to match a reference)
 `rc_building` facade. Bays are counted from -x on s/n faces and from -y on e/w faces.
 - `face_styles`="s:balcony|louver|tall,e:small|wall|narrow": per face or bay (`|`). Styles: `balcony` `window` `louver` `tall` `narrow` `small` `wall`. `frame_material`=dark/wood/bronze.
 - `ground_h` taller ground floor. `bands`="1,2,2,3" floor groups bottom-up (sum = `storeys`). `piers`=true continuous columns.
-- `roof_deck` none/wood/concrete. `roof_railing`=true. `railing_style` glass/metal. Leave `railing_open_sides`="" (intersecting pools/bridges auto-clip).
+- `roof_deck` none/wood/concrete. `roof_railing`=true. `pitched_roof`=false (`roof_pitch`, `roof_color`). `railing_style` glass/metal. Leave `railing_open_sides`="" (intersecting pools/bridges auto-clip).
 - `balconies`=false removes them. `facade`=false bare frame. `facade_style` architectural/minimal/skeleton. `interior_rooms` auto/day/warm/off.
 
-`penthouse`: `door_side` e/w/n/s, `doors` 1 or 2, `window_w` glazed share of the front, `roof_hatch`=true.
+`penthouse`: `door_side` e/w/n/s, `doors` 1 or 2 (`door_offset`), `window_w` glazed share of the front, `roof_hatch`=true.
 
 `acrylic_pool`: `wall_thick` side and `bottom_thick` slab acrylic (m), `steps_end` both/w/e, `coping` stone edge where sunk in a deck, `cutaway`=true section view, `highlight_edges`, `caustics_drop` (-1 auto, 0 off).
 A pool placed into a roof deck cuts its own recess; do not cut the building yourself.
