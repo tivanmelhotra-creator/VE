@@ -44,7 +44,7 @@ def _attr(nodes, name):
 
 
 def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grain=None,
-             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None):
+             alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None, ao=0.0):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -86,11 +86,45 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
         ramp.inputs['To Min'].default_value = 1 - noise
         ramp.inputs['To Max'].default_value = 1 + noise * 0.55
         link(tex.outputs['Fac'], ramp.inputs['Value'])
+        # Multi-scale macro weathering blended with fine grain for realistic architectural concrete/wood
+        val_out = ramp.outputs['Result']
+        if noise >= 0.10:
+            macro = nodes.new('ShaderNodeTexNoise')
+            macro.inputs['Scale'].default_value = max(0.8, noise_scale * 0.18)
+            macro.inputs['Detail'].default_value = 5
+            link(scale.outputs[0], macro.inputs['Vector'])
+            mramp = nodes.new('ShaderNodeMapRange')
+            mramp.inputs['From Min'].default_value = 0.25
+            mramp.inputs['From Max'].default_value = 0.75
+            mramp.inputs['To Min'].default_value = 1 - noise * 0.75
+            mramp.inputs['To Max'].default_value = 1 + noise * 0.35
+            link(macro.outputs['Fac'], mramp.inputs['Value'])
+            comb = nodes.new('ShaderNodeMath')
+            comb.operation = 'MULTIPLY'
+            link(val_out, comb.inputs[0])
+            link(mramp.outputs['Result'], comb.inputs[1])
+            val_out = comb.outputs['Value']
         mul = nodes.new('ShaderNodeVectorMath')
         mul.operation = 'SCALE'
         mul.inputs[0].default_value = srgb(color)[:3]
-        link(ramp.outputs['Result'], mul.inputs['Scale'])
-        link(mul.outputs[0], bsdf.inputs['Base Color'])
+        link(val_out, mul.inputs['Scale'])
+        base_out = mul.outputs[0]
+        if ao > 0.0:
+            ao_node = nodes.new('ShaderNodeAmbientOcclusion')
+            ao_node.samples = 8
+            ao_node.inputs['Distance'].default_value = 0.90
+            ao_ramp = nodes.new('ShaderNodeMapRange')
+            ao_ramp.inputs['From Min'].default_value = 0.15
+            ao_ramp.inputs['From Max'].default_value = 1.0
+            ao_ramp.inputs['To Min'].default_value = max(0.35, 1.0 - float(ao))
+            ao_ramp.inputs['To Max'].default_value = 1.0
+            link(ao_node.outputs['AO'], ao_ramp.inputs['Value'])
+            ao_mul = nodes.new('ShaderNodeVectorMath')
+            ao_mul.operation = 'SCALE'
+            link(base_out, ao_mul.inputs[0])
+            link(ao_ramp.outputs['Result'], ao_mul.inputs['Scale'])
+            base_out = ao_mul.outputs[0]
+        link(base_out, bsdf.inputs['Base Color'])
         # Tactile roughness micro-variation (prevents smooth/soapy plastic look on concrete & stone)
         r_var = nodes.new('ShaderNodeMapRange')
         r_var.inputs['From Min'].default_value = 0.25

@@ -25,19 +25,21 @@ def _palette(look=None):
     mood = (look or {}).get('mood', 'studio')
     warm_emit = 0.0 if mood == 'studio' else (0.35 if mood == 'golden_hour' else 0.72)
     return {
-        'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.84, noise=0.14, noise_scale=11.0),
-        'slab': L.material('blk_slab', '#d5cec2', rough=0.86, noise=0.13, noise_scale=9.5),
-        'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.88, noise=0.12, noise_scale=7.5),
+        'concrete': L.material('blk_concrete', '#dbd5ca', rough=0.84, noise=0.18, noise_scale=11.0, ao=0.34),
+        'slab': L.material('blk_slab', '#cfc8bc', rough=0.86, noise=0.16, noise_scale=9.5, ao=0.36),
+        'plinth': L.material('blk_plinth', '#c8c0b3', rough=0.88, noise=0.14, noise_scale=7.5, ao=0.28),
         'steel': L.material('blk_steel', '#d2d7dc', rough=0.22, metal=0.88, noise=0.03, noise_scale=22.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#2c3239', rough=0.35, metal=0.68),
-        'glass': L.material('blk_glass', '#58788a' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.18, alpha=0.76, emit=warm_emit),
+        'glass': L.material('blk_glass', '#384c57' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.14, alpha=0.42, transmission=0.58, ior=1.52, emit=warm_emit),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
-        'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
+        'interior_dark': L.material('blk_interior_dark', '#1e1c19', rough=0.95),
+        'interior_room': L.material('blk_interior_room', '#2d2924', rough=0.92, ao=0.45),
+        'interior_room_warm': L.material('blk_interior_room_warm', '#5c4935', rough=0.88, emit=0.16),
         'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
         'tie': L.material('blk_tie', '#6f6a60', rough=0.9),
-        'wood': L.material('blk_wood', '#d9c5a9', rough=0.68, noise=0.08, noise_scale=7.0, grain=(1, 6, 1)),
-        'louver_wood': L.material('blk_louver_wood', '#a57140', rough=0.58, noise=0.12, noise_scale=11.0, grain=(1, 10, 1)),
+        'wood': L.material('blk_wood', '#d9c5a9', rough=0.68, noise=0.10, noise_scale=7.0, grain=(1, 6, 1), ao=0.22),
+        'louver_wood': L.material('blk_louver_wood', '#9c6637', rough=0.52, noise=0.15, noise_scale=11.0, grain=(1, 10, 1), ao=0.28),
         'door_leaf': L.material('blk_door_leaf', '#aba69d', rough=0.72, noise=0.04, noise_scale=12.0),
         'door_jamb': L.material('blk_door_jamb', '#8b867d', rough=0.65),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
@@ -402,7 +404,9 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                         put(f'panel{sg}', sg * (ww + side) / 2, side - 0.008, 0.12, full, mid_z, 'concrete', -0.10)
                         ties(sg, sg * (ww + side) / 2, side)
                     put('slot', 0.0, ww, 0.025, full, mid_z, 'glass', -0.145)
-                    put('slotbar', 0.0, ww, 0.05, 0.05, z_bot + full * 0.3, 'frame', -0.15)
+                    put('slotbar', 0.0, ww, 0.055, 0.055, z_bot + full * 0.3, frame_key, -0.15)
+                    if room_mode != 'off':
+                        put('slotback', 0.0, ww + 0.04, 0.06, full - 0.02, mid_z, room_mat, 0.16)
                 def _small_bay(tag_name, pos_x, pos_y, span, along_x, sign_out):   # small window, closed panel
                     _panel_bay(tag_name, pos_x, pos_y, span, along_x, sign_out, False)
                     full = sh - slab_t - 0.004
@@ -428,7 +432,9 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
-                frame_key = 'wood' if p.get('frame_material', 'dark') in ('wood', 'bronze') else 'frame'
+                frame_key = 'louver_wood' if p.get('frame_material', 'dark') in ('wood', 'bronze') else 'frame'
+                room_mode = p.get('interior_rooms', 'on')
+                room_mat = 'interior_room_warm' if room_mode == 'warm' else 'interior_room'
 
                 def _tall_bay(tag_name, pos_x, pos_y, span, along_x, is_corner, sign_out):
                     def put(name, offset, width, depth, height, z, mat, inward, extra=()):
@@ -443,17 +449,24 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     glass_z = z_bot + sp_h + glass_h / 2 + 0.01
                     put('tall', 0.0, span - 0.05, 0.025, glass_h, glass_z, 'glass', -0.145,
                         (f'{bid}.corner_glass',) if is_corner else ())
-                    put('tallmul', 0.0, 0.045, 0.06, glass_h, glass_z, 'frame', -0.15)
+                    put('tallmul', 0.0, 0.055, 0.075, glass_h, glass_z, frame_key, -0.15)
                     for sg in (-1, 1):
-                        put(f'talljmb{sg}', sg * (span / 2 - 0.03), 0.05, 0.07, glass_h, glass_z, 'frame', -0.15)
+                        put(f'talljmb{sg}', sg * (span / 2 - 0.03), 0.06, 0.08, glass_h, glass_z, frame_key, -0.15)
                     put('spandrel', 0.0, span - 0.015, 0.05, sp_h, z_bot + sp_h / 2 + 0.01, 'spandrel', -0.145)
-                    put('sill', 0.0, span - 0.02, 0.07, 0.035, z_bot + sp_h + 0.01, 'frame', -0.15)
+                    put('sill', 0.0, span - 0.02, 0.08, 0.045, z_bot + sp_h + 0.01, frame_key, -0.15)
+                    if room_mode != 'off':
+                        put('tallback', 0.0, span - 0.06, 0.06, glass_h, glass_z, room_mat, 0.24)
                 def _add_bay(tag_name, pos_x, pos_y, span, along_x, is_balc, is_corner, sign_out):
                     recess = 0.52 if is_balc else 0.10
                     gx_p = pos_x + (0.0 if along_x else -sign_out * recess)
                     gy_p = pos_y + (-sign_out * recess if along_x else 0.0)
                     extra = (f'{bid}.corner_glass',) if is_corner else ()
                     pane_sz = (span - 0.08, 0.025, win_h - 0.06) if along_x else (0.025, span - 0.08, win_h - 0.06)
+                    if room_mode != 'off':
+                        bk_r = recess + 0.38
+                        bx_p = pos_x + (0.0 if along_x else -sign_out * bk_r)
+                        by_p = pos_y + (-sign_out * bk_r if along_x else 0.0)
+                        ctx.add(L.box(f'{bid}_room_{tag_name}', _vadd(at, (bx_p, by_p, win_z)), pane_sz, mats[room_mat], bevel=0.0), bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     ctx.add(L.box(f'{bid}_win_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), pane_sz, mats['glass'], bevel=0.0),
                             bid, f'{bid}.facade', *extra, f'{bid}.s{s}', f'{bid}.{s}')
                     m_sz = (f_t, 0.07, win_h - 0.02) if along_x else (0.07, f_t, win_h - 0.02)
@@ -491,13 +504,13 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                                 continue
                             if style == 'louver':
                                 _add_bay(f'{stag}{s}_{i}', mx, y_val, span, True, False, is_fc, sign_y)
-                                l_span = min(span * 0.42, 0.85)
-                                n_slats = max(3, min(6, round(l_span / 0.13)))
+                                l_span = min(span * 0.56, 1.15)
+                                n_slats = max(4, min(7, round(l_span / 0.16)))
                                 base_off = -span * 0.5 + l_span * 0.5 + 0.05
                                 for k in range(n_slats):
                                     u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
                                     ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{i}_{k}', _vadd(at, (mx + u, y_val + sign_y * 0.02, win_z)),
-                                                  (0.045, 0.11, win_h - 0.02), mats['wood'], bevel=0.003),
+                                                  (0.075, 0.16, win_h - 0.02), mats['louver_wood'], bevel=0.004),
                                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                                 continue
                             if style == 'tall':
@@ -526,13 +539,13 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                                 continue
                             if style == 'louver':
                                 _add_bay(f'{stag}{s}_{j}', x_val, my, span, False, False, is_fc, sign_x)
-                                l_span = min(span * 0.42, 0.85)
-                                n_slats = max(3, min(6, round(l_span / 0.13)))
+                                l_span = min(span * 0.56, 1.15)
+                                n_slats = max(4, min(7, round(l_span / 0.16)))
                                 base_off = -span * 0.5 + l_span * 0.5 + 0.05
                                 for k in range(n_slats):
                                     u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
                                     ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{j}_{k}', _vadd(at, (x_val + sign_x * 0.02, my + u, win_z)),
-                                                  (0.11, 0.045, win_h - 0.02), mats['wood'], bevel=0.003),
+                                                  (0.16, 0.075, win_h - 0.02), mats['louver_wood'], bevel=0.004),
                                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                                 continue
                             if style == 'tall':

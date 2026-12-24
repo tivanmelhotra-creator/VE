@@ -28,6 +28,115 @@ def _palette(v, el) -> dict:
             'has_wood_louvers': wood > 0.07, 'plinth_material': plinth}
 
 
+
+
+def _cluster_coords(vals: list[float], tol: float = 0.55) -> list[float]:
+    if not vals:
+        return []
+    s = sorted(vals)
+    groups = [[s[0]]]
+    for v in s[1:]:
+        if v - groups[-1][-1] <= tol:
+            groups[-1].append(v)
+        else:
+            groups.append([v])
+    return [round(sum(g) / len(g), 2) for g in groups]
+
+
+def _synthesize_tower_grids(elements: list[dict]) -> list[dict]:
+    """Synthesize per-tower grid_x, grid_y, and per-face face_styles from fused 3D skeleton elements."""
+    towers = [e for e in elements if e.get('class') == 'tower']
+    if not towers:
+        return []
+    # Deduplicate stacked tower parts by outer XY footprint (prefer taller/lower base footprint)
+    out = []
+    for idx, t in enumerate(towers):
+        tx0, tx1, ty0, ty1, tz0, tz1 = t['aabb_m']
+        cx, cy = (tx0 + tx1) / 2.0, (ty0 + ty1) / 2.0
+        # Collect elements attached to this tower's faces
+        face_els = {'s': [], 'n': [], 'w': [], 'e': []}
+        for e in elements:
+            cls = e.get('class')
+            if cls not in ('pier', 'window', 'balcony', 'louver', 'panel', 'door'):
+                continue
+            ex0, ex1, ey0, ey1, ez0, ez1 = e['aabb_m']
+            if ez1 <= tz0 + 0.5 or ez0 >= tz1 - 0.5:
+                continue
+            if ex1 < tx0 - 0.8 or ex0 > tx1 + 0.8 or ey1 < ty0 - 0.8 or ey0 > ty1 + 0.8:
+                continue
+            # Assign to closest face
+            dists = {
+                's': abs(ey0 - ty0),
+                'n': abs(ey1 - ty1),
+                'w': abs(ex0 - tx0),
+                'e': abs(ex1 - tx1),
+            }
+            face = min(dists, key=dists.get)
+            if dists[face] <= 1.4:
+                face_els[face].append(e)
+
+        def build_axis(axis: str, lo: float, hi: float, center: float, faces: tuple[str, ...]):
+            # Use piers and opening edges to infer bay boundaries
+            pts = [lo, hi]
+            for fc in faces:
+                for e in face_els[fc]:
+                    if e['class'] == 'pier':
+                        a, b = (e['aabb_m'][0], e['aabb_m'][1]) if axis == 'x' else (e['aabb_m'][2], e['aabb_m'][3])
+                        pts.append((a + b) / 2.0)
+            grid_abs = _cluster_coords([p for p in pts if lo - 0.2 <= p <= hi + 0.2], tol=0.65)
+            if len(grid_abs) < 2:
+                grid_abs = [round(lo, 2), round(hi, 2)]
+            else:
+                grid_abs[0] = round(lo, 2)
+                grid_abs[-1] = round(hi, 2)
+            # Classify each bay interval on each face
+            styles = {}
+            for fc in faces:
+                seq = []
+                for k in range(len(grid_abs) - 1):
+                    u0, u1 = grid_abs[k], grid_abs[k + 1]
+                    span = u1 - u0
+                    if span < 0.3:
+                        continue
+                    votes = {'louver': 0, 'balcony': 0, 'window': 0, 'panel': 0}
+                    win_widths = []
+                    for e in face_els[fc]:
+                        cls = e['class']
+                        if cls not in votes:
+                            continue
+                        a, b = (e['aabb_m'][0], e['aabb_m'][1]) if axis == 'x' else (e['aabb_m'][2], e['aabb_m'][3])
+                        ov = min(b, u1) - max(a, u0)
+                        if ov > min(0.35, span * 0.22):
+                            votes[cls] += 1
+                            if cls == 'window':
+                                win_widths.append(b - a)
+                    if votes['louver'] >= 2:
+                        seq.append('louver')
+                    elif votes['balcony'] >= 2 and votes['balcony'] >= votes['window'] * 0.5:
+                        seq.append('balcony')
+                    elif votes['window'] >= 2:
+                        avg_w = sum(win_widths) / len(win_widths) if win_widths else span
+                        seq.append('narrow' if (span <= 1.9 or avg_w / max(span, 0.1) < 0.52) else 'window')
+                    else:
+                        seq.append('wall')
+                if seq:
+                    styles[fc] = '|'.join(seq)
+            return [round(v - center, 2) for v in grid_abs], styles
+
+        gx, st_sn = build_axis('x', tx0, tx1, cx, ('s', 'n'))
+        gy, st_we = build_axis('y', ty0, ty1, cy, ('w', 'e'))
+        all_st = {**st_sn, **st_we}
+        out.append({
+            'id': t.get('id', f'tower_{idx}'),
+            'at': [round(cx, 2), round(cy, 2), round(tz0, 2)],
+            'height_m': round(tz1 - tz0, 2),
+            'grid_x': gx,
+            'grid_y': gy,
+            'face_styles': ','.join(f'{k}:{v}' for k, v in all_st.items()),
+        })
+    return out
+
+
 def extract(ref_path: str | Path, out_dir: str | Path, height_m: float = 0.0,
             view_names: list[str] | None = None, force: bool = False) -> dict:
     ref, out = Path(ref_path), Path(out_dir)
@@ -94,6 +203,7 @@ def extract(ref_path: str | Path, out_dir: str | Path, height_m: float = 0.0,
         'palette_hints': _palette(views['FRONT'], front),
         'counts': counts,
         'masses_3d': [dict(e, kind=e.get('kind', e['class'])) for e in model.elements if e['class'] in MASSES],
+        'suggested_grids': _synthesize_tower_grids(model.elements),
         'elements': model.elements,
         'checks': model.checks,
         'warnings': model.warnings,
