@@ -10,7 +10,7 @@
  */
 
 const SENSOR_H = 36.0;
-const CHANNELS = ['visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag'];
+const CHANNELS = ['visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z', 'scale', 'grow', 'sag'];
 
 export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   const [lx, ly, lz, qw, qx, qy, qz] = poseYup;
@@ -124,7 +124,7 @@ export function evaluateMerged(channels, tags, f) {
     if (ch === 'visible' || ch === 'grow') out[ch] = Math.min(...vals);
     else if (ch === 'ghost' || ch === 'blink' || ch === 'sag') out[ch] = Math.max(...vals);
     else if (ch === 'scale') out[ch] = vals.reduce((a, b) => a * b, 1);
-    else if (ch === 'rot_z') out[ch] = vals.reduce((a, b) => a + b, 0);
+    else if (ch === 'rot_x' || ch === 'rot_y' || ch === 'rot_z') out[ch] = vals.reduce((a, b) => a + b, 0);
     else if (ch === 'loc') {
       out[ch] = [
         vals.reduce((a, v) => a + v[0], 0),
@@ -143,6 +143,8 @@ export function evaluateMerged(channels, tags, f) {
 export function rememberBasePose(obj) {
   obj.rotation.reorder('ZYX');
   obj.userData.veBasePos = obj.position.clone();
+  obj.userData.veBaseRotX = obj.rotation.x;
+  obj.userData.veBaseRotY = obj.rotation.y;
   obj.userData.veBaseRotZ = obj.rotation.z;
   obj.userData.veBaseScale = obj.scale.clone();
 }
@@ -156,6 +158,8 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   const ghost = vals.ghost !== undefined ? vals.ghost : 0;
   const blink = vals.blink !== undefined ? vals.blink : 0;
   const loc = vals.loc !== undefined ? vals.loc : [0, 0, 0];
+  const rx = vals.rot_x !== undefined ? vals.rot_x : 0;
+  const ry = vals.rot_y !== undefined ? vals.rot_y : 0;
   const rad = vals.rot_z !== undefined ? vals.rot_z : 0; // radians, as in Blender
   const sc = vals.scale !== undefined ? vals.scale : 1;
   const grow = vals.grow !== undefined ? vals.grow : 1;
@@ -210,7 +214,7 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
     }
   }
   obj.position.set(px, py, pz);
-  obj.rotation.z = (ud.veBaseRotZ ?? 0) + rad;
+  obj.rotation.set((ud.veBaseRotX ?? 0) + rx, (ud.veBaseRotY ?? 0) + ry, (ud.veBaseRotZ ?? 0) + rad);
 
   // 6 & 7. scale + grow
   const bs = ud.veBaseScale || { x: 1, y: 1, z: 1 };
@@ -714,6 +718,35 @@ export function renderFrame(f, cameraRow = null) {
       const [vx, vy] = obj.userData.veAnimateUv;
       if (obj.material.map) obj.material.map.offset.set((tSec * vx) % 1, (tSec * vy) % 1);
       if (obj.material.bumpMap) obj.material.bumpMap.offset.set((tSec * vx * 1.15) % 1, (tSec * vy * 0.85) % 1);
+    }
+  }
+  // Dynamic two-point mechanical links (hydraulic pistons, telescoping struts, tie rods)
+  let hasLinks = false;
+  for (const obj of objects) {
+    if (obj.userData && obj.userData.veLink) { hasLinks = true; break; }
+  }
+  if (hasLinks) {
+    const rootW = state.world;
+    if (rootW) {
+      rootW.updateMatrixWorld(true);
+      const invWorld = new T.Matrix4().copy(rootW.matrixWorld).invert();
+    const pA = new T.Vector3();
+    const pB = new T.Vector3();
+    const dir = new T.Vector3();
+    const upY = new T.Vector3(0, 1, 0);
+    for (const obj of objects) {
+      const lk = obj.userData && obj.userData.veLink;
+      if (!lk || !obj.visible) continue;
+      pA.set(lk.aLocal[0], lk.aLocal[1], lk.aLocal[2]).applyMatrix4(lk.aObj.matrixWorld).applyMatrix4(invWorld);
+      pB.set(lk.bLocal[0], lk.bLocal[1], lk.bLocal[2]).applyMatrix4(lk.bObj.matrixWorld).applyMatrix4(invWorld);
+      dir.subVectors(pB, pA);
+      const len = dir.length();
+      if (len > 1e-5) {
+        obj.position.copy(pA).addScaledVector(dir, 0.5);
+        obj.quaternion.setFromUnitVectors(upY, dir.clone().divideScalar(len));
+        obj.scale.set(1, len, 1);
+      }
+    }
     }
   }
 

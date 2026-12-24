@@ -1185,7 +1185,9 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
     W, D, H = p.get('size', (8.0, 8.0, 9.0))
     r = min(float(p.get('mass_radius', 2.4)), min(W, D) * 0.42)
     col_t = max(0.24, min(W, D) * 0.045)
+    pivot_z = H - col_t
     mass_z = H * 0.42
+    rel_mass_z = mass_z - pivot_z
     f_mat = mats['steel'] if p.get('finish') == 'steel' else (mats['accent'] if p.get('finish') == 'orange' else mats['brass'])
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -1193,20 +1195,41 @@ def _build_tuned_mass_damper(ctx, bid, at, p, mats):
         ctx.add(L.box(f'{bid}_tbeam_y_{sx}', _vadd(at, (sx * (W / 2 - col_t / 2), 0.0, H - col_t / 2)), (col_t, D, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
     for sy in (-1, 1):
         ctx.add(L.box(f'{bid}_tbeam_x_{sy}', _vadd(at, (0.0, sy * (D / 2 - col_t / 2), H - col_t / 2)), (W, col_t, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
-    ctx.add(L.box(f'{bid}_pivot_x', _vadd(at, (0.0, 0.0, H - col_t * 0.8)), (W - col_t, col_t * 0.9, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
-    ctx.add(L.box(f'{bid}_pivot_y', _vadd(at, (0.0, 0.0, H - col_t * 0.8)), (col_t * 0.9, D - col_t, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=r, location=_vadd(at, (0.0, 0.0, mass_z)))
+    ctx.add(L.box(f'{bid}_pivot_x', _vadd(at, (0.0, 0.0, pivot_z)), (W - col_t, col_t * 0.9, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+    ctx.add(L.box(f'{bid}_pivot_y', _vadd(at, (0.0, 0.0, pivot_z)), (col_t * 0.9, D - col_t, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+
+    # Top-pivoted pendulum Empty (cables + sphere swing together on circular arc!)
+    pend = bpy.data.objects.new(f'{bid}_pendulum', None)
+    pend.location = _vadd(at, (0.0, 0.0, pivot_z))
+    bpy.context.collection.objects.link(pend)
+    ctx.add(pend, bid, f'{bid}.pendulum', f'{bid}.mass', f'{bid}.cables')
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=r, location=(0.0, 0.0, rel_mass_z))
     sp = bpy.context.active_object
     sp.name = f'{bid}_mass_sphere'
     sp.data.materials.append(f_mat)
-    ctx.add(sp, bid, f'{bid}.mass')
-    top_off = min(W, D) * 0.22
-    cab_r = max(0.04, r * 0.025)
+    sp.parent = pend
+
+    top_off = min(W, D) * 0.14
+    cab_r = max(0.045, r * 0.026)
     ci = 0
     for sx in (-1, 1):
         for sy in (-1, 1):
-            ctx.add(L.cylinder(f'{bid}_cable_{ci}', _vadd(at, (sx * top_off, sy * top_off, H - col_t)), _vadd(at, (sx * r * 0.55, sy * r * 0.55, mass_z + r * 0.72)), cab_r, mats['steel'], verts=10), bid, f'{bid}.cables')
-            ctx.add(L.cylinder(f'{bid}_piston_{ci}', _vadd(at, (sx * W * 0.44, sy * D * 0.44, 0.2)), _vadd(at, (sx * r * 0.58, sy * r * 0.58, mass_z - r * 0.62)), cab_r * 1.8, mats['accent'], verts=12), bid, f'{bid}.pistons')
+            cab = L.cylinder(f'{bid}_cable_{ci}', (sx * top_off, sy * top_off, 0.0), (sx * r * 0.52, sy * r * 0.52, rel_mass_z + r * 0.74), cab_r, mats['steel'], verts=10)
+            cab.parent = pend
+            # Target empty on sphere underside + Stretch-To hydraulic piston from floor corner
+            tgt = bpy.data.objects.new(f'{bid}_piston_tgt_{ci}', None)
+            tgt.location = (sx * r * 0.58, sy * r * 0.58, rel_mass_z - r * 0.62)
+            bpy.context.collection.objects.link(tgt)
+            tgt.parent = pend
+            p_base = _vadd(at, (sx * (W / 2 - col_t / 2), sy * (D / 2 - col_t / 2), 0.25))
+            p_end = _vadd(at, (sx * r * 0.58, sy * r * 0.58, mass_z - r * 0.62))
+            pist = L.cylinder(f'{bid}_piston_{ci}', p_base, p_end, cab_r * 1.85, mats['accent'], verts=12)
+            # Shift origin to floor base & attach native Blender STRETCH_TO constraint
+            con = pist.constraints.new('STRETCH_TO')
+            con.target = tgt
+            con.bulge = 0.0
+            ctx.add(pist, bid, f'{bid}.pistons')
             ci += 1
 
 

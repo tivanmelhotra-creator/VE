@@ -1,10 +1,10 @@
 """Cue verbs -> per-node baked channels.  A node "a.b" also obeys cues addressed to "a"."""
 import math
 
-from . import timing
+from . import physics, timing
 
-CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag')
-DEFAULTS = {'visible': 1, 'ghost': 0.0, 'blink': 0.0, 'loc': (0.0, 0.0, 0.0), 'rot_z': 0.0, 'scale': 1.0,
+CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z', 'scale', 'grow', 'sag')
+DEFAULTS = {'visible': 1, 'ghost': 0.0, 'blink': 0.0, 'loc': (0.0, 0.0, 0.0), 'rot_x': 0.0, 'rot_y': 0.0, 'rot_z': 0.0, 'scale': 1.0,
             'grow': 1.0, 'sag': 0.0}
 COMMON = ('at', 'verb', 'node', 'dur', 'ease')
 # verb: (extra keys, default duration)
@@ -12,11 +12,13 @@ VERBS = {
     'show': ((), 0.0), 'hide': ((), 0.0), 'ghost': (('to',), 0.5), 'pulse': (('hz', 'lo', 'hi'), 1.0),
     'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count', 'start'), 0.7), 'draw': ((), 1.0),
     'deflect': (('to',), 1.0), 'twist': (('amp', 'bias', 'omega', 'cr', 'count'), 1.0), 'creep': (('by',), 1.0),
-    'move': (('by', 'to'), 1.0), 'rotate': (('deg', 'by'), 1.0), 'scale_to': (('to',), 0.6),
+    'move': (('by', 'to'), 1.0), 'rotate': (('deg', 'by', 'axis'), 1.0), 'scale_to': (('to',), 0.6),
     'follow_path': (('points',), 1.5), 'explode': (('radius', 'count', 'axis'), 1.0),
     'implode': (('radius', 'count', 'axis'), 1.0), 'count_up': (('from', 'to'), 1.0),
     'material_to': (('ghost', 'blink', 'color'), 0.6), 'flow': (('hz', 'cycles'), 1.5),
     'play_clip': (('clip', 'speed'), 1.0),
+    'sway_tmd': (('building', 'storeys', 'amp', 'freq', 'mass_ratio', 'damping', 'pendulum_len', 'gust_dur', 'axis', 'max_angle_deg'), 3.2),
+    'collapse': (('count', 'start', 'storey_h', 'footprint', 'base_z', 'lean_dir', 'fail_storey', 'impulse'), 2.4),
 }
 
 def _clamp01(u):
@@ -152,7 +154,9 @@ def bake(cues, fps, total):
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             # authored in degrees; the rot_z channel is radians (same as twist)
             ang = math.radians(float(cue.get('deg', cue.get('by', 90.0))))
-            put(node, 'rot_z', f0, f1, lambda u, p, ang=ang, ef=ef: p + ang * ef(u))
+            axis = str(cue.get('axis', 'z')).lower()
+            ch = f'rot_{axis}' if axis in ('x', 'y', 'z') else 'rot_z'
+            put(node, ch, f0, f1, lambda u, p, ang=ang, ef=ef: p + ang * ef(u))
         elif verb == 'scale_to':
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             to = float(cue.get('to', 1.0))
@@ -196,6 +200,89 @@ def bake(cues, fps, total):
         elif verb == 'play_clip':
             put(node, 'visible', f0, f0, lambda u, p: 1)
             put(node, 'grow', f0, f1, lambda u, p: _clamp01(u))
+        elif verb == 'sway_tmd':
+            n_frames = max(2, f1 - f0)
+            axis = str(cue.get('axis', 'x')).lower()
+            sol = physics.solve_tmd_system(
+                n_frames,
+                fps=fps,
+                amp=float(cue.get('amp', 1.25)),
+                freq=float(cue.get('freq', 0.58)),
+                mass_ratio=float(cue.get('mass_ratio', 0.06)),
+                damping=float(cue.get('damping', 0.14)),
+                pendulum_len=float(cue.get('pendulum_len', 4.8)),
+                gust_dur=float(cue.get('gust_dur', 1.4)),
+                max_angle_deg=float(cue.get('max_angle_deg', 22.0)),
+            )
+            bdisp = sol['building_disp']
+            pang = sol['pendulum_angle']
+            # 1. TMD frame rides with the swaying top of the building
+            tmd_loc = track(node, 'loc')
+            for k in range(n_frames):
+                f = f0 + k
+                if 0 <= f < total:
+                    p0 = tmd_loc[f]
+                    d = bdisp[k]
+                    tmd_loc[f] = (p0[0] + d, p0[1], p0[2]) if axis == 'x' else (p0[0], p0[1] + d, p0[2])
+            # 2. TMD pendulum (cables + sphere) swings in real anti-phase on circular arc
+            pend_ch = 'rot_y' if axis == 'x' else 'rot_x'
+            sign = 1.0 if axis == 'x' else -1.0
+            pend_rot = track(f'{node}.pendulum', pend_ch)
+            for k in range(n_frames):
+                f = f0 + k
+                if 0 <= f < total:
+                    pend_rot[f] += sign * pang[k]
+            # 3. Optional coupled cantilever sway of the building storeys & roof
+            bldg = cue.get('building')
+            storeys = int(cue.get('storeys', 0) or 0)
+            if bldg and storeys > 0:
+                for i in range(storeys):
+                    frac = ((i + 1) / float(storeys)) ** 1.55
+                    sloc = track(f'{bldg}.{i}', 'loc')
+                    for k in range(n_frames):
+                        f = f0 + k
+                        if 0 <= f < total:
+                            p0 = sloc[f]
+                            d = bdisp[k] * frac
+                            sloc[f] = (p0[0] + d, p0[1], p0[2]) if axis == 'x' else (p0[0], p0[1] + d, p0[2])
+                rloc = track(f'{bldg}.roof', 'loc')
+                for k in range(n_frames):
+                    f = f0 + k
+                    if 0 <= f < total:
+                        p0 = rloc[f]
+                        d = bdisp[k]
+                        rloc[f] = (p0[0] + d, p0[1], p0[2]) if axis == 'x' else (p0[0], p0[1] + d, p0[2])
+        elif verb == 'collapse':
+            n_frames = max(2, f1 - f0)
+            count = max(1, int(cue.get('count', 8)))
+            start = int(cue.get('start', 0) or 0)
+            sol = physics.solve_collapse(
+                n_frames,
+                fps=fps,
+                count=count,
+                storey_h=float(cue.get('storey_h', 3.2)),
+                footprint=tuple(cue.get('footprint', (10.0, 10.0))),
+                base_z=float(cue.get('base_z', 0.0)),
+                lean_dir=tuple(cue.get('lean_dir', (1.0, 0.25))),
+                fail_storey=int(cue.get('fail_storey', 1)),
+                impulse=float(cue.get('impulse', 6.5)),
+            )
+            for i in range(count):
+                sname = f'{node}.{start + i}'
+                sloc = track(sname, 'loc')
+                srx = track(sname, 'rot_x')
+                sry = track(sname, 'rot_y')
+                srz = track(sname, 'rot_z')
+                end_loc = sol[i]['loc'][-1]
+                end_rx, end_ry, end_rz = sol[i]['rot_x'][-1], sol[i]['rot_y'][-1], sol[i]['rot_z'][-1]
+                for f in range(max(0, f0), total):
+                    k = min(n_frames - 1, f - f0)
+                    dl = sol[i]['loc'][k] if f < f0 + n_frames else end_loc
+                    p0 = sloc[f]
+                    sloc[f] = (p0[0] + dl[0], p0[1] + dl[1], p0[2] + dl[2])
+                    srx[f] += sol[i]['rot_x'][k] if f < f0 + n_frames else end_rx
+                    sry[f] += sol[i]['rot_y'][k] if f < f0 + n_frames else end_ry
+                    srz[f] += sol[i]['rot_z'][k] if f < f0 + n_frames else end_rz
     return out
 
 def chain(node):
@@ -219,7 +306,7 @@ def merged(channels, nodes, total):
                 if key in channels and channels[key] not in sources:
                     sources.append(channels[key])
     rules = {'visible': min, 'ghost': max, 'blink': max, 'grow': min, 'sag': max,
-             'scale': math.prod, 'rot_z': sum, 'loc': lambda v: tuple(map(sum, zip(*v)))}
+             'scale': math.prod, 'rot_x': sum, 'rot_y': sum, 'rot_z': sum, 'loc': lambda v: tuple(map(sum, zip(*v)))}
     out = {}
     for channel in CHANNELS:
         tracks = [s[channel] for s in sources if channel in s]

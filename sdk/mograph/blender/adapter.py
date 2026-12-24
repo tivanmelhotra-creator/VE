@@ -92,8 +92,12 @@ def apply_channels(ctx, channels, total, pivots=None):
                 _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
         elif 'loc' in tracks:
             _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
-        if 'rot_z' in tracks:
-            _keys(obj, 'rotation_euler', tracks['rot_z'], lambda v: (base_rot.x, base_rot.y, base_rot.z + v))
+        if any(k in tracks for k in ('rot_x', 'rot_y', 'rot_z')):
+            rx_d = cues.dense(tracks['rot_x'], total) if 'rot_x' in tracks else [0.0] * total
+            ry_d = cues.dense(tracks['rot_y'], total) if 'rot_y' in tracks else [0.0] * total
+            rz_d = cues.dense(tracks['rot_z'], total) if 'rot_z' in tracks else [0.0] * total
+            eul = [(base_rot.x + rx_d[f], base_rot.y + ry_d[f], base_rot.z + rz_d[f]) for f in range(total)]
+            _keys(obj, 'rotation_euler', cues.sparse(eul))
         grow = tracks.get('grow')
         if grow and obj.get('ve_grow_x'):                   # flat arrows stretch along their own X
             _keys(obj, 'scale', grow, lambda v: (base_scale.x * max(0.02, v), base_scale.y, base_scale.z))

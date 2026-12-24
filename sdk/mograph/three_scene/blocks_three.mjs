@@ -1782,40 +1782,70 @@ function buildTunedMassDamper(T, ctx, bid, at, p, mats) {
   const [W, D, H] = p.size || [8.0, 8.0, 9.0];
   const r = Math.min(Number(p.mass_radius ?? 2.4), Math.min(W, D) * 0.42);
   const colT = Math.max(0.24, Math.min(W, D) * 0.045);
+  const pivotZ = H - colT;
   const massZ = H * 0.42;
+  const relMassZ = massZ - pivotZ; // negative Z below top pivot
   const finishMat = p.finish === 'steel' ? mats.steel : (p.finish === 'orange' ? mats.accent : mats.brass);
   // 4 corner structural steel columns + top & bottom frame beams
+  const cornerCols = {};
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
-      ctx.add(makeBox(T, `${bid}_col_${sx}_${sy}`, vadd(at, [sx * (W / 2 - colT / 2), sy * (D / 2 - colT / 2), H / 2]), [colT, colT, H], mats.frame), bid, `${bid}.frame`);
+      const col = makeBox(T, `${bid}_col_${sx}_${sy}`, vadd(at, [sx * (W / 2 - colT / 2), sy * (D / 2 - colT / 2), H / 2]), [colT, colT, H], mats.frame);
+      ctx.add(col, bid, `${bid}.frame`);
+      cornerCols[`${sx}_${sy}`] = col;
     }
     ctx.add(makeBox(T, `${bid}_tbeam_y_${sx}`, vadd(at, [sx * (W / 2 - colT / 2), 0, H - colT / 2]), [colT, D, colT], mats.frame), bid, `${bid}.frame`);
   }
   for (const sy of [-1, 1]) {
     ctx.add(makeBox(T, `${bid}_tbeam_x_${sy}`, vadd(at, [0, sy * (D / 2 - colT / 2), H - colT / 2]), [W, colT, colT], mats.frame), bid, `${bid}.frame`);
   }
-  // Top pivot crossbeams
-  ctx.add(makeBox(T, `${bid}_pivot_x`, vadd(at, [0, 0, H - colT * 0.8]), [W - colT, colT * 0.9, colT * 0.9], mats.steel), bid, `${bid}.frame`);
-  ctx.add(makeBox(T, `${bid}_pivot_y`, vadd(at, [0, 0, H - colT * 0.8]), [colT * 0.9, D - colT, colT * 0.9], mats.steel), bid, `${bid}.frame`);
-  // Giant spherical pendulum mass + steel equatorial collar
+  // Top pivot crossbeams + central gimbal hub
+  ctx.add(makeBox(T, `${bid}_pivot_x`, vadd(at, [0, 0, pivotZ]), [W - colT, colT * 0.9, colT * 0.9], mats.steel), bid, `${bid}.frame`);
+  ctx.add(makeBox(T, `${bid}_pivot_y`, vadd(at, [0, 0, pivotZ]), [colT * 0.9, D - colT, colT * 0.9], mats.steel), bid, `${bid}.frame`);
+  ctx.add(makeBox(T, `${bid}_gimbal`, vadd(at, [0, 0, pivotZ]), [colT * 2.2, colT * 2.2, colT * 1.4], mats.steel), bid, `${bid}.frame`);
+
+  // Mechanically rigged pendulum group pivoted at top crossbeam (cables + sphere + collar swing together!)
+  const pendulum = new T.Group();
+  pendulum.name = `${bid}_pendulum`;
+  pendulum.position.set(at[0], at[1], at[2] + pivotZ);
+
   const sphere = new T.Mesh(new T.SphereGeometry(r, 32, 24), finishMat);
   sphere.name = `${bid}_mass_sphere`;
-  sphere.position.set(at[0], at[1], at[2] + massZ);
+  sphere.position.set(0, 0, relMassZ);
   sphere.castShadow = true; sphere.receiveShadow = true;
-  ctx.add(sphere, bid, `${bid}.mass`);
+  pendulum.add(sphere);
+
   const collar = new T.Mesh(new T.TorusGeometry(r * 1.02, Math.max(0.08, r * 0.05), 12, 32), mats.steel);
   collar.name = `${bid}_mass_collar`;
-  collar.position.set(at[0], at[1], at[2] + massZ);
-  ctx.add(collar, bid, `${bid}.mass`);
-  // 4 suspension cables from top frame corners to sphere upper ring
-  const topOff = Math.min(W, D) * 0.22;
-  const cabR = Math.max(0.04, r * 0.025);
+  collar.position.set(0, 0, relMassZ);
+  pendulum.add(collar);
+
+  const topOff = Math.min(W, D) * 0.14;
+  const cabR = Math.max(0.045, r * 0.026);
   let ci = 0;
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
-      ctx.add(makeCylinder(T, `${bid}_cable_${ci}`, vadd(at, [sx * topOff, sy * topOff, H - colT]), vadd(at, [sx * r * 0.55, sy * r * 0.55, massZ + r * 0.72]), cabR, mats.steel, 10), bid, `${bid}.cables`);
-      // 4 diagonal hydraulic damper pistons from bottom corners to sphere underside
-      ctx.add(makeCylinder(T, `${bid}_piston_${ci}`, vadd(at, [sx * (W * 0.44), sy * (D * 0.44), 0.2]), vadd(at, [sx * r * 0.58, sy * r * 0.58, massZ - r * 0.62]), cabR * 1.8, mats.accent, 12), bid, `${bid}.pistons`);
+      // Suspension cable inside pendulum group -> swings rigidly with sphere on true circular arc!
+      const cab = makeCylinder(T, `${bid}_cable_${ci}`, [sx * topOff, sy * topOff, 0], [sx * r * 0.52, sy * r * 0.52, relMassZ + r * 0.74], cabR, mats.steel, 10);
+      pendulum.add(cab);
+      ci++;
+    }
+  }
+  ctx.add(pendulum, bid, `${bid}.pendulum`, `${bid}.mass`, `${bid}.cables`);
+
+  // 4 dynamically tracked hydraulic damper pistons (aim & stretch/compress between floor corner and moving sphere underside)
+  const pistGeo = new T.CylinderGeometry(cabR * 1.85, cabR * 1.85, 1.0, 12);
+  ci = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const aCol = cornerCols[`${sx}_${sy}`];
+      const aLocal = [0, 0, -H / 2 + 0.25];
+      const bLocal = [sx * r * 0.58, sy * r * 0.58, relMassZ - r * 0.62];
+      const pist = new T.Mesh(pistGeo, mats.accent);
+      pist.name = `${bid}_piston_${ci}`;
+      pist.castShadow = true;
+      pist.userData.veLink = { aObj: aCol, aLocal, bObj: pendulum, bLocal };
+      ctx.add(pist, bid, `${bid}.pistons`);
       ci++;
     }
   }
