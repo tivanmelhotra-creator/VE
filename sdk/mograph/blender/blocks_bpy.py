@@ -28,7 +28,7 @@ def _palette(look=None):
         'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.84, noise=0.14, noise_scale=11.0),
         'slab': L.material('blk_slab', '#d5cec2', rough=0.86, noise=0.13, noise_scale=9.5),
         'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.88, noise=0.12, noise_scale=7.5),
-        'steel': L.material('blk_steel', '#7a8790', rough=0.30, metal=0.86, noise=0.04, noise_scale=18.0),
+        'steel': L.material('blk_steel', '#d2d7dc', rough=0.22, metal=0.88, noise=0.03, noise_scale=22.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#2c3239', rough=0.35, metal=0.68),
         'glass': L.material('blk_glass', '#58788a' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.18, alpha=0.76, emit=warm_emit),
@@ -36,19 +36,22 @@ def _palette(look=None):
         'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
         'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
         'tie': L.material('blk_tie', '#6f6a60', rough=0.9),
-        'wood': L.material('blk_wood', '#b0906f', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
+        'wood': L.material('blk_wood', '#d9c5a9', rough=0.68, noise=0.08, noise_scale=7.0, grain=(1, 6, 1)),
+        'louver_wood': L.material('blk_louver_wood', '#a57140', rough=0.58, noise=0.12, noise_scale=11.0, grain=(1, 10, 1)),
+        'door_leaf': L.material('blk_door_leaf', '#aba69d', rough=0.72, noise=0.04, noise_scale=12.0),
+        'door_jamb': L.material('blk_door_jamb', '#8b867d', rough=0.65),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
         'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82,
                                    emit=0.85 if mood == 'night' else (0.65 if mood == 'twilight' else 0.35)),
-        'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65,
+        'water': L.material('blk_water', '#52a4b5', rough=0.05, noise=0.18, noise_scale=6.0, alpha=0.68,
                             transmission=0.90, ior=1.333, emit=0.35 if mood == 'night' else (0.24 if mood == 'twilight' else 0.0)),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
         'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
         'stone': L.material('blk_stone', '#d8d3c6', rough=0.84, noise=0.13, noise_scale=10.0),
-        'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
+        'water_surface': L.material('blk_water_surface', '#52a4b5', rough=0.05, alpha=0.68, ior=1.333,
                                     transmission=0.90, veins='#e6fbff',
                                     emit=0.32 if mood == 'night' else (0.22 if mood == 'twilight' else 0.0)),
-        'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333,
+        'water_volume': L.material('blk_water_vol', '#2e7f91', rough=0.08, alpha=0.52, transmission=0.85, ior=1.333,
                                    emit=0.52 if mood == 'night' else (0.38 if mood == 'twilight' else 0.0)),
         'neoprene': L.material('blk_neoprene', '#1f2328', rough=0.88, metal=0.05),
         'teal_steel': L.material('blk_teal_steel', '#0a8a77', rough=0.34, metal=0.52, noise=0.03, noise_scale=14.0),
@@ -710,22 +713,23 @@ def _build_penthouse(ctx, bid, at, p, mats):
         count = max(1, min(2, int(p.get('doors', 1))))
         dw = min(0.88, (d if side in ('e', 'w') else w) * 0.24)
         dh = min(2.05, h * 0.80)
-        offsets = (-0.26, 0.24) if count == 2 else (0.0,)
+        d_off = float(p.get('door_offset') or 0.0)
+        offsets = (-0.26, 0.24) if count == 2 else (d_off,)
         for idx, frac in enumerate(offsets):
             if side in ('e', 'w'):
                 sx = (w / 2 - 0.01) if side == 'e' else (-w / 2 + 0.01)
                 sy = d * frac
                 ctx.add(L.box(f'{bid}_door_frame_{idx}', _vadd(at, (sx, sy, dh / 2 + 0.01)),
-                              (0.09, dw + 0.08, dh + 0.05), mats['frame'], bevel=0.004), bid, f'{bid}.door')
+                              (0.09, dw + 0.08, dh + 0.05), mats['door_jamb'], bevel=0.004), bid, f'{bid}.door')
                 ctx.add(L.box(f'{bid}_door_leaf_{idx}', _vadd(at, (sx + (0.02 if side == 'e' else -0.02), sy, dh / 2 + 0.01)),
-                              (0.07, dw, dh), mats['interior_dark'], bevel=0.003), bid, f'{bid}.door')
+                              (0.07, dw, dh), mats['door_leaf'], bevel=0.003), bid, f'{bid}.door')
             else:
                 sy = (d / 2 - 0.01) if side == 'n' else (-d / 2 + 0.01)
                 sx = w * frac
                 ctx.add(L.box(f'{bid}_door_frame_{idx}', _vadd(at, (sx, sy, dh / 2 + 0.01)),
-                              (dw + 0.08, 0.09, dh + 0.05), mats['frame'], bevel=0.004), bid, f'{bid}.door')
+                              (dw + 0.08, 0.09, dh + 0.05), mats['door_jamb'], bevel=0.004), bid, f'{bid}.door')
                 ctx.add(L.box(f'{bid}_door_leaf_{idx}', _vadd(at, (sx, sy + (0.02 if side == 'n' else -0.02), dh / 2 + 0.01)),
-                              (dw, 0.07, dh), mats['interior_dark'], bevel=0.003), bid, f'{bid}.door')
+                              (dw, 0.07, dh), mats['door_leaf'], bevel=0.003), bid, f'{bid}.door')
 
 
 def _build_rebar_cage(ctx, bid, at, p, mats):
@@ -1015,13 +1019,22 @@ def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
                 sx = d_sgn * (L_len / 2 - wt - step_d * (k + 0.5) - 0.02)
                 ctx.add(L.box(f'{bid}_step_{d_sgn}_{k}', _vadd(at, (sx, 0, bt + sh_k / 2)), (step_d - 0.04, in_w - 0.06, sh_k), mats['pool_tile'], bevel=0.006), bid, f'{bid}.steps')
     if p.get('end_cradles'):
-        c_len, c_bot, c_side, c_h = min(1.6, L_len * 0.14), 0.42, 0.28, H + 0.16
+        c_len = max(1.8, min(2.6, L_len * 0.18))
+        c_wall = max(0.95, c_len * 0.46)
+        c_bot, c_side, c_h = 0.62, 0.42, H + 0.22
+        span_y = W + 2 * c_side
         for end_tag, sx in (('w', -1), ('e', 1)):
-            ex = sx * (L_len / 2 - c_len / 2 + 0.14)
-            ctx.add(L.box(f'{bid}_cradle_bot_{end_tag}', _vadd(at, (ex, 0.0, -c_bot / 2)), (c_len, W + 2 * c_side, c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
-            for s_tag, sy in (('s', -1), ('n', 1)):
-                ctx.add(L.box(f'{bid}_cradle_{s_tag}_{end_tag}', _vadd(at, (ex, sy * (W / 2 + c_side / 2), c_h / 2 - c_bot / 2)), (c_len, c_side, c_h + c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
-            ctx.add(L.box(f'{bid}_cradle_cap_{end_tag}', _vadd(at, (sx * (L_len / 2 + 0.14), 0.0, c_h / 2 - c_bot / 2)), (0.28, W + 2 * c_side, c_h + c_bot), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
+            ex = sx * (L_len / 2 + 0.25 - c_len / 2)
+            wx = sx * (L_len / 2 + 0.25 - c_wall / 2)
+            ctx.add(L.box(f'{bid}_cradle_bot_{end_tag}', _vadd(at, (ex, 0.0, -c_bot / 2 + 0.09)), (c_len, span_y, c_bot + 0.18), mats['concrete'], bevel=0.02), bid, f'{bid}.rim')
+            ctx.add(L.box(f'{bid}_cradle_wall_{end_tag}', _vadd(at, (wx, 0.0, (c_h - c_bot) / 2)), (c_wall, span_y, c_h + c_bot), mats['concrete'], bevel=0.02), bid, f'{bid}.rim')
+            # Stepped 45-degree haunch fillet between outer wall and inner bearing toe
+            h_span = max(0.25, c_len - c_wall)
+            for k in range(3):
+                frac = (k + 0.5) / 3.0
+                hx = sx * (L_len / 2 + 0.25 - c_wall - h_span * (1.0 - frac) * 0.5)
+                hz = 0.18 + h_span * frac * 0.5
+                ctx.add(L.box(f'{bid}_cradle_haunch_{end_tag}_{k}', _vadd(at, (hx, 0.0, hz)), (h_span * (1.0 - frac), span_y - 0.02, h_span / 3.0 + 0.04), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
     if p.get('coping', True):
         _pool_coping(ctx, bid, at, (L_len, W, H), mats, all_blocks)
 

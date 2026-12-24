@@ -321,6 +321,7 @@ REGISTRY: dict[str, Block] = {
                 'size': Param('vec3', [3.2, 2.6, 1.6], help='Width, depth, height (m)'),
                 'door': Param('bool', True, help='Include access door opening'),
             'door_side': Param('str', 'e', choices=('e', 'w', 'n', 's'), help='Roof-deck facing side for access door(s)'),
+                'door_offset': Param('float', 0.0, min=-0.38, max=0.38, help='Horizontal offset fraction of door along its face'),
             'doors': Param('int', 1, min=1, max=2, help='Number of rooftop access doors (1 or 2)'),
                 'window_w': Param('float', 0.0, 0.0, 0.95, help='Glazed share of the front (-y) wall, 0 = small window'),
                 'window': Param('bool', True, help='Include front recessed window'),
@@ -707,7 +708,7 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     return out
 
 
-FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'small', 'wall')
+FACE_STYLES = ('balcony', 'window', 'louver', 'tall', 'narrow', 'small', 'wall')
 
 
 def _bad_faces(value, styled):

@@ -535,7 +535,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   }
   if (lighting.fill || preset.fill) {
     const fillCfg = { ...(lighting.fill || {}), ...(preset.fill || {}) };
-    const fill = new T.DirectionalLight(fillCfg.color || 0xeef3f8, fillCfg.intensity ?? 0.55);
+    const fill = new T.DirectionalLight(fillCfg.color || 0xeef3f8, Math.max(0.72, fillCfg.intensity ?? 0.72));
     const fp = lighting.fill.position_yup || [-14, 12, -10];
     fill.position.set(fp[0], fp[1], fp[2]);
     scene.add(fill);
@@ -638,7 +638,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   const camera = new T.PerspectiveCamera(25, w / h, 0.1, 2000);
   if (!options.paritySpheres) {
     // Architectural maquette studio cyclorama floor: subtle grid + soft contact shadows
-    if (lighting.studio_grid !== false && preset.studio_grid !== false) {
+    if (lighting.studio_grid === true || preset.studio_grid === true) {
       try {
         const gridMat = studioGrid(T, lighting.grid_color || '#c9c3b6', lighting.grid_cell ?? 8.5, lighting.grid_strength ?? 0.5);
         const gridPlane = new T.Mesh(new T.PlaneGeometry(260, 260), gridMat);

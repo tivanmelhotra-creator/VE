@@ -27,7 +27,7 @@ function vadd(a, b) {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 
-function cornerSigns(code) {
+function cornerSigns(code = '') {
   return [code.includes('+x') ? 1 : -1, code.includes('+y') ? 1 : -1];
 }
 
@@ -55,7 +55,8 @@ function makePalette(T, look = {}) {
   const concMaps = makeConcreteMaps(T, '#c1bbaf', { size: 256, repeat: [2, 2], seed: 11 });
   const slabMaps = makeConcreteMaps(T, '#b7b0a3', { size: 256, repeat: [3, 3], seed: 23 });
   const plinthMaps = makeConcreteMaps(T, '#b0aa9e', { size: 256, repeat: [4, 4], seed: 31 });
-  const woodMaps = makeWoodDeckMaps(T, '#b0906f', { size: 256, repeat: [3, 3], planks: 12, seed: 37 });
+  const woodMaps = makeWoodDeckMaps(T, '#d9c5a9', { size: 256, repeat: [2, 2], planks: 3, seed: 37 });
+  const louverWoodMaps = makeWoodDeckMaps(T, '#a57140', { size: 256, repeat: [4, 4], planks: 14, seed: 41 });
   const metalMaps = makeBrushedMetalMaps(T, { size: 128, repeat: [2, 2], seed: 53 });
   const waterMaps = makeWaterRippleMaps(T, { size: 256, repeat: [3, 1.5], seed: 71 });
   const causticsTex = makeCausticsTexture(T, { size: 256, repeat: [2, 1], cells: 7, seed: 97 });
@@ -97,11 +98,11 @@ function makePalette(T, look = {}) {
       metalness: 0.0,
     }),
     steel: new T.MeshStandardMaterial({
-      color: new T.Color('#6a7780'),
+      color: new T.Color('#cfd4d9'),
       roughnessMap: metalMaps.roughnessMap,
       bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.008,
-      roughness: 0.42,
+      bumpScale: 0.010,
+      roughness: 0.24,
       metalness: 0.84,
     }),
     rebar: new T.MeshStandardMaterial({
@@ -161,9 +162,18 @@ function makePalette(T, look = {}) {
       color: new T.Color('#ffffff'),
       map: woodMaps.map,
       bumpMap: woodMaps.bumpMap,
-      bumpScale: 0.032,
+      bumpScale: 0.022,
       roughnessMap: woodMaps.roughnessMap,
-      roughness: 0.85,
+      roughness: 0.82,
+      metalness: 0.0,
+    }),
+    louver_wood: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: louverWoodMaps.map,
+      bumpMap: louverWoodMaps.bumpMap,
+      bumpScale: 0.035,
+      roughnessMap: louverWoodMaps.roughnessMap,
+      roughness: 0.72,
       metalness: 0.0,
     }),
     acrylic: phys('#d4f1fa', {
@@ -184,28 +194,28 @@ function makePalette(T, look = {}) {
       emissive: new T.Color('#1da4e6'),
       emissiveIntensity: mood === 'night' ? 0.95 : (mood === 'twilight' ? 0.78 : (mood === 'golden_hour' ? 0.55 : 0.45)),
     }),
-    water: phys('#ffffff', {
+    water: phys('#52a4b5', {
       map: waterMaps.map,
       bumpMap: waterMaps.bumpMap,
-      bumpScale: 0.12,
-      roughness: 0.04,
-      metalness: 0.05,
+      bumpScale: 0.14,
+      roughness: 0.12,
+      metalness: 0.02,
       ior: 1.333,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.10,
       transparent: true,
-      opacity: 0.54,
-      envMapIntensity: 1.45,
+      opacity: 0.64,
+      envMapIntensity: 0.68,
       emissive: new T.Color('#18b6d6'),
       emissiveIntensity: mood === 'night' ? 0.42 : (mood === 'twilight' ? 0.30 : (mood === 'golden_hour' ? 0.08 : 0.0)),
       side: T.DoubleSide,
       depthWrite: false,
     }),
-    water_volume: phys('#4a9aab', {
-      roughness: 0.08,
+    water_volume: phys('#2e7f91', {
+      roughness: 0.10,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.50,
       envMapIntensity: 1.05,
       emissive: new T.Color('#15a8cc'),
       emissiveIntensity: mood === 'night' ? 0.62 : (mood === 'twilight' ? 0.46 : (mood === 'golden_hour' ? 0.14 : 0.0)),
@@ -221,6 +231,8 @@ function makePalette(T, look = {}) {
       side: T.DoubleSide,
     }),
     neoprene: mat('#1f2328', 0.88, 0.05),
+    door_leaf: mat('#aba69d', 0.78, 0.04),
+    door_jamb: mat('#8b867d', 0.85, 0.02),
     teal_steel: new T.MeshStandardMaterial({
       color: new T.Color('#0a8a77'),
       roughnessMap: metalMaps.roughnessMap,
@@ -563,7 +575,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         const winMat = p.interior_rooms === 'off' ? mats.glass
           : (p.interior_rooms === 'warm' ? mats.interior_glass_warm
             : (p.interior_rooms === 'day' ? mats.interior_glass_day : mats.interior_glass));
-        const frameMat = p.frame_material === 'wood' ? mats.wood
+        const frameMat = p.frame_material === 'wood' ? mats.louver_wood
           : (p.frame_material === 'bronze' ? mats.wood : mats.frame);
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
         const styles = parseFaceStyles(p.face_styles);
@@ -987,18 +999,21 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
     const count = Math.max(1, Math.min(2, Math.round(p.doors || 1)));
     const dw = Math.min(0.88, ((side === 'e' || side === 'w') ? d : w) * 0.24);
     const dh = Math.min(2.05, h * 0.80);
-    const offsets = count === 2 ? [-0.26, 0.24] : [0.0];
+    const baseOff = Number(p.door_offset || 0.0);
+    const offsets = count === 2 ? [-0.26, 0.24] : [baseOff];
     offsets.forEach((frac, idx) => {
       if (side === 'e' || side === 'w') {
-        const sx = side === 'e' ? (w / 2 - 0.01) : (-w / 2 + 0.01);
+        const sg = side === 'e' ? 1 : -1;
+        const sx = sg * (w / 2 + 0.005);
         const sy = d * frac;
-        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [0.09, dw + 0.08, dh + 0.05], mats.frame), bid, `${bid}.door`);
-        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx + (side === 'e' ? 0.02 : -0.02), sy, dh / 2 + 0.01]), [0.07, dw, dh], mats.interior_dark), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [0.10, dw + 0.14, dh + 0.08], mats.door_jamb), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx + sg * 0.03, sy, dh / 2 + 0.01]), [0.06, dw, dh], mats.door_leaf), bid, `${bid}.door`);
       } else {
-        const sy = side === 'n' ? (d / 2 - 0.01) : (-d / 2 + 0.01);
+        const sg = side === 'n' ? 1 : -1;
+        const sy = sg * (d / 2 + 0.005);
         const sx = w * frac;
-        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [dw + 0.08, 0.09, dh + 0.05], mats.frame), bid, `${bid}.door`);
-        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx, sy + (side === 'n' ? 0.02 : -0.02), dh / 2 + 0.01]), [dw, 0.07, dh], mats.interior_dark), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [dw + 0.14, 0.10, dh + 0.08], mats.door_jamb), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx, sy + sg * 0.03, dh / 2 + 0.01]), [dw, 0.06, dh], mats.door_leaf), bid, `${bid}.door`);
       }
     });
   }
@@ -1530,20 +1545,38 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
 
   // Optional 3-sided concrete U-cradle saddles at both ends (bottom + end cap + front/back lateral restraint cheeks)
   if (p.end_cradles) {
-    const cLen = Math.min(1.6, L * 0.14);
-    const cBot = 0.42;
-    const cSide = 0.28;
-    const cH = H + 0.16;
+    const cLen = Math.max(1.8, Math.min(2.6, L * 0.18));
+    const cWall = Math.max(0.95, cLen * 0.46);
+    const cBot = 0.62;
+    const cSide = 0.42;
+    const cH = H + 0.22;
+    const spanY = W + 2 * cSide;
     for (const [endTag, sx] of [['w', -1], ['e', 1]]) {
-      const ex = sx * (L / 2 - cLen / 2 + 0.14);
-      // Bottom concrete cradle beam under pool end
-      ctx.add(makeBox(T, `${bid}_cradle_bot_${endTag}`, vadd(at, [ex, 0, -cBot / 2]), [cLen, W + 2 * cSide, cBot], mats.concrete), bid, `${bid}.rim`);
-      // Front (-Y) and Back (+Y) lateral restraint cheeks preventing sideways drawer-slippage
-      for (const [sTag, sy] of [['s', -1], ['n', 1]]) {
-        ctx.add(makeBox(T, `${bid}_cradle_${sTag}_${endTag}`, vadd(at, [ex, sy * (W / 2 + cSide / 2), cH / 2 - cBot / 2]), [cLen, cSide, cH + cBot], mats.concrete), bid, `${bid}.rim`);
-      }
-      // Outer end concrete cap wall
-      ctx.add(makeBox(T, `${bid}_cradle_cap_${endTag}`, vadd(at, [sx * (L / 2 + 0.14), 0, cH / 2 - cBot / 2]), [0.28, W + 2 * cSide, cH + cBot], mats.concrete), bid, `${bid}.rim`);
+      // Sculptural L-shaped concrete saddle with 45-degree chamfered lower haunch (extruded along Y)
+      const xOut = sx * (L / 2 + 0.25);
+      const xIn = sx * (L / 2 + 0.25 - cLen);
+      const xNeck = sx * (L / 2 + 0.25 - cWall);
+      const zBot = -cBot;
+      const zHaunchTop = Math.min(H * 0.56, cLen - cWall + 0.35);
+      const zHaunchBot = 0.18;
+      const pts = sx < 0
+        ? [[xOut, zBot], [xIn, zBot], [xIn, zHaunchBot], [xNeck, zHaunchTop], [xNeck, cH], [xOut, cH]]
+        : [[xOut, zBot], [xOut, cH], [xNeck, cH], [xNeck, zHaunchTop], [xIn, zHaunchBot], [xIn, zBot]];
+      const shape = new T.Shape();
+      shape.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+      shape.closePath();
+      const geo = new T.ExtrudeGeometry(shape, { depth: spanY, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+      // Rotate from XY-extrude(+Z) into XZ-profile extruded along Y
+      geo.translate(0, 0, -spanY / 2);
+      geo.rotateX(Math.PI / 2);
+      // After rotateX(+pi/2): (x, y, z) -> (x, -z, y), so shape's y (which is Z) maps to +Z and extrude z maps to -Y
+      const mesh = new T.Mesh(geo, mats.concrete);
+      mesh.name = `${bid}_cradle_saddle_${endTag}`;
+      mesh.position.set(at[0], at[1], at[2]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      ctx.add(mesh, bid, `${bid}.rim`);
     }
   }
 

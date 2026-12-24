@@ -363,11 +363,16 @@ def check_architecture(rep, film):
                         f'storey_h={sh:.2f} is outside valid floor-to-floor range [1.2, 6.0]',
                         'set storey_h between 1.6 (maquette scale) and 4.2 (full scale)', measured=sh, limit=6.0)
             if z0 > 0.25:
+                def _support_z(o_entry, o_p, o_box):
+                    zs = [o_box[5]]
+                    if o_entry.get('type') == 'rc_building':
+                        zs.append(o_entry['at'][2] + blocks.rc_height(o_p))
+                    return zs
                 has_base = any(
                     o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
                     and _xy_overlap(box, o_box, tol=0.1)
-                    and abs(o_box[5] - z0) <= 0.35
-                    for o_entry, _, o_box in resolved
+                    and any(abs(sz - z0) <= 0.45 for sz in _support_z(o_entry, o_p, o_box))
+                    for o_entry, o_p, o_box in resolved
                 )
                 if not has_base:
                     rep.add('ARCH02', f'world.blocks.{bid}',
