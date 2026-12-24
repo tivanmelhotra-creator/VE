@@ -815,8 +815,11 @@ def _build_glazing_head(ctx, bid, at, p, mats):
 def _build_force_arrow(ctx, bid, at, p, mats):
     a, b = _vadd(at, p['a']), _vadd(at, p['b'])
     mat = mats['roles'][p['role']]
-    if p['form'] == 'flat':
-        arr = L.flat_arrow(f'{bid}_arr', a, b, 0.18 * p['thickness'], 0.05, mat)
+    if p.get('form', 'flat') != 'round':
+        arr = L.flat_arrow(
+            f'{bid}_arr', a, b, 0.18 * p['thickness'], max(0.04, 0.055 * p['thickness']),
+            mat, double_headed=bool(p.get('double_headed', False)),
+        )
         arr['ve_grow_x'] = 1
         ctx.add(arr, bid, f'{bid}.stem', f'{bid}.tip', annotation=True)
     else:

@@ -22,7 +22,7 @@ Step 3: declare your 3D world in `film.json` → `world.blocks` without writing 
 | `steel_jacket` | `column`=[0.0, -3.2, 0.0], `height`=3.4, `battens`=4 | `angles` `battens` `bolts` `base` | `base` `mid` `top` |
 | `x_brace` | `bay`=[[-3.6, -3.2], [-3.6, 0.0]], `z0`=0.0, `storeys`=2, `storey_h`=1.7 | `bars` `gussets` `posts` | `base` `mid` `top` |
 | `glazing_head` | `mode`=sliding, `width`=2.5 | `slab` `track` `pane` `strip` `cracks` | `head` `pane` `center` |
-| `force_arrow` | `a`=[3.6, -3.2, 4.5], `b`=[3.6, -3.2, 2.2], `role`=compression, `form`=round, `thickness`=1.0 | `stem` `tip` | `tail` `tip` `mid` |
+| `force_arrow` | `a`=[3.6, -3.2, 4.5], `b`=[3.6, -3.2, 2.2], `role`=compression, `form`=flat, `thickness`=1.0, `double_headed`=False | `stem` `tip` | `tail` `tip` `mid` |
 | `moment_ring` | `centre`=[0.0, 0.0, 2.0], `axis`=x, `radius`=0.46 | `ring` | `centre` |
 | `arc_ribbon` | `centre`=[-1.5, 1.5, 9.0], `radius`=3.4, `a0`=-45.0, `a1`=35.0 | `body` `head` | `centre` `tip` |
 | `map_pin` | `at`=[0.0, 0.0, 9.6], `foot_z`=8.5, `role`=restraint | `stem` `ball` | `head` `foot` |
@@ -58,7 +58,7 @@ Never guess their 3D position. After the cameras are solved:
 `PYTHONPATH=sdk python3 -m mograph.film ref-points projects/<id> --locate S02 --on tower.front --at 0.31,0.46 0.20,0.45`
 `--at` = spots on the reference image (arrow: tail then head; curve: 3+ spots). It prints the block to paste.
 `--on` only sets the depth of the tail: a 2-spot arrow or bar drawn along x, y or z is put on that axis by itself.
-Any block can take `"shots": ["S02"]`, which shows it in those shots only.
+Use default `form=flat` (extruded 2D block arrows, optional `double_headed=true`), not cylindrical/conical arrows. Any block can take `"shots": ["S02"]`, showing it in those shots only.
 
 ## One good example
 ```json

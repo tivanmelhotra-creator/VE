@@ -62,3 +62,5 @@ A busy photo background can be masked by hand with `<ref name>.mask.png` (white 
 
 ## Orthographic 5-view turnaround sheet
 `PYTHONPATH=sdk python3 -m mograph.film ortho-sheet projects/<id> [--ref ortho_ref.png]` renders zero-perspective FRONT/RIGHT/BACK/LEFT/TOP views at unified metric scale to verify proportions and hidden faces before perspective shots.
+## Mandatory pre-package visual check (even for `engine: blender`)
+Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Three.js (`ortho-sheet`, `match-refs`, and `sheet`) so zero shots are blocked by columns or misoriented.
