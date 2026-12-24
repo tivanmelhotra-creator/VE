@@ -1899,7 +1899,7 @@ function _slabShards2D(W, D, seed) {
   });
 }
 
-function _makeShardMesh(T, name, localPts, thickness, mat) {
+function _makeShardMesh(T, name, localPts, thickness, topMat, edgeMat) {
   const shape = new T.Shape();
   localPts.forEach(([x, y], idx) => {
     if (idx === 0) shape.moveTo(x, y);
@@ -1909,12 +1909,32 @@ function _makeShardMesh(T, name, localPts, thickness, mat) {
   const geo = new T.ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: true,
-    bevelThickness: 0.025,
-    bevelSize: 0.02,
+    bevelThickness: 0.03,
+    bevelSize: 0.025,
     bevelSegments: 1,
   });
-  // Center extrusion in Z around 0
   geo.translate(0, 0, -thickness * 0.5);
+  // Material 0 = top/bottom slab face, Material 1 = raw crushed concrete fracture edge
+  const mesh = new T.Mesh(geo, [topMat.clone(), edgeMat.clone()]);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function _makeRubbleChunkMesh(T, name, radius, seed, mat) {
+  // Irregular angular crushed concrete block (deformed low-poly icosahedron — chunky 3D mass, never a flat wafer)
+  const geo = new T.IcosahedronGeometry(radius, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+    // Deterministic displacement per vertex direction so shared vertices stay watertight
+    const key = Math.round(vx * 100) * 73856093 ^ Math.round(vy * 100) * 19349663 ^ Math.round(vz * 100) * 83492791 ^ (seed * 97);
+    const h = _fractureHash(key);
+    const sc = 0.72 + 0.52 * h;
+    pos.setXYZ(i, vx * sc * 1.15, vy * sc * 1.05, vz * sc * 0.68);
+  }
+  geo.computeVertexNormals();
   const mesh = new T.Mesh(geo, mat.clone());
   mesh.name = name;
   mesh.castShadow = true;
@@ -1926,7 +1946,7 @@ function buildFractureTower(T, ctx, bid, at, p, mats) {
   const [W, D] = p.footprint || [10.0, 10.0];
   const storeys = Math.max(2, Math.round(p.storeys ?? 8));
   const sh = Number(p.storey_h ?? 3.1);
-  const slabT = 0.36, colW = 0.44;
+  const slabT = 0.42, colW = 0.52;
   const colH = Math.max(0.4, sh - slabT);
   const hw = W * 0.5, hd = D * 0.5;
   const colOffs = [
@@ -1936,60 +1956,100 @@ function buildFractureTower(T, ctx, bid, at, p, mats) {
     [ hw - colW * 0.65,  hd - colW * 0.65],
   ];
 
+  // Raw crushed concrete material (high roughness, zero plastic sheen) for broken edges & rubble
+  const crushedMat = new T.MeshStandardMaterial({
+    color: 0x8d8880,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const heavyConcMat = new T.MeshStandardMaterial({
+    color: 0xb4afa5,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+
   for (let s = 0; s < storeys; s++) {
     const zBase = s * sh;
     const zSlab = zBase + sh - slabT * 0.5;
     const zCol = zBase + colH * 0.5;
     const shards = _slabShards2D(W, D, s + 1);
 
-    // 5 irregular jagged concrete floor slab shards per storey
+    // 1. Solid central reinforced concrete core (no hollow shell!)
+    const coreGrp = new T.Group();
+    coreGrp.name = `${bid}_s${s}_core`;
+    coreGrp.position.set(at[0], at[1], at[2] + zCol);
+    const coreW = W * 0.34, coreD = D * 0.34;
+    coreGrp.add(makeBox(T, `${bid}_core_b_${s}`, [0, 0, 0], [coreW, coreD, colH * 0.98], crushedMat));
+    ctx.add(coreGrp, bid, `${bid}.${s}`, `${bid}.s${s}_core`, `${bid}.core`);
+
+    // 2. 5 thick polygonal concrete floor slab shards + 3 chunky Stage-2 rubble children per shard
     for (let k = 0; k < shards.length; k++) {
       const shd = shards[k];
       const grp = new T.Group();
       grp.name = `${bid}_s${s}_sh${k}`;
       grp.position.set(at[0] + shd.cx, at[1] + shd.cy, at[2] + zSlab);
-      const slabMat = k === 0 ? mats.slab : mats.concrete;
-      grp.add(_makeShardMesh(T, `${bid}_slab_${s}_${k}`, shd.pts, slabT, slabMat));
-      // Broken dark-steel rebar stubs sticking slightly out of fracture edge on outer shards
+      const topMat = k === 0 ? mats.slab : heavyConcMat;
+      grp.add(_makeShardMesh(T, `${bid}_slab_${s}_${k}`, shd.pts, slabT, topMat, crushedMat));
+      // Thick spandrel edge rib + broken rebar stubs on outer shards
       if (k > 0) {
         const [px, py] = shd.pts[0];
-        const stub = makeBox(T, `${bid}_reb_${s}_${k}`, [px * 0.45, py * 0.45, 0], [0.55, 0.045, 0.045], mats.steel);
+        const stub = makeBox(T, `${bid}_reb_${s}_${k}`, [px * 0.42, py * 0.42, 0], [0.62, 0.05, 0.05], mats.steel);
         stub.rotation.z = k * 1.15;
         grp.add(stub);
       }
       ctx.add(grp, bid, `${bid}.${s}`, `${bid}.s${s}_sh${k}`, `${bid}.shards`);
+
+      // 3 chunky 3D concrete rubble chunks that replace this shard upon high-speed ground/rubble impact
+      for (let r = 0; r < 3; r++) {
+        const rGrp = new T.Group();
+        rGrp.name = `${bid}_s${s}_sh${k}_r${r}`;
+        rGrp.position.set(at[0] + shd.cx, at[1] + shd.cy, at[2] + zSlab);
+        const rad = 0.65 + 0.38 * _fractureHash((s + 1) * 97 + k * 17 + r * 7);
+        rGrp.add(_makeRubbleChunkMesh(T, `${bid}_rub_${s}_${k}_${r}`, rad, s * 31 + k * 7 + r, r % 2 === 0 ? crushedMat : heavyConcMat));
+        // Secondary gravel sub-chunk attached so each rubble piece reads as broken masonry/concrete
+        const sub = _makeRubbleChunkMesh(T, `${bid}_rubs_${s}_${k}_${r}`, rad * 0.55, s * 53 + k * 11 + r, crushedMat);
+        sub.position.set(rad * 0.52, -rad * 0.3, -rad * 0.15);
+        rGrp.add(sub);
+        ctx.add(rGrp, bid, `${bid}.${s}`, `${bid}.s${s}_sh${k}_r${r}`, `${bid}.rubble`);
+      }
     }
 
-    // 4 independent slender structural corner columns per storey (snap & tumble separately)
+    // 3. 4 heavy reinforced concrete corner columns + spandrel wall aprons
     for (let c = 0; c < 4; c++) {
       const [ox, oy] = colOffs[c];
       const cGrp = new T.Group();
       cGrp.name = `${bid}_s${s}_col${c}`;
       cGrp.position.set(at[0] + ox, at[1] + oy, at[2] + zCol);
-      cGrp.add(makeBox(T, `${bid}_cbody_${s}_${c}`, [0, 0, 0], [colW, colW, colH], mats.concrete));
-      // Subtle recessed dark-glass spandrel fin attached to column for intact building readability
+      cGrp.add(makeBox(T, `${bid}_cbody_${s}_${c}`, [0, 0, 0], [colW, colW, colH], heavyConcMat));
+      // Thick concrete parapet/spandrel bands + recessed dark glass so intact building reads as solid heavy masonry
       const sx = ox > 0 ? -1 : 1, sy = oy > 0 ? -1 : 1;
-      cGrp.add(makeBox(T, `${bid}_cglz_${s}_${c}`, [sx * (W * 0.19), sy * 0.12, 0], [W * 0.36, 0.05, colH * 0.88], mats.glass));
-      cGrp.add(makeBox(T, `${bid}_cglz2_${s}_${c}`, [sx * 0.12, sy * (D * 0.19), 0], [0.05, D * 0.36, colH * 0.88], mats.glass));
+      cGrp.add(makeBox(T, `${bid}_csp1_${s}_${c}`, [sx * (W * 0.21), sy * 0.08, -colH * 0.36], [W * 0.40, 0.22, colH * 0.26], heavyConcMat));
+      cGrp.add(makeBox(T, `${bid}_csp2_${s}_${c}`, [sx * 0.08, sy * (D * 0.21), -colH * 0.36], [0.22, D * 0.40, colH * 0.26], heavyConcMat));
+      cGrp.add(makeBox(T, `${bid}_cglz_${s}_${c}`, [sx * (W * 0.20), sy * 0.14, colH * 0.12], [W * 0.38, 0.05, colH * 0.68], mats.glass));
+      cGrp.add(makeBox(T, `${bid}_cglz2_${s}_${c}`, [sx * 0.14, sy * (D * 0.20), colH * 0.12], [0.05, D * 0.38, colH * 0.68], mats.glass));
       ctx.add(cGrp, bid, `${bid}.${s}`, `${bid}.s${s}_col${c}`, `${bid}.columns`);
     }
   }
 
-  // 6 soft translucent low-lying concrete dust plumes (hidden at rest via scale=0.001, billow on impact)
+  // 10 layered matte concrete dust clouds billowing out from the crushing footprint
   const dustMat = new T.MeshLambertMaterial({
-    color: 0xa69f94,
-    emissive: 0x2a2722,
+    color: 0xa39c90,
+    emissive: 0x292620,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.32,
     depthWrite: false,
   });
   const dustRing = [
-    [ W * 0.35, -D * 0.25, 0.8],
-    [ W * 0.55,  D * 0.20, 1.0],
-    [-W * 0.20,  D * 0.45, 0.9],
-    [-W * 0.45, -D * 0.30, 0.8],
-    [ W * 0.10,  D * 0.05, 1.2],
-    [ W * 0.72,  D * 0.00, 0.9],
+    [ W * 0.32, -D * 0.28, 0.9],
+    [ W * 0.48,  D * 0.18, 1.1],
+    [-W * 0.24,  D * 0.42, 1.0],
+    [-W * 0.44, -D * 0.26, 0.9],
+    [ W * 0.08,  D * 0.04, 1.6],
+    [ W * 0.58, -D * 0.04, 1.0],
+    [-W * 0.06, -D * 0.48, 1.0],
+    [ W * 0.26,  D * 0.44, 1.2],
+    [-W * 0.42,  D * 0.20, 1.1],
+    [ W * 0.00,  D * 0.00, 2.4],
   ];
   for (let d = 0; d < dustRing.length; d++) {
     const [dx, dy, dz] = dustRing[d];
@@ -1997,11 +2057,11 @@ function buildFractureTower(T, ctx, bid, at, p, mats) {
     dGrp.name = `${bid}_dust_${d}`;
     dGrp.position.set(at[0] + dx, at[1] + dy, at[2] + dz);
     const puffs = [
-      [0, 0, 0, 1.45, 0.52],
-      [0.95, 0.45, 0.25, 1.15, 0.48],
-      [-0.85, 0.55, 0.20, 1.05, 0.50],
-      [0.40, -0.85, 0.30, 1.10, 0.45],
-      [-0.45, -0.50, 0.55, 0.95, 0.55],
+      [0, 0, 0, 1.55, 0.55],
+      [1.05, 0.45, 0.25, 1.25, 0.50],
+      [-0.90, 0.55, 0.22, 1.15, 0.52],
+      [0.42, -0.90, 0.32, 1.15, 0.48],
+      [-0.45, -0.50, 0.65, 1.05, 0.58],
     ];
     for (let j = 0; j < puffs.length; j++) {
       const [px, py, pz, rad, zSquash] = puffs[j];

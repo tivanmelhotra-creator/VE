@@ -274,25 +274,28 @@ def solve_fracture_collapse(
     footprint=(10.0, 10.0),
     base_z=0.0,
     fail_storey=1,
-    lean_dir=(1.0, 0.25),
+    lean_dir=(1.0, 0.22),
 ):
-    """Simulate authentic building demolition in MuJoCo:
-      - 5 irregular jagged polygonal concrete slab shards per storey (exact convex mesh collision)
-      - 4 independent slender structural corner columns per storey (buckle, snap & tumble)
-      - 6 concrete dust cloud plumes triggered by floor-slab impacts (scale, loc, ghost)
-
-    Returns dict keyed by sub-node suffix:
-      - `f's{s}_sh{k}'`  -> {'loc': [...], 'rot_x': [...], 'rot_y': [...], 'rot_z': [...]}
-      - `f's{s}_col{c}'` -> {'loc': [...], 'rot_x': [...], 'rot_y': [...], 'rot_z': [...]}
-      - `f'dust_{d}'`    -> {'loc': [...], 'scale': [...], 'ghost': [...]}
+    """Two-stage heavy reinforced-concrete demolition in MuJoCo:
+      Stage 1: Overdamped (zero plastic bounce, high friction) progressive pancake collapse of:
+        - Central reinforced concrete core blocks (`s{s}_core`)
+        - 5 thick irregular polygonal floor slab shards (`s{s}_sh{k}`)
+        - 4 heavy reinforced concrete corner columns (`s{s}_col{c}`)
+      Stage 2 (Secondary Impact Shattering):
+        - When any falling floor slab hits the ground or lower rubble pile hard, it shatters at
+          the exact impact frame (`visible: 1 -> 0`) into 3 chunky 3D concrete rubble blocks
+          (`s{s}_sh{k}_r{0..2}`, `visible: 0 -> 1`) simulated in MuJoCo with heavy dead-thud friction,
+          forming a dense, realistic concrete rubble mound right around the building footprint.
+      Dust: 10 layered concrete dust plumes triggered progressively by floor impacts.
     """
     n_frames = max(2, int(n_frames))
     count = max(2, int(count))
     fail_storey = max(0, min(count - 2, int(fail_storey)))
     w, d = float(footprint[0]), float(footprint[1])
     hw, hd = w * 0.5, d * 0.5
-    slab_t, col_w = 0.36, 0.44
+    slab_t, col_w = 0.42, 0.52
     col_h = max(0.4, float(storey_h) - slab_t)
+    core_w, core_d = w * 0.34, d * 0.34
     col_offs = [
         (-hw + col_w * 0.65, -hd + col_w * 0.65),
         ( hw - col_w * 0.65, -hd + col_w * 0.65),
@@ -303,71 +306,56 @@ def solve_fracture_collapse(
     norm = math.hypot(lx, ly) or 1.0
     lx, ly = lx / norm, ly / norm
 
-    # Helper to build dust plume tracks given impact frame
     def _build_dust(impact_frame):
         dust_out = {}
         dirs = [
-            ( 0.85, -0.50, 0.35),
-            ( 1.00,  0.40, 0.45),
-            (-0.35,  0.90, 0.40),
-            (-0.80, -0.55, 0.30),
-            ( 0.25,  0.15, 0.70),
-            ( 1.15,  0.05, 0.35),
+            ( 0.65, -0.55, 0.30), ( 0.80,  0.35, 0.38), (-0.40,  0.75, 0.35),
+            (-0.70, -0.45, 0.28), ( 0.20,  0.12, 0.65), ( 0.90, -0.05, 0.32),
+            (-0.10, -0.80, 0.30), ( 0.45,  0.70, 0.36), (-0.72,  0.35, 0.34),
+            ( 0.05,  0.05, 0.85),
         ]
         for idx_d, (dx, dy, dz) in enumerate(dirs):
             delay = int(idx_d * 2)
             locs, scales, ghosts = [], [], []
             for f in range(n_frames):
-                u = (f - (impact_frame + delay)) / max(1.0, float(fps) * 1.6)
+                u = (f - (impact_frame + delay)) / max(1.0, float(fps) * 1.9)
                 if u <= 0.0:
                     locs.append((0.0, 0.0, 0.0))
                     scales.append(0.001)
                     ghosts.append(0.0)
                 else:
-                    eu = 1.0 - math.exp(-2.6 * u)
-                    locs.append((dx * 4.2 * eu, dy * 4.2 * eu, dz * 3.8 * eu))
-                    scales.append(0.15 + (3.2 + 0.35 * (idx_d % 3)) * eu)
-                    # Rapid billow up to 0.72 opacity, then gentle settle to 0.36
-                    g = min(0.34, u * 1.4) * (1.0 - 0.48 * min(1.0, max(0.0, (u - 0.35) / 1.4)))
+                    eu = 1.0 - math.exp(-2.2 * u)
+                    locs.append((dx * 3.8 * eu, dy * 3.8 * eu, dz * 3.4 * eu))
+                    scales.append(0.25 + (3.4 + 0.4 * (idx_d % 3)) * eu)
+                    g = min(0.42, u * 1.6) * (1.0 - 0.42 * min(1.0, max(0.0, (u - 0.45) / 1.6)))
                     ghosts.append(max(0.0, min(1.0, g)))
             dust_out[f'dust_{idx_d}'] = {'loc': locs, 'scale': scales, 'ghost': ghosts}
         return dust_out
 
     if _mj is None:
+        # Fallback if MuJoCo unavailable
         out = {}
         for s in range(count):
+            out[f's{s}_core'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
             shards = slab_shards_2d(w, d, s + 1)
-            for k, (cx, cy, _) in enumerate(shards):
-                key = f's{s}_sh{k}'
-                out[key] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []}
-                for f in range(n_frames):
-                    t = f / float(fps)
-                    if s < fail_storey:
-                        out[key]['loc'].append((0.0, 0.0, 0.0))
-                        out[key]['rot_x'].append(0.0); out[key]['rot_y'].append(0.0); out[key]['rot_z'].append(0.0)
-                    else:
-                        te = max(0.0, t - 0.05 * (s - fail_storey))
-                        out[key]['loc'].append((cx * 0.35 * te * te + lx * 1.4 * te * te, cy * 0.35 * te * te, -min(s * storey_h, 0.5 * 9.81 * te * te)))
-                        out[key]['rot_x'].append(cy * 0.25 * te * te); out[key]['rot_y'].append(cx * 0.25 * te * te); out[key]['rot_z'].append(0.2 * te * te)
-            for c, (ox, oy) in enumerate(col_offs):
-                key = f's{s}_col{c}'
-                out[key] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []}
-                for f in range(n_frames):
-                    t = f / float(fps)
-                    if s < fail_storey:
-                        out[key]['loc'].append((0.0, 0.0, 0.0))
-                        out[key]['rot_x'].append(0.0); out[key]['rot_y'].append(0.0); out[key]['rot_z'].append(0.0)
-                    else:
-                        te = max(0.0, t - 0.04 * (s - fail_storey))
-                        out[key]['loc'].append((ox * 0.5 * te * te, oy * 0.5 * te * te, -min(s * storey_h, 0.5 * 9.81 * te * te)))
-                        out[key]['rot_x'].append(oy * 0.4 * te * te); out[key]['rot_y'].append(-ox * 0.4 * te * te); out[key]['rot_z'].append(0.3 * te * te)
-        out.update(_build_dust(int(fps * 0.7)))
+            for k in range(len(shards)):
+                out[f's{s}_sh{k}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
+                for r in range(3):
+                    out[f's{s}_sh{k}_r{r}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames, 'visible': [0] * n_frames}
+            for c in range(4):
+                out[f's{s}_col{c}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
+        out.update(_build_dust(int(fps * 0.6)))
         return out
 
+    # ---------------- STAGE 1: Heavy Overdamped Pancake Collapse ----------------
     assets_xml = []
     bodies_xml = []
     init_pos = {}
     keys_order = []
+    shard_meta = {}  # key -> (s, k, cx, cy, z_slab)
+
+    # Heavy dead-thud concrete contact parameters (overdamped -> zero plastic bounce!)
+    CONC_CONTACT = 'friction="0.98 0.08 0.02" solref="0.045 1.65" solimp="0.88 0.96 0.008"'
 
     for s in range(count):
         z_base = float(base_z) + s * float(storey_h)
@@ -375,12 +363,33 @@ def solve_fracture_collapse(
         z_col = z_base + col_h * 0.5
         shards = slab_shards_2d(w, d, s + 1)
 
-        # 5 jagged convex polygonal slab shards
+        # Central reinforced concrete core
+        ckey = f's{s}_core'
+        keys_order.append(ckey)
+        init_pos[ckey] = (0.0, 0.0, z_col)
+        if s < fail_storey:
+            bodies_xml.append(
+                f'    <body name="b_{ckey}" pos="0 0 {z_col:.4f}">'
+                f'<geom type="box" size="{core_w * 0.5:.4f} {core_d * 0.5:.4f} {col_h * 0.49:.4f}" {CONC_CONTACT}/>'
+                f'</body>'
+            )
+        else:
+            # Weakened core on fail_storey crushes downward to trigger vertical pancake collapse
+            cur_h = col_h * 0.30 if s == fail_storey else col_h * 0.96
+            cur_z = z_base + cur_h * 0.5 if s == fail_storey else z_col
+            bodies_xml.append(
+                f'    <body name="b_{ckey}" pos="0 0 {cur_z:.4f}">'
+                f'<freejoint name="j_{ckey}"/>'
+                f'<geom type="box" size="{core_w * 0.5:.4f} {core_d * 0.5:.4f} {cur_h * 0.5:.4f}" density="2400" {CONC_CONTACT}/>'
+                f'</body>'
+            )
+
+        # 5 jagged polygonal concrete slab shards
         for k, (cx, cy, local_pts) in enumerate(shards):
             key = f's{s}_sh{k}'
             keys_order.append(key)
             init_pos[key] = (cx, cy, z_slab)
-            # Build 3D prism vertices for MuJoCo convex hull mesh
+            shard_meta[key] = (s, k, cx, cy, z_slab)
             verts = []
             for vx, vy in local_pts:
                 verts.append(f'{vx:.4f} {vy:.4f} {-slab_t * 0.5:.4f}')
@@ -390,19 +399,18 @@ def solve_fracture_collapse(
             if s < fail_storey:
                 bodies_xml.append(
                     f'    <body name="b_{key}" pos="{cx:.4f} {cy:.4f} {z_slab:.4f}">'
-                    f'<geom type="mesh" mesh="{mname}" friction="0.85 0.02 0.01"/>'
+                    f'<geom type="mesh" mesh="{mname}" {CONC_CONTACT}/>'
                     f'</body>'
                 )
             else:
                 bodies_xml.append(
                     f'    <body name="b_{key}" pos="{cx:.4f} {cy:.4f} {z_slab:.4f}">'
                     f'<freejoint name="j_{key}"/>'
-                    f'<geom type="mesh" mesh="{mname}" density="2400" '
-                    f'friction="0.62 0.02 0.01" solref="0.016 0.85"/>'
+                    f'<geom type="mesh" mesh="{mname}" density="2400" {CONC_CONTACT}/>'
                     f'</body>'
                 )
 
-        # 4 slender structural corner columns
+        # 4 heavy corner columns
         for c, (ox, oy) in enumerate(col_offs):
             key = f's{s}_col{c}'
             keys_order.append(key)
@@ -410,29 +418,27 @@ def solve_fracture_collapse(
             if s < fail_storey:
                 bodies_xml.append(
                     f'    <body name="b_{key}" pos="{ox:.4f} {oy:.4f} {z_col:.4f}">'
-                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {col_h * 0.5:.4f}" friction="0.85 0.02 0.01"/>'
+                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {col_h * 0.49:.4f}" {CONC_CONTACT}/>'
                     f'</body>'
                 )
             else:
-                # Weak-side columns on fail_storey lose load capacity (shortened by 65% + slight outward tilt) -> natural eccentric buckling!
                 is_weak = (s == fail_storey and ox * lx + oy * ly > 0.0)
-                cur_ch = col_h * 0.35 if is_weak else col_h * 0.99
-                cur_z = z_base + cur_ch * 0.5 if is_weak else z_col
+                cur_ch = col_h * 0.25 if is_weak else (col_h * 0.45 if s == fail_storey else col_h * 0.98)
+                cur_z = z_base + cur_ch * 0.5 if s == fail_storey else z_col
                 bodies_xml.append(
                     f'    <body name="b_{key}" pos="{ox:.4f} {oy:.4f} {cur_z:.4f}">'
                     f'<freejoint name="j_{key}"/>'
-                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {cur_ch * 0.5:.4f}" density="2400" '
-                    f'friction="0.58 0.02 0.01" solref="0.016 0.85"/>'
+                    f'<geom type="box" size="{col_w * 0.5:.4f} {col_w * 0.5:.4f} {cur_ch * 0.5:.4f}" density="2400" {CONC_CONTACT}/>'
                     f'</body>'
                 )
 
-    xml = f"""<mujoco model="ve_jagged_fracture_collapse">
-  <option gravity="0 0 -9.81" timestep="0.00416667" integrator="implicitfast" iterations="50"/>
+    xml = f"""<mujoco model="ve_heavy_concrete_demolition">
+  <option gravity="0 0 -9.81" timestep="0.00416667" integrator="implicitfast" iterations="60"/>
   <asset>
 {chr(10).join(assets_xml)}
   </asset>
   <worldbody>
-    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="80 80 0.1" friction="0.80 0.03 0.01" solref="0.018 0.85"/>
+    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="80 80 0.1" {CONC_CONTACT}/>
 {chr(10).join(bodies_xml)}
   </worldbody>
 </mujoco>"""
@@ -441,39 +447,176 @@ def solve_fracture_collapse(
     data = _mj.MjData(model)
     _mj.mj_forward(model, data)
 
-    # Zero initial velocity (pure gravity collapse from rest!), tiny radial kick ONLY on weak-side buckling columns at fail_storey
+    # Gentle asymmetric buckle at fail_storey (heavy vertical pancake, NOT sideways explosion!)
     for c, (ox, oy) in enumerate(col_offs):
         if ox * lx + oy * ly > 0.0:
             jid = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_s{fail_storey}_col{c}')
             if jid >= 0:
                 vadr = model.jnt_dofadr[jid]
-                data.qvel[vadr + 0] = lx * 1.4
-                data.qvel[vadr + 1] = ly * 1.4
+                data.qvel[vadr + 0] = lx * 0.45
+                data.qvel[vadr + 1] = ly * 0.45
 
     out = {k: {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []} for k in keys_order}
     substeps = max(1, int(round((1.0 / float(fps)) / model.opt.timestep)))
     impact_frame = None
 
+    # Track shard vertical velocities & positions to detect high-energy concrete shattering impacts
+    prev_vz = {k: 0.0 for k in shard_meta}
+    shatter_events = {}  # shard_key -> (f_break, world_pos, world_vel)
+
     for f in range(n_frames):
         for key in keys_order:
             bid = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_BODY, f'b_{key}')
-            px, py, pz = data.xpos[bid]
+            px, py, pz = float(data.xpos[bid][0]), float(data.xpos[bid][1]), float(data.xpos[bid][2])
             ox, oy, oz = init_pos[key]
             qw_q, qx_q, qy_q, qz_q = data.xquat[bid]
             rx, ry, rz = _quat_to_euler_xyz(qw_q, qx_q, qy_q, qz_q)
-            out[key]['loc'].append((float(px - ox), float(py - oy), float(pz - oz)))
+            out[key]['loc'].append((px - ox, py - oy, pz - oz))
             out[key]['rot_x'].append(rx)
             out[key]['rot_y'].append(ry)
             out[key]['rot_z'].append(rz)
-            # Detect first significant concrete slab impact near ground/base to trigger dust plumes
-            if impact_frame is None and '_sh' in key and not key.startswith(f's0_'):
-                if pz < float(base_z) + float(storey_h) * 1.15 and (oz - pz) > 1.2:
-                    impact_frame = f
+
+            if key in shard_meta:
+                s_idx, k_idx, _, _, _ = shard_meta[key]
+                if s_idx >= fail_storey:
+                    jid = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_{key}')
+                    vz = float(data.qvel[model.jnt_dofadr[jid] + 2]) if jid >= 0 else 0.0
+                    vx = float(data.qvel[model.jnt_dofadr[jid] + 0]) if jid >= 0 else 0.0
+                    vy = float(data.qvel[model.jnt_dofadr[jid] + 1]) if jid >= 0 else 0.0
+                    # Detect first floor impact for dust trigger
+                    if impact_frame is None and (oz - pz) > 1.5 and (vz - prev_vz[key]) > 2.2:
+                        impact_frame = f
+                    # Secondary shattering trigger: slab dropped > 2.2m AND either slams hard (dvz > 2.8 m/s) or hits low rubble zone
+                    if key not in shatter_events and f > 3:
+                        dropped = oz - pz
+                        hard_slam = (prev_vz[key] < -2.2 and (vz - prev_vz[key]) > 1.4 and dropped > 1.1)
+                        low_crush = (dropped > 2.2 and pz < float(base_z) + 7.5)
+                        if hard_slam or low_crush:
+                            shatter_events[key] = (f, (px, py, max(float(base_z) + 0.65, pz)), (vx, vy, prev_vz[key]))
+                    prev_vz[key] = vz
         if f < n_frames - 1:
             for _ in range(substeps):
                 _mj.mj_step(model, data)
 
     if impact_frame is None:
-        impact_frame = max(4, int(fps * 0.65))
+        impact_frame = max(4, int(fps * 0.55))
+
+    # ---------------- STAGE 2: Secondary Impact Shattering into Heavy 3D Concrete Rubble ----------------
+    # Build a fast MuJoCo rubble-settle simulation for all shattered slab children
+    rubble_bodies_xml = []
+    rubble_keys = []
+    rubble_spawn = {}  # rkey -> (f_break, init_parent_pos, spawn_pos, spawn_vel)
+
+    for key, (s_idx, k_idx, cx, cy, z_slab) in shard_meta.items():
+        if key in shatter_events:
+            f_brk, (ix, iy, iz), (ivx, ivy, ivz) = shatter_events[key]
+            # Hide parent slab from f_brk onward (seamless swap into 3 chunky rubble blocks!)
+            out[key]['visible'] = [1 if f < f_brk else 0 for f in range(n_frames)]
+            for r in range(3):
+                rkey = f'{key}_r{r}'
+                rubble_keys.append(rkey)
+                ang = (r * 2.094395) + _fracture_hash(s_idx * 37 + k_idx * 13 + r) * 1.1
+                rad_off = 0.65 + 0.35 * _fracture_hash(s_idx * 19 + k_idx * 7 + r * 5)
+                sx = ix + math.cos(ang) * rad_off
+                sy = iy + math.sin(ang) * rad_off
+                sz = max(float(base_z) + 0.55, iz + (r - 1) * 0.25)
+                # Heavy dead-thud crush velocity: keep rubble compact around footprint!
+                svx = max(-1.6, min(1.6, ivx * 0.25 + math.cos(ang) * 0.85))
+                svy = max(-1.6, min(1.6, ivy * 0.25 + math.sin(ang) * 0.85))
+                svz = max(-3.5, min(0.8, ivz * 0.20 + 0.3))
+                rubble_spawn[rkey] = (f_brk, (cx, cy, z_slab), (sx, sy, sz), (svx, svy, svz))
+                rad = 0.55 + 0.28 * _fracture_hash((s_idx + 1) * 97 + k_idx * 17 + r * 7)
+                rubble_bodies_xml.append(
+                    f'    <body name="rb_{rkey}" pos="{sx:.4f} {sy:.4f} {sz:.4f}">'
+                    f'<freejoint name="rj_{rkey}"/>'
+                    f'<geom type="box" size="{rad * 0.95:.4f} {rad * 0.85:.4f} {rad * 0.55:.4f}" density="2400" '
+                    f'friction="1.05 0.12 0.03" solref="0.05 1.75" solimp="0.88 0.96 0.01"/>'
+                    f'</body>'
+                )
+        else:
+            # Unshattered lower-storey slabs keep their 3 rubble children permanently hidden
+            for r in range(3):
+                rkey = f'{key}_r{r}'
+                out[rkey] = {
+                    'loc': [(0.0, 0.0, 0.0)] * n_frames,
+                    'rot_x': [0.0] * n_frames,
+                    'rot_y': [0.0] * n_frames,
+                    'rot_z': [0.0] * n_frames,
+                    'visible': [0] * n_frames,
+                }
+
+    if rubble_keys:
+        r_xml = f"""<mujoco model="ve_rubble_shatter">
+  <option gravity="0 0 -9.81" timestep="0.00833333" integrator="implicitfast" iterations="40"/>
+  <worldbody>
+    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="80 80 0.1" friction="1.05 0.12 0.03" solref="0.05 1.75"/>
+{chr(10).join(rubble_bodies_xml)}
+  </worldbody>
+</mujoco>"""
+        rmodel = _mj.MjModel.from_xml_string(r_xml)
+        rdata = _mj.MjData(rmodel)
+        _mj.mj_forward(rmodel, rdata)
+
+        # Hold unspawned rubble high/frozen until its exact f_break, then drop with impact momentum!
+        r_substeps = max(1, int(round((1.0 / float(fps)) / rmodel.opt.timestep)))
+        for rkey in rubble_keys:
+            out[rkey] = {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': [], 'visible': []}
+
+        # Park unspawned rubble below/far so they don't collide before their f_break
+        for idx_r, rkey in enumerate(rubble_keys):
+            jid = _mj.mj_name2id(rmodel, _mj.mjtObj.mjOBJ_JOINT, f'rj_{rkey}')
+            qadr = rmodel.jnt_qposadr[jid]
+            rdata.qpos[qadr + 0] = 200.0 + idx_r * 3.0
+            rdata.qpos[qadr + 1] = 200.0
+            rdata.qpos[qadr + 2] = float(base_z) + 2.0
+        _mj.mj_forward(rmodel, rdata)
+
+        active_rubble = set()
+        for f in range(n_frames):
+            # Activate rubble whose f_break == f
+            for rkey in rubble_keys:
+                f_brk, _, (sx, sy, sz), (svx, svy, svz) = rubble_spawn[rkey]
+                if f == f_brk:
+                    active_rubble.add(rkey)
+                    jid = _mj.mj_name2id(rmodel, _mj.mjtObj.mjOBJ_JOINT, f'rj_{rkey}')
+                    qadr = rmodel.jnt_qposadr[jid]
+                    vadr = rmodel.jnt_dofadr[jid]
+                    rdata.qpos[qadr + 0] = sx
+                    rdata.qpos[qadr + 1] = sy
+                    rdata.qpos[qadr + 2] = sz
+                    rdata.qpos[qadr + 3:qadr + 7] = [1.0, 0.0, 0.0, 0.0]
+                    rdata.qvel[vadr + 0] = svx
+                    rdata.qvel[vadr + 1] = svy
+                    rdata.qvel[vadr + 2] = svz
+                    # Heavy tumbling spin on fracture
+                    h1 = _fracture_hash(f * 31 + len(rkey)) * 2.0 - 1.0
+                    rdata.qvel[vadr + 3] = h1 * 2.2
+                    rdata.qvel[vadr + 4] = -h1 * 1.8
+                    rdata.qvel[vadr + 5] = h1 * 1.5
+            _mj.mj_forward(rmodel, rdata)
+
+            for rkey in rubble_keys:
+                f_brk, (ox, oy, oz), _, _ = rubble_spawn[rkey]
+                if f < f_brk:
+                    out[rkey]['loc'].append((0.0, 0.0, 0.0))
+                    out[rkey]['rot_x'].append(0.0)
+                    out[rkey]['rot_y'].append(0.0)
+                    out[rkey]['rot_z'].append(0.0)
+                    out[rkey]['visible'].append(0)
+                else:
+                    bid = _mj.mj_name2id(rmodel, _mj.mjtObj.mjOBJ_BODY, f'rb_{rkey}')
+                    px, py, pz = float(rdata.xpos[bid][0]), float(rdata.xpos[bid][1]), float(rdata.xpos[bid][2])
+                    qw_q, qx_q, qy_q, qz_q = rdata.xquat[bid]
+                    rx, ry, rz = _quat_to_euler_xyz(qw_q, qx_q, qy_q, qz_q)
+                    out[rkey]['loc'].append((px - ox, py - oy, pz - oz))
+                    out[rkey]['rot_x'].append(rx)
+                    out[rkey]['rot_y'].append(ry)
+                    out[rkey]['rot_z'].append(rz)
+                    out[rkey]['visible'].append(1)
+
+            if f < n_frames - 1:
+                for _ in range(r_substeps):
+                    _mj.mj_step(rmodel, rdata)
+
     out.update(_build_dust(impact_frame))
     return out

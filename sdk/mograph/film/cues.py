@@ -322,8 +322,15 @@ def bake(cues, fps, total):
                     srx = track(sname, 'rot_x')
                     sry = track(sname, 'rot_y')
                     srz = track(sname, 'rot_z')
+                    has_vis = 'visible' in tr
+                    svis = track(sname, 'visible') if has_vis else None
+                    if has_vis:
+                        init_v = int(tr['visible'][0])
+                        for f in range(0, min(total, max(0, f0))):
+                            svis[f] = init_v
                     end_loc = tr['loc'][-1]
                     end_rx, end_ry, end_rz = tr['rot_x'][-1], tr['rot_y'][-1], tr['rot_z'][-1]
+                    end_vis = int(tr['visible'][-1]) if has_vis else 1
                     for f in range(max(0, f0), total):
                         k = min(n_frames - 1, f - f0)
                         dl = tr['loc'][k] if f < f0 + n_frames else end_loc
@@ -332,6 +339,8 @@ def bake(cues, fps, total):
                         srx[f] += tr['rot_x'][k] if f < f0 + n_frames else end_rx
                         sry[f] += tr['rot_y'][k] if f < f0 + n_frames else end_ry
                         srz[f] += tr['rot_z'][k] if f < f0 + n_frames else end_rz
+                        if has_vis:
+                            svis[f] = int(tr['visible'][k]) if f < f0 + n_frames else end_vis
     return out
 
 def chain(node):
