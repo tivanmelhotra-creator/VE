@@ -39,3 +39,6 @@ Variety rules (enforced by `ve_doctor`, `doctor.LIMITS`):
 ```bash
 PYTHONPATH=sdk python3 -m mograph.film doctor projects/<id> --level 1
 ```
+
+## Schema Note
+- `shots[].az` must be a 2-element array `[az0, az1]` (start/end azimuth in degrees), never a scalar number.

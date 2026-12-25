@@ -85,3 +85,19 @@ def gpu_name():
 def version():
     """(full version string, 'major.minor') for job files and keys."""
     return bpy.app.version_string, '%d.%d' % bpy.app.version[:2]
+
+
+def get_compositor_node_tree(scene):
+    """Cross-version Blender 3.x/4.x/5.x compositor node tree (5.0+ replaced scene.node_tree with compositing_node_group)."""
+    if hasattr(scene, 'compositing_node_group'):
+        if hasattr(scene, 'use_nodes'):
+            try:
+                scene.use_nodes = True
+            except Exception:
+                pass
+        if scene.compositing_node_group is None:
+            scene.compositing_node_group = bpy.data.node_groups.new('VE_Compositor', 'CompositorNodeTree')
+        return scene.compositing_node_group
+    if hasattr(scene, 'use_nodes'):
+        scene.use_nodes = True
+    return scene.node_tree

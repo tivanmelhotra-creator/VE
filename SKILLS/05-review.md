@@ -76,3 +76,4 @@ A busy photo background can be masked by hand with `<ref name>.mask.png` (white 
 - Reject any scene where a heavy span lacks credible underneath support, accessible roof/deck edges lack safety railings, or materials look smooth/soapy instead of full-scale architectural textures.
 ## Mandatory pre-package visual check (even for `engine: blender`)
 Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Three.js (`ortho-sheet`, `match-refs`, and `sheet`) so zero shots are blocked by columns or misoriented.
+- Note: `ortho-sheet` renders frame 0; blocks with `assemble`/`draw` cues at `t > 0` are hidden at frame 0 unless shown at `t=0`.
