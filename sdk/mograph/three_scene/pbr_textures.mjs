@@ -334,8 +334,6 @@ export function makeInteriorGlassMaterial(T, {
       varying vec3 vWorldNormal;
       varying vec3 vRestPos;
       varying vec3 vLocalNormal;
-      varying vec3 vRestPos;
-      varying vec3 vLocalNormal;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
