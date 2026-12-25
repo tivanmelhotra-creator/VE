@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import blocks, camera, cues, layout, plates, schema, timing
+from . import blocks, camera, cues, layout, physics, plates, schema, timing
 
 VERSION = 1
 HERE = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ def is_film(film):
 def source_key(project):
     digest = hashlib.sha256(str(VERSION).encode())
     for path in [Path(project) / 'film.json', Path(project) / 'timing.json',
-                 *(HERE / n for n in ('blocks.py', 'camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py'))]:
+                 *(HERE / n for n in ('blocks.py', 'camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py', 'physics.py'))]:
         if path.is_file():
             digest.update(path.read_bytes().replace(b'\r\n', b'\n'))
     return digest.hexdigest()[:16]
@@ -65,10 +65,111 @@ class Film:
                 if 'cr' in rc:
                     cr2 = [float(rc['cr'][0]), float(rc['cr'][1])]
                     for i in range(int(rc.get('count', 1))):
-                        self.pivots[f"{rc['node']}.{i}"] = cr2
-                        self.pivots[f"{rc['node']}.s{i}"] = cr2
+                        self.pivots[f"{rc['node']}.{i}"] = cr2 + self.pivots.get(f"{rc['node']}.{i}", [])[2:]   # keep a 3D pivot's z
+                        self.pivots[f"{rc['node']}.s{i}"] = cr2 + self.pivots.get(f"{rc['node']}.s{i}", [])[2:]   # keep a 3D pivot's z
+            self._fit_storeys(rc, blk_by_id)
+            self._body_pivot(rc, blk_by_id)
             resolved.append(rc)
-        self.channels = cues.hide_in_shots(cues.bake(resolved, self.fps, self.total), self.shots, self.total)
+        channels = cues.bake(resolved, self.fps, self.total)
+        self._carry_riders(channels)
+        self._park_debris(channels, resolved)
+        self.channels = cues.hide_in_shots(channels, self.shots, self.total)
+
+    def _fit_storeys(self, rc, blk_by_id):
+        """Storey cues take count / height / footprint from their block unless the cue says otherwise."""
+        verb = rc.get('verb')
+        if verb == 'sway_tmd':
+            blk = blk_by_id.get(rc.get('building'))
+            stack = blk and blocks.storey_stack(blk['type'], blk['params'])
+            if stack:
+                rc.setdefault('storeys', stack[0])
+                rc['roof_on_top'] = blk['type'] == 'rc_building'     # its roof already follows the top storey
+            tmd = blk_by_id.get(rc.get('node'))
+            if tmd and tmd['type'] == 'tuned_mass_damper' and 'freq' not in rc:
+                rc.setdefault('pendulum_len', blocks.tmd_pendulum_len(tmd['params']))   # swing as long as drawn
+            return
+        if verb not in ('collapse', 'collapse_fracture', 'assemble'):
+            return
+        blk = blk_by_id.get(rc.get('node'))
+        stack = blk and blocks.storey_stack(blk['type'], blk['params'])
+        if not stack:
+            return
+        storeys, storey_h, footprint, lift = stack
+        start = int(rc.get('start', 0) or 0)
+        if verb == 'assemble':
+            if 'count' not in rc and rc.get('stagger'):
+                rc['count'] = storeys - start                        # staggered = storey by storey
+            return
+        rc.setdefault('count', storeys - start)
+        rc.setdefault('storey_h', storey_h)
+        rc.setdefault('footprint', list(footprint))
+        rc.setdefault('base_z', blk['at'][2] + start * rc['storey_h'] + lift)
+        if verb == 'collapse':                                      # each storey turns as one rigid body
+            count = int(rc['count'])
+            fail = max(0, min(count - 1, int(rc.get('fail_storey', 1))))
+            centre = [(blk['bounds'][0][k] + blk['bounds'][1][k]) / 2 for k in (0, 1)]
+            for i in range(count):
+                z = physics.collapse_pivot_z(i, fail, rc['storey_h'], rc['base_z'])
+                for name in (f"{rc['node']}.{start + i}", f"{rc['node']}.s{start + i}"):
+                    old = self.pivots.get(name, centre)
+                    self.pivots[name] = [*old[:2], z, *old[3:]]
+
+    def _body_pivot(self, rc, blk_by_id):
+        """rotate / scale_to / extract on a whole block (or one storey) moves it as one body.  The pivot is the
+        centre of its footprint at the level it stands on, so a shrinking building stays on the ground.
+        A 4th pivot element tells the engines that scale pulls the parts' positions in too."""
+        verb = rc.get('verb')
+        bid, _, part = str(rc.get('node', '')).partition('.')
+        blk = blk_by_id.get(bid)
+        if verb not in ('rotate', 'scale_to', 'extract') or not blk:
+            return
+        centre = [(blk['bounds'][0][k] + blk['bounds'][1][k]) / 2 for k in range(3)]
+        if blk['type'] not in blocks.PLACED_BY_POINTS:
+            centre[2] = min(max(blk['at'][2], blk['bounds'][0][2]), blk['bounds'][1][2])
+        names = [bid]
+        if part:                                                    # a tag like <id>.col stays part by part
+            stack = blocks.storey_stack(blk['type'], blk['params'])
+            index = part.removeprefix('s')
+            if not (stack and index.isdigit()):
+                return
+            centre[2] = blk['at'][2] + stack[3] + (int(index) + 0.5) * stack[1]
+            names = [f'{bid}.{index}', f'{bid}.s{index}']
+        for name in names:
+            old = self.pivots.get(name, [])
+            scales = verb != 'rotate' or len(old) == 4
+            z = old[2] if len(old) > 2 else centre[2]                # a collapse already chose this height
+            self.pivots[name] = [*(old[:2] or centre[:2]), z, *([1] if scales else [])]
+
+    def _park_debris(self, channels, resolved):
+        """A fracture_tower carries its rubble and dust from the start; only collapse_fracture may show them."""
+        breaking = {str(c.get('node', '')).split('.')[0] for c in resolved if c.get('verb') == 'collapse_fracture'}
+        for b in self.blocks:
+            if b['type'] != 'fracture_tower' or b['id'] in breaking:
+                continue
+            for node in (f"{b['id']}.rubble", f"{b['id']}.dust"):
+                channels.setdefault(node, {}).setdefault('visible', [0] * self.total)
+
+    def _carry_riders(self, channels):
+        """Penthouses, rooftop pools... follow the top storey of the building they stand on."""
+        by_id = {b['id']: b for b in self.blocks}
+        for bid, riders in blocks.roof_riders(self.blocks).items():
+            top = int(by_id[bid]['params']['storeys']) - 1
+            sources = [channels[n] for n in (f'{bid}.{top}', f'{bid}.s{top}') if n in channels]
+            if bid in channels:                                      # whole-building moves carry them too
+                sources.append({ch: d for ch, d in channels[bid].items()
+                                if ch in ('loc', 'rot_x', 'rot_y', 'rot_z', 'scale')})
+            if not any(sources):
+                continue
+            for rider in riders:
+                own = channels.setdefault(rider, {})
+                for src in sources:
+                    for ch, data in src.items():
+                        own[ch] = cues.combine(ch, own[ch], data) if ch in own else list(data)
+                pivot = self.pivots.get(f'{bid}.{top}')
+                if not pivot and {'rot_x', 'rot_y', 'rot_z', 'scale'} & set(channels.get(bid, {})):
+                    pivot = self.pivots.get(bid)
+                if pivot:
+                    self.pivots[rider] = pivot
 
     def frame(self, t):
         if t >= self.film['meta']['duration'] - 1e-6:      # the film's end is ceil(duration * fps), not rounded
@@ -130,7 +231,7 @@ class Film:
         return {'version': VERSION, 'source': key, 'meta': meta,
                 'beats': [[b['id'], b['t0'], b['t1']] for b in self.film['beats']],
                 'render': {'frames': self.total, 'fps': self.fps, 'shift_y': camera.SHIFT_Y, 'camera': rows, 'camera_yup': rows_yup, 'blocks': self.blocks,
-                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, **({'style': look} if look else {}),
+                           'channels': tracks, 'pivots': self.pivots, 'shots': shots, **({'style': look} if look else {}), **({'fx': self.film.get('world', {}).get('fx')} if self.film.get('world', {}).get('fx') else {}),
                            'module': self.film.get('world', {}).get('module',
                                                                                                     'scene.py')}}
 

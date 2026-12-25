@@ -329,12 +329,17 @@ export function makeInteriorGlassMaterial(T, {
       uOpacity: { value: Number(opacity) },
     },
     vertexShader: `
+      attribute vec3 aRestPos;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying vec3 vRestPos;
+      varying vec3 vLocalNormal;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vRestPos = aRestPos;
+        vLocalNormal = normal;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -363,12 +368,13 @@ export function makeInteriorGlassMaterial(T, {
         vec3 U = normalize(cross(upRef, N));
         vec3 B = cross(N, U);
 
-        // Room cell index and local window UV [0..1]
-        float hCoord = abs(N.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
-        float faceId = (N.x * 2.0 + N.z * 3.0);
+        // Object-space locked room coordinates (vRestPos in Z-up building space -> ZERO sliding during sway/motion!)
+        float hCoord = abs(vLocalNormal.x) > 0.5 ? vRestPos.y : vRestPos.x;
+        float vCoord = vRestPos.z;
+        float faceId = floor(vLocalNormal.x * 2.0 + vLocalNormal.y * 3.0 + 0.5);
         float cellX = floor(hCoord / uBayWidth);
-        float cellY = floor((vWorldPos.y + 0.5) / uFloorHeight);
-        vec2 ruv = vec2(fract(hCoord / uBayWidth), fract((vWorldPos.y + 0.5) / uFloorHeight));
+        float cellY = floor((vCoord + 0.5) / uFloorHeight);
+        vec2 ruv = vec2(fract(hCoord / uBayWidth), fract((vCoord + 0.5) / uFloorHeight));
 
         float r1 = hash21(vec2(cellX + faceId * 13.7, cellY * 7.3));
         float r2 = hash21(vec2(cellX * 5.1, cellY + faceId * 19.3));
@@ -476,4 +482,99 @@ export function makeStudioGridTexture(T, bgHex = '#f2efe7', lineHex = '#ded8cc',
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
+}
+
+
+// ------------------------------------------------------------------
+// Brick mortar normal/albedo/roughness + Physical PBR material helper
+// ------------------------------------------------------------------
+export function makeBrickMaps(T, baseHex = '#9e503d', mortarHex = '#cfc8bc', { size = 256, repeat = [3, 3], rows = 8, cols = 4, seed = 41 } = {}) {
+  const [br, bg, bb] = hexToRgb(baseHex);
+  const [mr, mg, mb] = hexToRgb(mortarHex);
+  const mapData = new Uint8Array(size * size * 4);
+  const bumpData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const row = Math.floor(v * rows);
+    const yIn = (v * rows) % 1;
+    const offset = (row % 2) * 0.5;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const colF = u * cols + offset;
+      const col = Math.floor(colF);
+      const xIn = colF % 1;
+      const isMortar = yIn < 0.11 || xIn < 0.055;
+      const grain = (fbmTile(u, v, 10, 3, seed) - 0.5) * 20;
+      const i = (y * size + x) * 4;
+      if (isMortar) {
+        mapData[i] = clampByte(mr + grain * 0.5);
+        mapData[i + 1] = clampByte(mg + grain * 0.5);
+        mapData[i + 2] = clampByte(mb + grain * 0.5);
+        mapData[i + 3] = 255;
+        bumpData[i] = bumpData[i + 1] = bumpData[i + 2] = 45;
+        bumpData[i + 3] = 255;
+        roughData[i] = roughData[i + 1] = roughData[i + 2] = 235;
+        roughData[i + 3] = 255;
+      } else {
+        const brickVar = (hash2(col, row, seed) - 0.5) * 34;
+        mapData[i] = clampByte(br + brickVar + grain);
+        mapData[i + 1] = clampByte(bg + brickVar * 0.8 + grain);
+        mapData[i + 2] = clampByte(bb + brickVar * 0.7 + grain);
+        mapData[i + 3] = 255;
+        const h = clampByte(195 + (fbmTile(u, v, 14, 3, seed + 5) - 0.5) * 45);
+        bumpData[i] = bumpData[i + 1] = bumpData[i + 2] = h;
+        bumpData[i + 3] = 255;
+        const r = clampByte(180 + (hash2(x, y, seed + 9) - 0.5) * 28);
+        roughData[i] = roughData[i + 1] = roughData[i + 2] = r;
+        roughData[i + 3] = 255;
+      }
+    }
+  }
+  const map = makeDataTex(T, mapData, size, { repeat, srgb: true });
+  const bumpMap = makeDataTex(T, bumpData, size, { repeat, srgb: false });
+  const roughnessMap = makeDataTex(T, roughData, size, { repeat, srgb: false });
+  return { map, bumpMap, roughnessMap, bumpScale: 0.032 };
+}
+
+export function makePhysicalMaterial(T, {
+  color = '#d9d4ca',
+  roughness = 0.55,
+  metalness = 0.0,
+  clearcoat = 0.0,
+  clearcoatRoughness = 0.1,
+  transmission = 0.0,
+  ior = 1.5,
+  thickness = 0.0,
+  iridescence = 0.0,
+  iridescenceIOR = 1.3,
+  anisotropy = 0.0,
+  preset = null,
+  repeat = [2, 2],
+  seed = 17,
+} = {}) {
+  const opts = { color, roughness, metalness };
+  if (preset === 'concrete') Object.assign(opts, makeConcreteMaps(T, color, { repeat, seed }));
+  else if (preset === 'wood') Object.assign(opts, makeWoodDeckMaps(T, color, { repeat, seed }));
+  else if (preset === 'metal') Object.assign(opts, makeBrushedMetalMaps(T, { repeat, seed }));
+  else if (preset === 'brick') Object.assign(opts, makeBrickMaps(T, color, '#cfc8bc', { repeat, seed }));
+  const MatCtor = T.MeshPhysicalMaterial || T.MeshStandardMaterial;
+  const mat = new MatCtor(opts);
+  if (clearcoat > 0 && 'clearcoat' in mat) {
+    mat.clearcoat = clearcoat;
+    mat.clearcoatRoughness = clearcoatRoughness;
+  }
+  if (transmission > 0 && 'transmission' in mat) {
+    mat.transmission = transmission;
+    mat.ior = ior;
+    if (thickness > 0 && 'thickness' in mat) mat.thickness = thickness;
+  }
+  if (iridescence > 0 && 'iridescence' in mat) {
+    mat.iridescence = iridescence;
+    mat.iridescenceIOR = iridescenceIOR;
+  }
+  if (anisotropy > 0 && 'anisotropy' in mat) {
+    mat.anisotropy = anisotropy;
+  }
+  return mat;
 }

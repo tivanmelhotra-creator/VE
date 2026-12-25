@@ -27,6 +27,13 @@ Viewing a tiny 400 px thumbnail and declaring "looks great" without checking clo
 PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 ```
 
+## Measure an orthographic reference first (front elevation or 5-view sheet)
+`PYTHONPATH=sdk python3 -m mograph.film skeleton projects/<id> --ref sheet.png` (needs numpy + OpenCV)
+- Panels default to `FRONT|RIGHT|BACK|LEFT|TOP` (else `--views`). Give `--height` (m); else 3.2 m per storey is assumed.
+- Read `build/skeleton/skeleton_overlay.png` against the reference, then every `warning:` line: a view disagrees or a value is assumed.
+- Size `world.blocks` from `skeleton_blueprint.json`; `load_skeleton_blender.py` shows the wireframe in Blender.
+- Perspective, isometric and close-up pictures are refused: use the loop below for those.
+
 ## Reference matching loop (required when the user gave reference images)
 **Unsure what to do? Run `python3 -m mograph.film next projects/<id>` and do the one line it prints. Repeat.**
 
@@ -56,6 +63,9 @@ Then judge the render:
 Matching notes: the fit also tries low-angle views (elevation down to -45°); hide the plinth in such a shot.
 For a close-up reference, give the shot a small target around that detail first. `rc_building.balcony_faces`
 limits balconies to the faces that have them in the reference.
+
+A `match` whose box scores under the shot's `region_bar` counts as `partial`: the bar is 45, up to 65 when other
+boxes of the shot score far higher. It catches only gross misses, so still compare every close-up yourself.
 
 The pixel score only locates differences: a render missing a whole pool can still score about 90.
 A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).

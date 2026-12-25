@@ -27,7 +27,7 @@ function vadd(a, b) {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 
-function cornerSigns(code) {
+function cornerSigns(code = '') {
   return [code.includes('+x') ? 1 : -1, code.includes('+y') ? 1 : -1];
 }
 
@@ -55,7 +55,8 @@ function makePalette(T, look = {}) {
   const concMaps = makeConcreteMaps(T, '#c1bbaf', { size: 256, repeat: [2, 2], seed: 11 });
   const slabMaps = makeConcreteMaps(T, '#b7b0a3', { size: 256, repeat: [3, 3], seed: 23 });
   const plinthMaps = makeConcreteMaps(T, '#b0aa9e', { size: 256, repeat: [4, 4], seed: 31 });
-  const woodMaps = makeWoodDeckMaps(T, '#b0906f', { size: 256, repeat: [3, 3], planks: 12, seed: 37 });
+  const woodMaps = makeWoodDeckMaps(T, '#d9c5a9', { size: 256, repeat: [2, 2], planks: 3, seed: 37 });
+  const louverWoodMaps = makeWoodDeckMaps(T, '#a57140', { size: 256, repeat: [4, 4], planks: 14, seed: 41 });
   const metalMaps = makeBrushedMetalMaps(T, { size: 128, repeat: [2, 2], seed: 53 });
   const waterMaps = makeWaterRippleMaps(T, { size: 256, repeat: [3, 1.5], seed: 71 });
   const causticsTex = makeCausticsTexture(T, { size: 256, repeat: [2, 1], cells: 7, seed: 97 });
@@ -97,11 +98,11 @@ function makePalette(T, look = {}) {
       metalness: 0.0,
     }),
     steel: new T.MeshStandardMaterial({
-      color: new T.Color('#6a7780'),
+      color: new T.Color('#cfd4d9'),
       roughnessMap: metalMaps.roughnessMap,
       bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.008,
-      roughness: 0.42,
+      bumpScale: 0.010,
+      roughness: 0.24,
       metalness: 0.84,
     }),
     rebar: new T.MeshStandardMaterial({
@@ -161,9 +162,18 @@ function makePalette(T, look = {}) {
       color: new T.Color('#ffffff'),
       map: woodMaps.map,
       bumpMap: woodMaps.bumpMap,
-      bumpScale: 0.032,
+      bumpScale: 0.022,
       roughnessMap: woodMaps.roughnessMap,
-      roughness: 0.85,
+      roughness: 0.82,
+      metalness: 0.0,
+    }),
+    louver_wood: new T.MeshStandardMaterial({
+      color: new T.Color('#ffffff'),
+      map: louverWoodMaps.map,
+      bumpMap: louverWoodMaps.bumpMap,
+      bumpScale: 0.035,
+      roughnessMap: louverWoodMaps.roughnessMap,
+      roughness: 0.72,
       metalness: 0.0,
     }),
     acrylic: phys('#d4f1fa', {
@@ -184,28 +194,28 @@ function makePalette(T, look = {}) {
       emissive: new T.Color('#1da4e6'),
       emissiveIntensity: mood === 'night' ? 0.95 : (mood === 'twilight' ? 0.78 : (mood === 'golden_hour' ? 0.55 : 0.45)),
     }),
-    water: phys('#ffffff', {
+    water: phys('#52a4b5', {
       map: waterMaps.map,
       bumpMap: waterMaps.bumpMap,
-      bumpScale: 0.12,
-      roughness: 0.04,
-      metalness: 0.05,
+      bumpScale: 0.14,
+      roughness: 0.12,
+      metalness: 0.02,
       ior: 1.333,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.10,
       transparent: true,
-      opacity: 0.54,
-      envMapIntensity: 1.45,
+      opacity: 0.64,
+      envMapIntensity: 0.68,
       emissive: new T.Color('#18b6d6'),
       emissiveIntensity: mood === 'night' ? 0.42 : (mood === 'twilight' ? 0.30 : (mood === 'golden_hour' ? 0.08 : 0.0)),
       side: T.DoubleSide,
       depthWrite: false,
     }),
-    water_volume: phys('#4a9aab', {
-      roughness: 0.08,
+    water_volume: phys('#2e7f91', {
+      roughness: 0.10,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.50,
       envMapIntensity: 1.05,
       emissive: new T.Color('#15a8cc'),
       emissiveIntensity: mood === 'night' ? 0.62 : (mood === 'twilight' ? 0.46 : (mood === 'golden_hour' ? 0.14 : 0.0)),
@@ -221,6 +231,20 @@ function makePalette(T, look = {}) {
       side: T.DoubleSide,
     }),
     neoprene: mat('#1f2328', 0.88, 0.05),
+    terracotta: mat('#a64d36', 0.78, 0.02),
+    slate_roof: mat('#3b434d', 0.64, 0.08),
+    brass: phys('#cfa24b', { roughness: 0.26, metalness: 0.78, clearcoat: 0.3, envMapIntensity: 1.5 }),
+    soil_top: mat('#7d634a', 0.92, 0.0, 0.42),
+    soil_deep: mat('#534336', 0.94, 0.0, 0.50),
+    bedrock: mat('#3c4047', 0.90, 0.02, 0.62),
+    mep_z0: mat('#0c4a8a', 0.35, 0.25),
+    mep_z1: mat('#1578c7', 0.32, 0.25),
+    mep_z2: mat('#25a8d9', 0.30, 0.25),
+    mep_z3: mat('#4fd1e8', 0.28, 0.20),
+    mep_z4: mat('#88e8f5', 0.26, 0.15),
+    cab_glow: mat('#f5c97a', 0.25, 0.1, 1.0, { emissive: new T.Color('#f0b24a'), emissiveIntensity: 0.55 }),
+    door_leaf: mat('#aba69d', 0.78, 0.04),
+    door_jamb: mat('#8b867d', 0.85, 0.02),
     teal_steel: new T.MeshStandardMaterial({
       color: new T.Color('#0a8a77'),
       roughnessMap: metalMaps.roughnessMap,
@@ -238,6 +262,14 @@ function makePalette(T, look = {}) {
 
 function makeBox(T, name, pos, size, mat) {
   const geo = new T.BoxGeometry(size[0], size[1], size[2]);
+  const posAttr = geo.attributes.position;
+  const restPos = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    restPos[i * 3] = pos[0] + posAttr.getX(i);
+    restPos[i * 3 + 1] = pos[1] + posAttr.getY(i);
+    restPos[i * 3 + 2] = pos[2] + posAttr.getZ(i);
+  }
+  geo.setAttribute('aRestPos', new T.BufferAttribute(restPos, 3));
   const mesh = new T.Mesh(geo, mat.clone());
   mesh.name = name;
   mesh.position.set(pos[0], pos[1], pos[2]);
@@ -309,7 +341,8 @@ function addIndexed(ctx, counts, obj, bid, tag, ...extra) {
 function buildPlinth(T, ctx, bid, at, p, mats) {
   const [w, d] = p.size;
   const h = p.height;
-  const obj = makeBox(T, `${bid}_base`, vadd(at, [0, 0, -h / 2]), [w, d, h], mats.plinth);
+  const pMat = mats[p.material] || mats.plinth;
+  const obj = makeBox(T, `${bid}_base`, vadd(at, [0, 0, -h / 2]), [w, d, h], pMat);
   ctx.add(obj, bid, `${bid}.base`);
 }
 
@@ -559,9 +592,11 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
       } else if (gh > 0.3) {
         // Architectural maquette facade: recessed dark-framed mullions, reflective glazing, and optional corner balconies
         const useBalc = p.balconies !== false && s > 0;
-        const winMat = p.interior_rooms === 'off' ? winMat
+        const winMat = p.interior_rooms === 'off' ? mats.glass
           : (p.interior_rooms === 'warm' ? mats.interior_glass_warm
             : (p.interior_rooms === 'day' ? mats.interior_glass_day : mats.interior_glass));
+        const frameMat = p.frame_material === 'wood' ? mats.louver_wood
+          : (p.frame_material === 'bronze' ? mats.wood : mats.frame);
         const balcFaces = new Set(String(p.balcony_faces ?? 'n,s,e,w').split(',').map((v) => v.trim()));
         const styles = parseFaceStyles(p.face_styles);
         const styleAt = (face, k) => (styles[face] ? styles[face][k % styles[face].length]
@@ -638,15 +673,15 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           ctx.add(pane, bid, `${bid}.facade`, ...extra, ...sTags);
           // Center vertical mullion + horizontal transom
           const mSz = alongX ? [fT, 0.07, winH - 0.02] : [0.07, fT, winH - 0.02];
-          ctx.add(makeBox(T, `${bid}_mul_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          ctx.add(makeBox(T, `${bid}_mul_${tagName}`, vadd(at, [gxPos, gyPos, winZ]), mSz, frameMat), bid, `${bid}.facade`, ...sTags);
           const trZ = s === 0 ? (zBot + winH * 0.72) : (zBot + winH * 0.34);
           const tSz = alongX ? [span - 0.04, 0.065, fT * 0.85] : [0.065, span - 0.04, fT * 0.85];
-          ctx.add(makeBox(T, `${bid}_trn_${tagName}`, vadd(at, [gxPos, gyPos, trZ]), tSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+          ctx.add(makeBox(T, `${bid}_trn_${tagName}`, vadd(at, [gxPos, gyPos, trZ]), tSz, frameMat), bid, `${bid}.facade`, ...sTags);
           // Side jambs
           for (const sideSign of [-1, 1]) {
             const jx = alongX ? gxPos + sideSign * (span * 0.5 - fT * 0.6) : gxPos;
             const jy = alongX ? gyPos : gyPos + sideSign * (span * 0.5 - fT * 0.6);
-            ctx.add(makeBox(T, `${bid}_jmb_${tagName}_${sideSign > 0 ? 'p' : 'n'}`, vadd(at, [jx, jy, winZ]), mSz, mats.frame), bid, `${bid}.facade`, ...sTags);
+            ctx.add(makeBox(T, `${bid}_jmb_${tagName}_${sideSign > 0 ? 'p' : 'n'}`, vadd(at, [jx, jy, winZ]), mSz, frameMat), bid, `${bid}.facade`, ...sTags);
           }
           // Balcony glass railing along outer edge
           if (isBalc) {
@@ -660,6 +695,21 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
             ctx.add(rPane, bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
             const topBarSz = alongX ? [span - 0.04, 0.05, 0.04] : [0.05, span - 0.04, 0.04];
             ctx.add(makeBox(T, `${bid}_balr_${tagName}`, vadd(at, [rx, ry, zBot + railH + 0.02]), topBarSz, mats.frame), bid, `${bid}.facade`, `${bid}.balcony`, ...sTags);
+          }
+        };
+
+        // "louver" = window bay with vertical warm-wood architectural louver screen on one side
+        const addLouverBay = (tagName, posX, posY, span, alongX, isCorner, signOut) => {
+          addBayWindow(tagName, posX, posY, span, alongX, false, isCorner, signOut);
+          const lSpan = Math.min(span * 0.42, 0.85);
+          const nSlats = Math.max(3, Math.min(6, Math.round(lSpan / 0.13)));
+          const baseOff = -span * 0.5 + lSpan * 0.5 + 0.05;
+          for (let k = 0; k < nSlats; k++) {
+            const u = baseOff - lSpan * 0.45 + (lSpan * 0.9 * k) / Math.max(1, nSlats - 1);
+            const lx = alongX ? posX + u : posX + signOut * 0.02;
+            const ly = alongX ? posY + signOut * 0.02 : posY + u;
+            const lSz = alongX ? [0.045, 0.11, winH - 0.02] : [0.11, 0.045, winH - 0.02];
+            ctx.add(makeBox(T, `${bid}_lvr_${tagName}_${k}`, vadd(at, [lx, ly, winZ]), lSz, mats.wood), bid, `${bid}.facade`, ...sTags);
           }
         };
 
@@ -703,6 +753,10 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
                 addPanelBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, signY, style === 'narrow');
                 continue;
               }
+              if (style === 'louver') {
+                addLouverBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, isFreeC, signY);
+                continue;
+              }
               if (style === 'tall') {
                 addTallBay(`${sideTag}${s}_${i}`, mx, yVal, span, true, isFreeC, signY);
                 continue;
@@ -731,6 +785,10 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
               }
               if (style === 'narrow' || style === 'wall') {
                 addPanelBay(`${sideTag}${s}_${j}`, xVal, my, span, false, signX, style === 'narrow');
+                continue;
+              }
+              if (style === 'louver') {
+                addLouverBay(`${sideTag}${s}_${j}`, xVal, my, span, false, isFreeC, signX);
                 continue;
               }
               if (style === 'tall') {
@@ -792,7 +850,43 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     ctx.add(intObj, bid, `${bid}.interior`, ...sTags);
   }
 
-  if (p.roof) {
+  const top = [`${bid}.s${storeys - 1}`, `${bid}.${storeys - 1}`]; // the roof rides on the top storey
+  if (p.pitched_roof) {
+    const roofTop = height;
+    const pitch = Number(p.roof_pitch || 0.36);
+    const over = 0.42;
+    const spanX = sw + over * 2;
+    const spanY = sd + over * 2;
+    const rise = Math.max(0.8, sd * pitch);
+    const roofMat = p.roof_color === 'slate' ? mats.slate_roof
+      : (p.roof_color === 'concrete' ? mats.concrete : mats.terracotta);
+    // Triangular gable prism extruded along X (ridge runs along X)
+    const gShape = new T.Shape();
+    gShape.moveTo(-sd / 2, 0);
+    gShape.lineTo(sd / 2, 0);
+    gShape.lineTo(0, rise);
+    gShape.closePath();
+    const gGeo = new T.ExtrudeGeometry(gShape, { depth: sw, bevelEnabled: false });
+    gGeo.translate(0, 0, -sw / 2);
+    gGeo.rotateY(Math.PI / 2);
+    // rotateY(+pi/2): (x,y,z)->(z, y, -x), then rotateX(+pi/2) -> (z, x, y)
+    gGeo.rotateX(Math.PI / 2);
+    const gable = new T.Mesh(gGeo, mats.concrete);
+    gable.name = `${bid}_gable_wall`;
+    gable.position.set(at[0] + cx, at[1] + cy, at[2] + roofTop + 0.04);
+    gable.castShadow = true; gable.receiveShadow = true;
+    ctx.add(gable, bid, `${bid}.roof`, ...top);
+    // Two sloped roof panels overhanging front & back
+    const slopeLen = Math.hypot(spanY / 2, rise + 0.18);
+    const tilt = Math.atan2(rise, sd / 2);
+    for (const [tag, sy] of [['s', -1], ['n', 1]]) {
+      const panel = makeBox(T, `${bid}_roof_slope_${tag}`, [0, 0, 0], [spanX, slopeLen, 0.16], roofMat);
+      panel.rotation.x = sy * (-tilt);
+      panel.position.set(at[0] + cx, at[1] + cy + sy * (spanY / 4), at[2] + roofTop + rise / 2 + 0.12);
+      ctx.add(panel, bid, `${bid}.roof`, ...top);
+    }
+    ctx.add(makeBox(T, `${bid}_roof_ridge`, vadd(at, [cx, cy, roofTop + rise + 0.22]), [spanX + 0.06, 0.26, 0.18], roofMat), bid, `${bid}.roof`, ...top);
+  } else if (p.roof) {
     const roofTop = height;
     const rz = roofTop + 0.20;
     const ph = 0.36, pt = 0.16;
@@ -812,13 +906,13 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         const len = s1 - s0;
         const pos = axis === 'x' ? [mid, fixed, rz] : [fixed, mid, rz];
         const sz = axis === 'x' ? [len, pt, ph] : [pt, len, ph];
-        ctx.add(makeBox(T, `${bid}_parapet_${nm}_${idx}`, vadd(at, pos), sz, mats.concrete), bid, `${bid}.roof`);
+        ctx.add(makeBox(T, `${bid}_parapet_${nm}_${idx}`, vadd(at, pos), sz, mats.concrete), bid, `${bid}.roof`, ...top);
       });
     }
     if (p.roof_deck && p.roof_deck !== 'none') {
       const deckMat = p.roof_deck === 'wood' ? mats.wood : mats.slab;
       const deckObj = makeBox(T, `${bid}_roof_deck`, vadd(at, [cx, cy, roofTop + 0.045]), [sw - pt * 2 - 0.06, sd - pt * 2 - 0.06, 0.07], deckMat);
-      ctx.add(deckObj, bid, `${bid}.roof`, `${bid}.deck`);
+      ctx.add(deckObj, bid, `${bid}.roof`, `${bid}.deck`, ...top);
     }
     if (p.roof_railing) {
       const rBase = roofTop + ph + 0.02;
@@ -846,21 +940,21 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           const metal = glass ? mats.steel : mats.frame;
           const topSz = axis === 'x' ? [len, rT, rT] : [rT, len, rT];
           const midSz = axis === 'x' ? [len, rT * 0.7, rT * 0.7] : [rT * 0.7, len, rT * 0.7];
-          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           if (glass) {
             const gPos = axis === 'x' ? [mid, fixed, rBase + rH * 0.48] : [fixed, mid, rBase + rH * 0.48];
             const gSz = axis === 'x' ? [len, 0.016, rH * 0.86] : [0.016, len, rH * 0.86];
             const pane = makeBox(T, `${bid}_rglass_${nm}_${si}`, vadd(at, gPos), gSz, mats.balcony_glass);
             pane.castShadow = false;
-            ctx.add(pane, bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(pane, bid, `${bid}.roof`, `${bid}.railing`, ...top);
           } else {
-            ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           }
           const nPosts = Math.max(2, Math.round(len / 1.35) + 1);
           for (let i = 0; i < nPosts; i++) {
             const c = s0 + len * (i / (nPosts - 1));
             const pPos = axis === 'x' ? [c, fixed, rBase + rH / 2] : [fixed, c, rBase + rH / 2];
-            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], metal), bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           }
         });
       }
@@ -942,6 +1036,8 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
       size: [w - 2 * t - 0.02, h], thickness: t,
       opening: [0, oz, ow, oh], fill: 'glass', recess: 0.05, frame: 0.04,
     }, mats, `${bid}_front`, [`${bid}.window`]);
+  } else {
+    ctx.add(makeBox(T, `${bid}_front`, vadd(at, [0, -d / 2 + t / 2, h / 2]), [w, t, h], mats.concrete), bid, `${bid}.wall`);
   }
   // Recessed roof parapet rim on top of penthouse roof (architectural detail)
   const rRimH = 0.14, rRimT = 0.12;
@@ -959,18 +1055,21 @@ function buildPenthouse(T, ctx, bid, at, p, mats) {
     const count = Math.max(1, Math.min(2, Math.round(p.doors || 1)));
     const dw = Math.min(0.88, ((side === 'e' || side === 'w') ? d : w) * 0.24);
     const dh = Math.min(2.05, h * 0.80);
-    const offsets = count === 2 ? [-0.26, 0.24] : [0.0];
+    const baseOff = Number(p.door_offset || 0.0);
+    const offsets = count === 2 ? [-0.26, 0.24] : [baseOff];
     offsets.forEach((frac, idx) => {
       if (side === 'e' || side === 'w') {
-        const sx = side === 'e' ? (w / 2 - 0.01) : (-w / 2 + 0.01);
+        const sg = side === 'e' ? 1 : -1;
+        const sx = sg * (w / 2 + 0.005);
         const sy = d * frac;
-        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [0.09, dw + 0.08, dh + 0.05], mats.frame), bid, `${bid}.door`);
-        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx + (side === 'e' ? 0.02 : -0.02), sy, dh / 2 + 0.01]), [0.07, dw, dh], mats.interior_dark), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [0.10, dw + 0.14, dh + 0.08], mats.door_jamb), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx + sg * 0.03, sy, dh / 2 + 0.01]), [0.06, dw, dh], mats.door_leaf), bid, `${bid}.door`);
       } else {
-        const sy = side === 'n' ? (d / 2 - 0.01) : (-d / 2 + 0.01);
+        const sg = side === 'n' ? 1 : -1;
+        const sy = sg * (d / 2 + 0.005);
         const sx = w * frac;
-        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [dw + 0.08, 0.09, dh + 0.05], mats.frame), bid, `${bid}.door`);
-        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx, sy + (side === 'n' ? 0.02 : -0.02), dh / 2 + 0.01]), [dw, 0.07, dh], mats.interior_dark), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_frame_${idx}`, vadd(at, [sx, sy, dh / 2 + 0.01]), [dw + 0.14, 0.10, dh + 0.08], mats.door_jamb), bid, `${bid}.door`);
+        ctx.add(makeBox(T, `${bid}_door_leaf_${idx}`, vadd(at, [sx, sy + sg * 0.03, dh / 2 + 0.01]), [dw, 0.06, dh], mats.door_leaf), bid, `${bid}.door`);
       }
     });
   }
@@ -1484,8 +1583,8 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
   floorCaust.userData.veAnimateUv = [-0.025, 0.018];
   ctx.add(floorCaust, bid, `${bid}.caustics`);
 
-  // Optional submerged entry steps at pool ends
-  if (p.steps !== false && L > 4.0) {
+  // Optional submerged entry steps at pool ends (off by default so acrylic pool stays crystal-clear)
+  if (p.steps === true && L > 4.0) {
     const nSteps = 5;
     const stepD = 0.34;
     const stepH = (waterH * 0.96) / nSteps;
@@ -1497,6 +1596,43 @@ function buildAcrylicPool(T, ctx, bid, at, p, mats, allBlocks = []) {
         const st = makeBox(T, `${bid}_step_${dir > 0 ? 'e' : 'w'}_${k}`, vadd(at, [sx, 0, bt + sH / 2]), [stepD - 0.04, inW - 0.06, sH], mats.pool_tile);
         ctx.add(st, bid, `${bid}.steps`);
       }
+    }
+  }
+
+  // Optional 3-sided concrete U-cradle saddles at both ends (bottom + end cap + front/back lateral restraint cheeks)
+  if (p.end_cradles) {
+    const cLen = Math.max(1.8, Math.min(2.6, L * 0.18));
+    const cWall = Math.max(0.95, cLen * 0.46);
+    const cBot = 0.62;
+    const cSide = 0.42;
+    const cH = H + 0.22;
+    const spanY = W + 2 * cSide;
+    for (const [endTag, sx] of [['w', -1], ['e', 1]]) {
+      // Sculptural L-shaped concrete saddle with 45-degree chamfered lower haunch (extruded along Y)
+      const xOut = sx * (L / 2 + 0.25);
+      const xIn = sx * (L / 2 + 0.25 - cLen);
+      const xNeck = sx * (L / 2 + 0.25 - cWall);
+      const zBot = -cBot;
+      const zHaunchTop = Math.min(H * 0.56, cLen - cWall + 0.35);
+      const zHaunchBot = 0.18;
+      const pts = sx < 0
+        ? [[xOut, zBot], [xIn, zBot], [xIn, zHaunchBot], [xNeck, zHaunchTop], [xNeck, cH], [xOut, cH]]
+        : [[xOut, zBot], [xOut, cH], [xNeck, cH], [xNeck, zHaunchTop], [xIn, zHaunchBot], [xIn, zBot]];
+      const shape = new T.Shape();
+      shape.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+      shape.closePath();
+      const geo = new T.ExtrudeGeometry(shape, { depth: spanY, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+      // Rotate from XY-extrude(+Z) into XZ-profile extruded along Y
+      geo.translate(0, 0, -spanY / 2);
+      geo.rotateX(Math.PI / 2);
+      // After rotateX(+pi/2): (x, y, z) -> (x, -z, y), so shape's y (which is Z) maps to +Z and extrude z maps to -Y
+      const mesh = new T.Mesh(geo, mats.concrete);
+      mesh.name = `${bid}_cradle_saddle_${endTag}`;
+      mesh.position.set(at[0], at[1], at[2]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      ctx.add(mesh, bid, `${bid}.rim`);
     }
   }
 
@@ -1544,6 +1680,32 @@ function buildBridgeBearing(T, ctx, bid, at, p, mats) {
   const plateH = H * 0.16;
   const padH = H * 0.22;
   const rockerH = H - plateH * 2 - padH;
+  if (p.style === 'pot') {
+    const rOuter = Math.min(W, D) * 0.40;
+    const rInner = rOuter * 0.80;
+    ctx.add(makeBox(T, `${bid}_base_plate`, vadd(at, [0, 0, plateH / 2]), [W, D, plateH], mats.steel), bid, `${bid}.base_plate`);
+    const bOffX = W * 0.38, bOffY = D * 0.38, boltR = Math.min(W, D) * 0.05;
+    let bi = 0;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        ctx.add(makeCylinder(T, `${bid}_bbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, plateH]), vadd(at, [sx * bOffX, sy * bOffY, plateH + boltR * 1.5]), boltR, mats.steel, 6), bid, `${bid}.bolts`);
+        ctx.add(makeCylinder(T, `${bid}_tbolt_${bi}`, vadd(at, [sx * bOffX, sy * bOffY, H - plateH - boltR * 1.2]), vadd(at, [sx * bOffX, sy * bOffY, H - plateH]), boltR, mats.steel, 6), bid, `${bid}.bolts`);
+        bi++;
+      }
+    }
+    const potH = (H - 2 * plateH) * 0.56;
+    const ringH = (H - 2 * plateH) * 0.16;
+    const pistonH = (H - 2 * plateH) - potH - ringH;
+    ctx.add(makeCylinder(T, `${bid}_pot`, vadd(at, [0, 0, plateH]), vadd(at, [0, 0, plateH + potH]), rOuter, mats.steel, 24), bid, `${bid}.slider`);
+    ctx.add(makeCylinder(T, `${bid}_pad`, vadd(at, [0, 0, plateH + potH]), vadd(at, [0, 0, plateH + potH + ringH]), rInner * 1.03, mats.neoprene, 24), bid, `${bid}.pad`);
+    ctx.add(makeCylinder(T, `${bid}_piston`, vadd(at, [0, 0, plateH + potH + ringH]), vadd(at, [0, 0, H - plateH]), rInner, mats.steel, 24), bid, `${bid}.slider`);
+    ctx.add(makeBox(T, `${bid}_top_plate`, vadd(at, [0, 0, H - plateH / 2]), [W * 0.96, D * 0.96, plateH], mats.steel), bid, `${bid}.top_plate`);
+    if (p.recess) {
+      const wt = Math.max(0.10, Math.min(W, D) * 0.14);
+      ctx.add(makeBox(T, `${bid}_seat`, vadd(at, [0, 0, -wt * 0.5]), [W + wt * 2.2, D + wt * 1.4, wt], mats.concrete), bid, `${bid}.base_plate`);
+    }
+    return;
+  }
 
   // Base anchor plate
   ctx.add(makeBox(T, `${bid}_base_plate`, vadd(at, [0, 0, plateH / 2]), [W, D, plateH], accentMat), bid, `${bid}.base_plate`);
@@ -1595,6 +1757,363 @@ function buildBridgeBearing(T, ctx, bid, at, p, mats) {
   }
 }
 
+
+function buildFoundationPiles(T, ctx, bid, at, p, mats) {
+  const [W, D] = p.size || [18.0, 14.0];
+  const mt = Number(p.mat_thick ?? 1.6);
+  const pd = Number(p.pile_depth ?? 14.0);
+  const pr = Number(p.pile_radius ?? 0.48);
+  const [nx, ny] = (p.pile_grid || [4, 3]).map((v) => Math.max(1, Math.round(v)));
+  // Concrete mat raft slab with top flush at Z=0
+  ctx.add(makeBox(T, `${bid}_mat`, vadd(at, [0, 0, -mt / 2]), [W, D, mt], mats.concrete), bid, `${bid}.mat`);
+  // Deep cylindrical piles grid
+  const padX = Math.max(pr * 2.2, W * 0.10);
+  const padY = Math.max(pr * 2.2, D * 0.10);
+  let pi = 0;
+  for (let ix = 0; ix < nx; ix++) {
+    const px = nx === 1 ? 0 : -W / 2 + padX + ((W - 2 * padX) * ix) / (nx - 1);
+    for (let iy = 0; iy < ny; iy++) {
+      const py = ny === 1 ? 0 : -D / 2 + padY + ((D - 2 * padY) * iy) / (ny - 1);
+      const pile = makeCylinder(T, `${bid}_pile_${pi++}`, vadd(at, [px, py, -mt]), vadd(at, [px, py, -(mt + pd)]), pr, mats.slab, 16);
+      ctx.add(pile, bid, `${bid}.piles`);
+    }
+  }
+  if (p.soil_cutaway !== false) {
+    const sw = W + 3.2, sd = D + 3.2;
+    const h1 = pd * 0.42, h2 = pd * 0.48, h3 = Math.max(1.4, pd * 0.18);
+    ctx.add(makeBox(T, `${bid}_soil_top`, vadd(at, [0, 0, -(mt + h1 / 2)]), [sw, sd, h1], mats.soil_top), bid, `${bid}.soil`);
+    ctx.add(makeBox(T, `${bid}_soil_deep`, vadd(at, [0, 0, -(mt + h1 + h2 / 2)]), [sw, sd, h2], mats.soil_deep), bid, `${bid}.soil`);
+    ctx.add(makeBox(T, `${bid}_bedrock`, vadd(at, [0, 0, -(mt + h1 + h2 + h3 / 2)]), [sw, sd, h3], mats.bedrock), bid, `${bid}.bedrock`);
+  }
+}
+
+function buildTunedMassDamper(T, ctx, bid, at, p, mats) {
+  const [W, D, H] = p.size || [8.0, 8.0, 9.0];
+  const r = Math.min(Number(p.mass_radius ?? 2.4), Math.min(W, D) * 0.42);
+  const colT = Math.max(0.24, Math.min(W, D) * 0.045);
+  const pivotZ = H - colT;
+  const massZ = H * 0.42;
+  const relMassZ = massZ - pivotZ; // negative Z below top pivot
+  const finishMat = p.finish === 'steel' ? mats.steel : (p.finish === 'orange' ? mats.accent : mats.brass);
+  // 4 corner structural steel columns + top & bottom frame beams
+  const cornerCols = {};
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const col = makeBox(T, `${bid}_col_${sx}_${sy}`, vadd(at, [sx * (W / 2 - colT / 2), sy * (D / 2 - colT / 2), H / 2]), [colT, colT, H], mats.frame);
+      ctx.add(col, bid, `${bid}.frame`);
+      cornerCols[`${sx}_${sy}`] = col;
+    }
+    ctx.add(makeBox(T, `${bid}_tbeam_y_${sx}`, vadd(at, [sx * (W / 2 - colT / 2), 0, H - colT / 2]), [colT, D, colT], mats.frame), bid, `${bid}.frame`);
+  }
+  for (const sy of [-1, 1]) {
+    ctx.add(makeBox(T, `${bid}_tbeam_x_${sy}`, vadd(at, [0, sy * (D / 2 - colT / 2), H - colT / 2]), [W, colT, colT], mats.frame), bid, `${bid}.frame`);
+  }
+  // Top pivot crossbeams + central gimbal hub
+  ctx.add(makeBox(T, `${bid}_pivot_x`, vadd(at, [0, 0, pivotZ]), [W - colT, colT * 0.9, colT * 0.9], mats.steel), bid, `${bid}.frame`);
+  ctx.add(makeBox(T, `${bid}_pivot_y`, vadd(at, [0, 0, pivotZ]), [colT * 0.9, D - colT, colT * 0.9], mats.steel), bid, `${bid}.frame`);
+  ctx.add(makeBox(T, `${bid}_gimbal`, vadd(at, [0, 0, pivotZ]), [colT * 2.2, colT * 2.2, colT * 1.4], mats.steel), bid, `${bid}.frame`);
+
+  // Mechanically rigged pendulum group pivoted at top crossbeam (cables + sphere + collar swing together!)
+  const pendulum = new T.Group();
+  pendulum.name = `${bid}_pendulum`;
+  pendulum.position.set(at[0], at[1], at[2] + pivotZ);
+
+  const sphere = new T.Mesh(new T.SphereGeometry(r, 32, 24), finishMat);
+  sphere.name = `${bid}_mass_sphere`;
+  sphere.position.set(0, 0, relMassZ);
+  sphere.castShadow = true; sphere.receiveShadow = true;
+  pendulum.add(sphere);
+
+  const collar = new T.Mesh(new T.TorusGeometry(r * 1.02, Math.max(0.08, r * 0.05), 12, 32), mats.steel);
+  collar.name = `${bid}_mass_collar`;
+  collar.position.set(0, 0, relMassZ);
+  pendulum.add(collar);
+
+  const topOff = Math.min(W, D) * 0.14;
+  const cabR = Math.max(0.045, r * 0.026);
+  let ci = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      // Suspension cable inside pendulum group -> swings rigidly with sphere on true circular arc!
+      const cab = makeCylinder(T, `${bid}_cable_${ci}`, [sx * topOff, sy * topOff, 0], [sx * r * 0.52, sy * r * 0.52, relMassZ + r * 0.74], cabR, mats.steel, 10);
+      pendulum.add(cab);
+      ci++;
+    }
+  }
+  ctx.add(pendulum, bid, `${bid}.pendulum`, `${bid}.mass`, `${bid}.cables`);
+
+  // 4 dynamically tracked hydraulic damper pistons (aim & stretch/compress between floor corner and moving sphere underside)
+  const pistGeo = new T.CylinderGeometry(cabR * 1.85, cabR * 1.85, 1.0, 12);
+  ci = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const aCol = cornerCols[`${sx}_${sy}`];
+      const aLocal = [0, 0, -H / 2 + 0.25];
+      const bLocal = [sx * r * 0.58, sy * r * 0.58, relMassZ - r * 0.62];
+      const pist = new T.Mesh(pistGeo, mats.accent);
+      pist.name = `${bid}_piston_${ci}`;
+      pist.castShadow = true;
+      pist.userData.veLink = { aObj: aCol, aLocal, bObj: pendulum, bLocal };
+      ctx.add(pist, bid, `${bid}.pistons`);
+      ci++;
+    }
+  }
+}
+
+function _fractureHash(n) {
+  let x = (n | 0) * 1664525 + 1013904223;
+  x = ((x >>> 13) ^ x) * 1274126177;
+  return (((x >>> 16) ^ x) >>> 0) / 4294967295.0;
+}
+
+function _slabShards2D(W, D, seed) {
+  // Deterministic 5-shard Voronoi-like polygonal partition of [-W/2, W/2] x [-D/2, D/2]
+  // Exact match with physics.py _slab_shards_2d(W, D, seed).
+  const hw = W * 0.5, hd = D * 0.5;
+  const r = (k) => _fractureHash(seed * 31 + k) * 2.0 - 1.0; // [-1, 1]
+  // Inner jagged 4-vertex core polygon (asymmetric diamond/quad)
+  const c0 = [-hw * (0.26 + 0.10 * r(1)), -hd * (0.24 + 0.10 * r(2))];
+  const c1 = [ hw * (0.28 + 0.10 * r(3)), -hd * (0.22 + 0.10 * r(4))];
+  const c2 = [ hw * (0.24 + 0.10 * r(5)),  hd * (0.28 + 0.10 * r(6))];
+  const c3 = [-hw * (0.28 + 0.10 * r(7)),  hd * (0.24 + 0.10 * r(8))];
+  // Staggered perimeter break points along the 4 edges
+  const eS = [hw * 0.22 * r(9), -hd];
+  const eE = [hw, hd * 0.22 * r(10)];
+  const eN = [hw * 0.22 * r(11), hd];
+  const eW = [-hw, hd * 0.22 * r(12)];
+  const pSW = [-hw, -hd], pSE = [hw, -hd], pNE = [hw, hd], pNW = [-hw, hd];
+  // 5 non-overlapping jagged polygons tiling the full slab
+  const polys = [
+    [c0, c1, c2, c3],                    // 0: inner core shard
+    [pSW, eS, c1, c0, eW],               // 1: SW jagged pentagon
+    [eS, pSE, eE, c2, c1],               // 2: SE jagged pentagon
+    [c2, eE, pNE, eN, c3],               // 3: NE jagged pentagon
+    [eW, c0, c3, eN, pNW],               // 4: NW jagged pentagon
+  ];
+  return polys.map((pts) => {
+    let cx = 0, cy = 0;
+    for (const [x, y] of pts) { cx += x; cy += y; }
+    cx /= pts.length; cy /= pts.length;
+    // Slight inward shrink (2cm) for crisp hairline fracture seam
+    const localPts = pts.map(([x, y]) => [(x - cx) * 0.985, (y - cy) * 0.985]);
+    return { cx, cy, pts: localPts };
+  });
+}
+
+function _makeShardMesh(T, name, localPts, thickness, topMat, edgeMat) {
+  const shape = new T.Shape();
+  localPts.forEach(([x, y], idx) => {
+    if (idx === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  shape.closePath();
+  const geo = new T.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.025,
+    bevelSegments: 1,
+  });
+  geo.translate(0, 0, -thickness * 0.5);
+  // Material 0 = top/bottom slab face, Material 1 = raw crushed concrete fracture edge
+  const mesh = new T.Mesh(geo, [topMat.clone(), edgeMat.clone()]);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function _makeRubbleChunkMesh(T, name, radius, seed, mat) {
+  // Irregular angular crushed concrete block (deformed low-poly icosahedron — chunky 3D mass, never a flat wafer)
+  const geo = new T.IcosahedronGeometry(radius, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+    // Deterministic displacement per vertex direction so shared vertices stay watertight
+    const key = Math.round(vx * 100) * 73856093 ^ Math.round(vy * 100) * 19349663 ^ Math.round(vz * 100) * 83492791 ^ (seed * 97);
+    const h = _fractureHash(key);
+    const sc = 0.72 + 0.52 * h;
+    pos.setXYZ(i, vx * sc * 1.15, vy * sc * 1.05, vz * sc * 0.68);
+  }
+  geo.computeVertexNormals();
+  const mesh = new T.Mesh(geo, mat.clone());
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildFractureTower(T, ctx, bid, at, p, mats) {
+  const [W, D] = p.footprint || [10.0, 10.0];
+  const storeys = Math.max(2, Math.round(p.storeys ?? 8));
+  const sh = Number(p.storey_h ?? 3.1);
+  const slabT = 0.42, colW = 0.52;
+  const colH = Math.max(0.4, sh - slabT);
+  const hw = W * 0.5, hd = D * 0.5;
+  const colOffs = [
+    [-hw + colW * 0.65, -hd + colW * 0.65],
+    [ hw - colW * 0.65, -hd + colW * 0.65],
+    [-hw + colW * 0.65,  hd - colW * 0.65],
+    [ hw - colW * 0.65,  hd - colW * 0.65],
+  ];
+
+  // Raw crushed concrete material (high roughness, zero plastic sheen) for broken edges & rubble
+  const crushedMat = new T.MeshStandardMaterial({
+    color: 0x8d8880,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const heavyConcMat = new T.MeshStandardMaterial({
+    color: 0xb4afa5,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+
+  for (let s = 0; s < storeys; s++) {
+    const zBase = s * sh;
+    const zSlab = zBase + sh - slabT * 0.5;
+    const zCol = zBase + colH * 0.5;
+    const shards = _slabShards2D(W, D, s + 1);
+
+    // 1. Solid central reinforced concrete core (no hollow shell!)
+    const coreGrp = new T.Group();
+    coreGrp.name = `${bid}_s${s}_core`;
+    coreGrp.position.set(at[0], at[1], at[2] + zCol);
+    const coreW = W * 0.34, coreD = D * 0.34;
+    coreGrp.add(makeBox(T, `${bid}_core_b_${s}`, [0, 0, 0], [coreW, coreD, colH * 0.98], crushedMat));
+    ctx.add(coreGrp, bid, `${bid}.${s}`, `${bid}.s${s}_core`, `${bid}.core`);
+
+    // 2. 5 thick polygonal concrete floor slab shards + 3 chunky Stage-2 rubble children per shard
+    for (let k = 0; k < shards.length; k++) {
+      const shd = shards[k];
+      const grp = new T.Group();
+      grp.name = `${bid}_s${s}_sh${k}`;
+      grp.position.set(at[0] + shd.cx, at[1] + shd.cy, at[2] + zSlab);
+      const topMat = k === 0 ? mats.slab : heavyConcMat;
+      grp.add(_makeShardMesh(T, `${bid}_slab_${s}_${k}`, shd.pts, slabT, topMat, crushedMat));
+      // Thick spandrel edge rib + broken rebar stubs on outer shards
+      if (k > 0) {
+        const [px, py] = shd.pts[0];
+        const stub = makeBox(T, `${bid}_reb_${s}_${k}`, [px * 0.42, py * 0.42, 0], [0.62, 0.05, 0.05], mats.steel);
+        stub.rotation.z = k * 1.15;
+        grp.add(stub);
+      }
+      ctx.add(grp, bid, `${bid}.${s}`, `${bid}.s${s}_sh${k}`, `${bid}.shards`);
+
+      // 3 chunky 3D concrete rubble chunks that replace this shard upon high-speed ground/rubble impact
+      for (let r = 0; r < 3; r++) {
+        const rGrp = new T.Group();
+        rGrp.name = `${bid}_s${s}_sh${k}_r${r}`;
+        rGrp.position.set(at[0] + shd.cx, at[1] + shd.cy, at[2] + zSlab);
+        const rad = 0.65 + 0.38 * _fractureHash((s + 1) * 97 + k * 17 + r * 7);
+        rGrp.add(_makeRubbleChunkMesh(T, `${bid}_rub_${s}_${k}_${r}`, rad, s * 31 + k * 7 + r, r % 2 === 0 ? crushedMat : heavyConcMat));
+        // Secondary gravel sub-chunk attached so each rubble piece reads as broken masonry/concrete
+        const sub = _makeRubbleChunkMesh(T, `${bid}_rubs_${s}_${k}_${r}`, rad * 0.55, s * 53 + k * 11 + r, crushedMat);
+        sub.position.set(rad * 0.52, -rad * 0.3, -rad * 0.15);
+        rGrp.add(sub);
+        ctx.add(rGrp, bid, `${bid}.${s}`, `${bid}.s${s}_sh${k}_r${r}`, `${bid}.rubble`);
+      }
+    }
+
+    // 3. 4 heavy reinforced concrete corner columns + spandrel wall aprons
+    for (let c = 0; c < 4; c++) {
+      const [ox, oy] = colOffs[c];
+      const cGrp = new T.Group();
+      cGrp.name = `${bid}_s${s}_col${c}`;
+      cGrp.position.set(at[0] + ox, at[1] + oy, at[2] + zCol);
+      cGrp.add(makeBox(T, `${bid}_cbody_${s}_${c}`, [0, 0, 0], [colW, colW, colH], heavyConcMat));
+      // Thick concrete parapet/spandrel bands + recessed dark glass so intact building reads as solid heavy masonry
+      const sx = ox > 0 ? -1 : 1, sy = oy > 0 ? -1 : 1;
+      cGrp.add(makeBox(T, `${bid}_csp1_${s}_${c}`, [sx * (W * 0.21), sy * 0.08, -colH * 0.36], [W * 0.40, 0.22, colH * 0.26], heavyConcMat));
+      cGrp.add(makeBox(T, `${bid}_csp2_${s}_${c}`, [sx * 0.08, sy * (D * 0.21), -colH * 0.36], [0.22, D * 0.40, colH * 0.26], heavyConcMat));
+      cGrp.add(makeBox(T, `${bid}_cglz_${s}_${c}`, [sx * (W * 0.20), sy * 0.14, colH * 0.12], [W * 0.38, 0.05, colH * 0.68], mats.glass));
+      cGrp.add(makeBox(T, `${bid}_cglz2_${s}_${c}`, [sx * 0.14, sy * (D * 0.20), colH * 0.12], [0.05, D * 0.38, colH * 0.68], mats.glass));
+      ctx.add(cGrp, bid, `${bid}.${s}`, `${bid}.s${s}_col${c}`, `${bid}.columns`);
+    }
+  }
+
+  // 10 layered matte concrete dust clouds billowing out from the crushing footprint
+  const dustMat = new T.MeshLambertMaterial({
+    color: 0xa39c90,
+    emissive: 0x292620,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+  const dustRing = [
+    [ W * 0.32, -D * 0.28, 0.9],
+    [ W * 0.48,  D * 0.18, 1.1],
+    [-W * 0.24,  D * 0.42, 1.0],
+    [-W * 0.44, -D * 0.26, 0.9],
+    [ W * 0.08,  D * 0.04, 1.6],
+    [ W * 0.58, -D * 0.04, 1.0],
+    [-W * 0.06, -D * 0.48, 1.0],
+    [ W * 0.26,  D * 0.44, 1.2],
+    [-W * 0.42,  D * 0.20, 1.1],
+    [ W * 0.00,  D * 0.00, 2.4],
+  ];
+  for (let d = 0; d < dustRing.length; d++) {
+    const [dx, dy, dz] = dustRing[d];
+    const dGrp = new T.Group();
+    dGrp.name = `${bid}_dust_${d}`;
+    dGrp.position.set(at[0] + dx, at[1] + dy, at[2] + dz);
+    const puffs = [
+      [0, 0, 0, 1.55, 0.55],
+      [1.05, 0.45, 0.25, 1.25, 0.50],
+      [-0.90, 0.55, 0.22, 1.15, 0.52],
+      [0.42, -0.90, 0.32, 1.15, 0.48],
+      [-0.45, -0.50, 0.65, 1.05, 0.58],
+    ];
+    for (let j = 0; j < puffs.length; j++) {
+      const [px, py, pz, rad, zSquash] = puffs[j];
+      const sGeo = new T.IcosahedronGeometry(rad, 2);
+      const sMesh = new T.Mesh(sGeo, dustMat.clone());
+      sMesh.name = `${bid}_dust_${d}_${j}`;
+      sMesh.position.set(px, py, pz);
+      sMesh.scale.set(1.0, 1.0, zSquash);
+      sMesh.castShadow = false;
+      sMesh.receiveShadow = false;
+      dGrp.add(sMesh);
+    }
+    ctx.add(dGrp, bid, `${bid}.dust_${d}`, `${bid}.dust`);
+  }
+}
+
+function buildMepRisers(T, ctx, bid, at, p, mats) {
+  const H = Number(p.height ?? 40.0);
+  const W = Number(p.width ?? 6.0);
+  const zones = Math.max(1, Math.min(5, Math.round(p.zones ?? 3)));
+  const zoneMats = [mats.mep_z0, mats.mep_z1, mats.mep_z2, mats.mep_z3, mats.mep_z4];
+  const zh = H / zones;
+  const rPipe = 0.22;
+  // Color-coded water pressure risers segmented by pressure zone + horizontal transfer tanks
+  for (let z = 0; z < zones; z++) {
+    const z0 = z * zh;
+    const z1 = (z + 1) * zh;
+    const zMat = zoneMats[z % zoneMats.length];
+    const xPipe = -W * 0.34 + z * 0.55;
+    ctx.add(makeCylinder(T, `${bid}_riser_${z}`, vadd(at, [xPipe, 0, z0]), vadd(at, [xPipe, 0, z1]), rPipe, zMat, 14), bid, `${bid}.risers`);
+    // Booster pump tank at the base of each pressure zone (above ground)
+    if (z > 0) {
+      ctx.add(makeBox(T, `${bid}_tank_${z}`, vadd(at, [-W * 0.25, 0, z0 + 0.65]), [W * 0.38, 1.35, 1.2], zMat), bid, `${bid}.tanks`);
+      ctx.add(makeBox(T, `${bid}_manifold_${z}`, vadd(at, [-W * 0.25, 0, z0 + 0.08]), [W * 0.44, 1.45, 0.16], mats.steel), bid, `${bid}.tanks`);
+    }
+  }
+  if (p.elevator !== false) {
+    const ex = W * 0.24;
+    const sw = Math.min(2.6, W * 0.42);
+    const sd = 2.4;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        ctx.add(makeBox(T, `${bid}_rail_${sx}_${sy}`, vadd(at, [ex + sx * (sw / 2), sy * (sd / 2), H / 2]), [0.12, 0.12, H], mats.frame), bid, `${bid}.shaft`);
+      }
+    }
+    // Illuminated elevator cab
+    ctx.add(makeBox(T, `${bid}_cab`, vadd(at, [ex, 0, H * 0.35]), [sw - 0.24, sd - 0.24, 3.0], mats.cab_glow), bid, `${bid}.cab`);
+    ctx.add(makeCylinder(T, `${bid}_hoist`, vadd(at, [ex, 0, H * 0.35 + 1.5]), vadd(at, [ex, 0, H]), 0.05, mats.steel, 8), bid, `${bid}.shaft`);
+  }
+}
+
 export const BUILDERS = Object.freeze({
   rc_building: buildRcBuilding,
   wall_opening: buildWallOpening,
@@ -1622,6 +2141,10 @@ export const BUILDERS = Object.freeze({
   chart3d: buildChart3D,
   acrylic_pool: buildAcrylicPool,
   bridge_bearing: buildBridgeBearing,
+  foundation_piles: buildFoundationPiles,
+  tuned_mass_damper: buildTunedMassDamper,
+  fracture_tower: buildFractureTower,
+  mep_risers: buildMepRisers,
 });
 
 /**

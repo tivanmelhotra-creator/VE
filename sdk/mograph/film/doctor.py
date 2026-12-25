@@ -216,7 +216,7 @@ def check_text(rep, solved):
 VERB_CHANNELS = {
     'show': 'visible', 'hide': 'visible', 'ghost': 'ghost', 'pulse': 'blink',
     'extract': 'loc', 'assemble': 'loc', 'draw': 'grow', 'deflect': 'sag',
-    'twist': 'rot_z', 'creep': 'loc',
+    'twist': 'rot_z', 'creep': 'loc', 'count_up': 'grow', 'flow': 'grow',
 }
 
 def check_activity(rep, solved):
@@ -237,9 +237,14 @@ def check_activity(rep, solved):
             node_ok = (node in valid_nodes) or (len(parts) >= 2 and parts[-1].isdigit() and '.'.join(parts[:-1]) in valid_nodes)
             if not node_ok or root not in blk_by_id:
                 continue
-            spec = blocks.REGISTRY.get(blk_by_id[root]['type'])
+            spec_name = blk_by_id[root]['type']
+            spec = blocks.REGISTRY.get(spec_name)
             need_ch = VERB_CHANNELS.get(verb)
             if spec and need_ch and need_ch not in spec.channels:
+                if need_ch in ('grow', 'sag'):
+                    rep.add('A01', f"cues @{c['at']:.2f}", f'{verb} has no part to animate on a {spec_name}',
+                            f'target a block that supports "{need_ch}" (SKILLS/04-motion.md) or pick another verb',
+                            level='warn')
                 continue
         f0 = solved.frame(c['at'])
         dur = c.get('dur', compiler.cues.VERBS[verb][1])
@@ -363,11 +368,16 @@ def check_architecture(rep, film):
                         f'storey_h={sh:.2f} is outside valid floor-to-floor range [1.2, 6.0]',
                         'set storey_h between 1.6 (maquette scale) and 4.2 (full scale)', measured=sh, limit=6.0)
             if z0 > 0.25:
+                def _support_z(o_entry, o_p, o_box):
+                    zs = [o_box[5]]
+                    if o_entry.get('type') == 'rc_building':
+                        zs.append(o_entry['at'][2] + blocks.rc_height(o_p))
+                    return zs
                 has_base = any(
                     o_entry.get('id') != bid and o_entry.get('type') in SUPPORT_TYPES
                     and _xy_overlap(box, o_box, tol=0.1)
-                    and abs(o_box[5] - z0) <= 0.35
-                    for o_entry, _, o_box in resolved
+                    and any(abs(sz - z0) <= 0.45 for sz in _support_z(o_entry, o_p, o_box))
+                    for o_entry, o_p, o_box in resolved
                 )
                 if not has_base:
                     rep.add('ARCH02', f'world.blocks.{bid}',

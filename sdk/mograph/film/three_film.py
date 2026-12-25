@@ -25,6 +25,7 @@ MODES = {
     "preview": {"size": (540, 960), "step": 2, "fast_preview": True, "samples": 1, "final": False},
     "draft": {"size": (540, 960), "step": 2, "fast_preview": True, "samples": 1, "final": False},
     "turbo": {"size": (540, 960), "step": 2, "fast_preview": True, "samples": 1, "final": False},
+    "smooth24": {"size": (540, 960), "step": 1, "fast_preview": True, "samples": 1, "final": False},
     "fast": {"size": (720, 1280), "step": 1, "fast_preview": False, "samples": 4, "final": False},
     "eevee_hd": {"size": (1080, 1920), "step": 1, "fast_preview": False, "samples": 4, "final": False},
     "final": {"size": (1080, 1920), "step": 1, "fast_preview": False, "samples": 8, "final": True},

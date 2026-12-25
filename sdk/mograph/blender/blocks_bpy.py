@@ -25,32 +25,49 @@ def _palette(look=None):
     mood = (look or {}).get('mood', 'studio')
     warm_emit = 0.0 if mood == 'studio' else (0.35 if mood == 'golden_hour' else 0.72)
     return {
-        'concrete': L.material('blk_concrete', '#dfd9ce', rough=0.84, noise=0.14, noise_scale=11.0),
-        'slab': L.material('blk_slab', '#d5cec2', rough=0.86, noise=0.13, noise_scale=9.5),
-        'plinth': L.material('blk_plinth', '#cbc4b7', rough=0.88, noise=0.12, noise_scale=7.5),
-        'steel': L.material('blk_steel', '#7a8790', rough=0.30, metal=0.86, noise=0.04, noise_scale=18.0),
+        'concrete': L.material('blk_concrete', '#dbd5ca', rough=0.84, noise=0.18, noise_scale=11.0, ao=0.34),
+        'slab': L.material('blk_slab', '#cfc8bc', rough=0.86, noise=0.16, noise_scale=9.5, ao=0.36),
+        'plinth': L.material('blk_plinth', '#c8c0b3', rough=0.88, noise=0.14, noise_scale=7.5, ao=0.28),
+        'steel': L.material('blk_steel', '#d2d7dc', rough=0.22, metal=0.88, noise=0.03, noise_scale=22.0),
         'rebar': L.material('blk_rebar', '#4b5563', rough=0.38, metal=0.85),
         'frame': L.material('blk_frame', '#2c3239', rough=0.35, metal=0.68),
-        'glass': L.material('blk_glass', '#58788a' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.18, alpha=0.76, emit=warm_emit),
+        'glass': L.material('blk_glass', '#384c57' if warm_emit == 0.0 else '#e6b87c', rough=0.04, metal=0.14, alpha=0.42, transmission=0.58, ior=1.52, emit=warm_emit),
         'balcony_glass': L.material('blk_balcony_glass', '#7b96a3', rough=0.05, alpha=0.38, transmission=0.6, ior=1.52),
-        'interior_dark': L.material('blk_interior_dark', '#2b2824', rough=0.94),
+        'interior_dark': L.material('blk_interior_dark', '#1e1c19', rough=0.95),
+        'interior_room': L.material('blk_interior_room', '#2d2924', rough=0.92, ao=0.45),
+        'interior_room_warm': L.material('blk_interior_room_warm', '#5c4935', rough=0.88, emit=0.16),
         'spandrel': L.material('blk_spandrel', '#343d4a', rough=0.55, metal=0.2),
         'tie': L.material('blk_tie', '#6f6a60', rough=0.9),
-        'wood': L.material('blk_wood', '#b0906f', rough=0.58, noise=0.12, noise_scale=9.0, grain=(1, 9, 1)),
+        'wood': L.material('blk_wood', '#d9c5a9', rough=0.68, noise=0.10, noise_scale=7.0, grain=(1, 6, 1), ao=0.22),
+        'louver_wood': L.material('blk_louver_wood', '#9c6637', rough=0.52, noise=0.15, noise_scale=11.0, grain=(1, 10, 1), ao=0.28),
+        'door_leaf': L.material('blk_door_leaf', '#aba69d', rough=0.72, noise=0.04, noise_scale=12.0),
+        'door_jamb': L.material('blk_door_jamb', '#8b867d', rough=0.65),
         'acrylic': L.material('blk_acrylic', '#d4f1fa', rough=0.03, alpha=0.32, transmission=0.92, ior=1.49),
         'acrylic_edge': L.material('blk_acrylic_edge', '#4dc3f0', rough=0.15, alpha=0.82,
                                    emit=0.85 if mood == 'night' else (0.65 if mood == 'twilight' else 0.35)),
-        'water': L.material('blk_water', '#66c9e0', rough=0.04, noise=0.16, noise_scale=5.0, alpha=0.65,
+        'water': L.material('blk_water', '#52a4b5', rough=0.05, noise=0.18, noise_scale=6.0, alpha=0.68,
                             transmission=0.90, ior=1.333, emit=0.35 if mood == 'night' else (0.24 if mood == 'twilight' else 0.0)),
         'acrylic_rim': L.material('blk_acrylic_rim', '#cfeaf0', rough=0.12, alpha=0.85),
         'pool_tile': L.material('blk_pool_tile', '#e4e6df', rough=0.6),
         'stone': L.material('blk_stone', '#d8d3c6', rough=0.84, noise=0.13, noise_scale=10.0),
-        'water_surface': L.material('blk_water_surface', '#66c9e0', rough=0.04, alpha=0.65, ior=1.333,
+        'water_surface': L.material('blk_water_surface', '#52a4b5', rough=0.05, alpha=0.68, ior=1.333,
                                     transmission=0.90, veins='#e6fbff',
                                     emit=0.32 if mood == 'night' else (0.22 if mood == 'twilight' else 0.0)),
-        'water_volume': L.material('blk_water_vol', '#2ea4c4', rough=0.08, alpha=0.48, transmission=0.85, ior=1.333,
+        'water_volume': L.material('blk_water_vol', '#2e7f91', rough=0.08, alpha=0.52, transmission=0.85, ior=1.333,
                                    emit=0.52 if mood == 'night' else (0.38 if mood == 'twilight' else 0.0)),
         'neoprene': L.material('blk_neoprene', '#1f2328', rough=0.88, metal=0.05),
+        'terracotta': L.material('blk_terracotta', '#a64d36', rough=0.76, noise=0.12, noise_scale=12.0, ao=0.28),
+        'slate_roof': L.material('blk_slate_roof', '#3b434d', rough=0.62, noise=0.10, noise_scale=10.0, ao=0.28),
+        'brass': L.material('blk_brass', '#cfa24b', rough=0.24, metal=0.86, noise=0.03, noise_scale=18.0),
+        'soil_top': L.material('blk_soil_top', '#7d634a', rough=0.92, alpha=0.45, noise=0.18, noise_scale=8.0),
+        'soil_deep': L.material('blk_soil_deep', '#534336', rough=0.94, alpha=0.52, noise=0.18, noise_scale=7.0),
+        'bedrock': L.material('blk_bedrock', '#3c4047', rough=0.90, alpha=0.65, noise=0.15, noise_scale=6.0),
+        'mep_z0': L.material('blk_mep_z0', '#0c4a8a', rough=0.34, metal=0.25),
+        'mep_z1': L.material('blk_mep_z1', '#1578c7', rough=0.32, metal=0.25),
+        'mep_z2': L.material('blk_mep_z2', '#25a8d9', rough=0.30, metal=0.25),
+        'mep_z3': L.material('blk_mep_z3', '#4fd1e8', rough=0.28, metal=0.20),
+        'mep_z4': L.material('blk_mep_z4', '#88e8f5', rough=0.26, metal=0.15),
+        'cab_glow': L.material('blk_cab_glow', '#f5c97a', rough=0.25, metal=0.1, emit=0.55),
         'teal_steel': L.material('blk_teal_steel', '#0a8a77', rough=0.34, metal=0.52, noise=0.03, noise_scale=14.0),
         'accent': L.material('blk_accent', '#e6513b', rough=0.40, emit=0.12),
         'strip': L.material('blk_strip', '#008974', rough=0.45, emit=0.08),
@@ -73,7 +90,8 @@ def _corner_signs(code):
 def _build_plinth(ctx, bid, at, p, mats):
     w, d = p['size']
     h = p['height']
-    obj = L.box(f'{bid}_base', _vadd(at, (0.0, 0.0, -h / 2)), (w, d, h), mats['plinth'], bevel=0.02)
+    pmat = mats.get(p.get('material', 'plinth'), mats['plinth'])
+    obj = L.box(f'{bid}_base', _vadd(at, (0.0, 0.0, -h / 2)), (w, d, h), pmat, bevel=0.02)
     ctx.add(obj, bid, f'{bid}.base')
 
 
@@ -398,7 +416,9 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                         put(f'panel{sg}', sg * (ww + side) / 2, side - 0.008, 0.12, full, mid_z, 'concrete', -0.10)
                         ties(sg, sg * (ww + side) / 2, side)
                     put('slot', 0.0, ww, 0.025, full, mid_z, 'glass', -0.145)
-                    put('slotbar', 0.0, ww, 0.05, 0.05, z_bot + full * 0.3, 'frame', -0.15)
+                    put('slotbar', 0.0, ww, 0.055, 0.055, z_bot + full * 0.3, frame_key, -0.15)
+                    if room_mode != 'off':
+                        put('slotback', 0.0, ww + 0.04, 0.06, full - 0.02, mid_z, room_mat, 0.16)
                 def _small_bay(tag_name, pos_x, pos_y, span, along_x, sign_out):   # small window, closed panel
                     _panel_bay(tag_name, pos_x, pos_y, span, along_x, sign_out, False)
                     full = sh - slab_t - 0.004
@@ -424,6 +444,9 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                 win_h = sh - slab_t - 0.04
                 win_z = z_bot + win_h / 2 + 0.01
                 f_t = 0.055
+                frame_key = 'louver_wood' if p.get('frame_material', 'dark') in ('wood', 'bronze') else 'frame'
+                room_mode = p.get('interior_rooms', 'on')
+                room_mat = 'interior_room_warm' if room_mode == 'warm' else 'interior_room'
 
                 def _tall_bay(tag_name, pos_x, pos_y, span, along_x, is_corner, sign_out):
                     def put(name, offset, width, depth, height, z, mat, inward, extra=()):
@@ -438,25 +461,32 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     glass_z = z_bot + sp_h + glass_h / 2 + 0.01
                     put('tall', 0.0, span - 0.05, 0.025, glass_h, glass_z, 'glass', -0.145,
                         (f'{bid}.corner_glass',) if is_corner else ())
-                    put('tallmul', 0.0, 0.045, 0.06, glass_h, glass_z, 'frame', -0.15)
+                    put('tallmul', 0.0, 0.055, 0.075, glass_h, glass_z, frame_key, -0.15)
                     for sg in (-1, 1):
-                        put(f'talljmb{sg}', sg * (span / 2 - 0.03), 0.05, 0.07, glass_h, glass_z, 'frame', -0.15)
+                        put(f'talljmb{sg}', sg * (span / 2 - 0.03), 0.06, 0.08, glass_h, glass_z, frame_key, -0.15)
                     put('spandrel', 0.0, span - 0.015, 0.05, sp_h, z_bot + sp_h / 2 + 0.01, 'spandrel', -0.145)
-                    put('sill', 0.0, span - 0.02, 0.07, 0.035, z_bot + sp_h + 0.01, 'frame', -0.15)
+                    put('sill', 0.0, span - 0.02, 0.08, 0.045, z_bot + sp_h + 0.01, frame_key, -0.15)
+                    if room_mode != 'off':
+                        put('tallback', 0.0, span - 0.06, 0.06, glass_h, glass_z, room_mat, 0.24)
                 def _add_bay(tag_name, pos_x, pos_y, span, along_x, is_balc, is_corner, sign_out):
                     recess = 0.52 if is_balc else 0.10
                     gx_p = pos_x + (0.0 if along_x else -sign_out * recess)
                     gy_p = pos_y + (-sign_out * recess if along_x else 0.0)
                     extra = (f'{bid}.corner_glass',) if is_corner else ()
                     pane_sz = (span - 0.08, 0.025, win_h - 0.06) if along_x else (0.025, span - 0.08, win_h - 0.06)
+                    if room_mode != 'off':
+                        bk_r = recess + 0.38
+                        bx_p = pos_x + (0.0 if along_x else -sign_out * bk_r)
+                        by_p = pos_y + (-sign_out * bk_r if along_x else 0.0)
+                        ctx.add(L.box(f'{bid}_room_{tag_name}', _vadd(at, (bx_p, by_p, win_z)), pane_sz, mats[room_mat], bevel=0.0), bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     ctx.add(L.box(f'{bid}_win_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), pane_sz, mats['glass'], bevel=0.0),
                             bid, f'{bid}.facade', *extra, f'{bid}.s{s}', f'{bid}.{s}')
                     m_sz = (f_t, 0.07, win_h - 0.02) if along_x else (0.07, f_t, win_h - 0.02)
-                    ctx.add(L.box(f'{bid}_mul_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), m_sz, mats['frame'], bevel=0.004),
+                    ctx.add(L.box(f'{bid}_mul_{tag_name}', _vadd(at, (gx_p, gy_p, win_z)), m_sz, mats[frame_key], bevel=0.004),
                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     tr_z = (z_bot + win_h * 0.72) if s == 0 else (z_bot + win_h * 0.34)
                     t_sz = (span - 0.04, 0.065, f_t * 0.85) if along_x else (0.065, span - 0.04, f_t * 0.85)
-                    ctx.add(L.box(f'{bid}_trn_{tag_name}', _vadd(at, (gx_p, gy_p, tr_z)), t_sz, mats['frame'], bevel=0.004),
+                    ctx.add(L.box(f'{bid}_trn_{tag_name}', _vadd(at, (gx_p, gy_p, tr_z)), t_sz, mats[frame_key], bevel=0.004),
                             bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                     if is_balc:
                         rail_h = min(0.95, win_h * 0.44)
@@ -484,6 +514,17 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                             if style in ('narrow', 'wall'):
                                 _panel_bay(f'{stag}{s}_{i}', mx, y_val, span, True, sign_y, style == 'narrow')
                                 continue
+                            if style == 'louver':
+                                _add_bay(f'{stag}{s}_{i}', mx, y_val, span, True, False, is_fc, sign_y)
+                                l_span = min(span * 0.56, 1.15)
+                                n_slats = max(4, min(7, round(l_span / 0.16)))
+                                base_off = -span * 0.5 + l_span * 0.5 + 0.05
+                                for k in range(n_slats):
+                                    u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
+                                    ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{i}_{k}', _vadd(at, (mx + u, y_val + sign_y * 0.02, win_z)),
+                                                  (0.075, 0.16, win_h - 0.02), mats['louver_wood'], bevel=0.004),
+                                            bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
+                                continue
                             if style == 'tall':
                                 _tall_bay(f'{stag}{s}_{i}', mx, y_val, span, True, is_fc, sign_y)
                                 continue
@@ -507,6 +548,17 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                                 continue
                             if style in ('narrow', 'wall'):
                                 _panel_bay(f'{stag}{s}_{j}', x_val, my, span, False, sign_x, style == 'narrow')
+                                continue
+                            if style == 'louver':
+                                _add_bay(f'{stag}{s}_{j}', x_val, my, span, False, False, is_fc, sign_x)
+                                l_span = min(span * 0.56, 1.15)
+                                n_slats = max(4, min(7, round(l_span / 0.16)))
+                                base_off = -span * 0.5 + l_span * 0.5 + 0.05
+                                for k in range(n_slats):
+                                    u = base_off - l_span * 0.45 + (l_span * 0.9 * k) / max(1, n_slats - 1)
+                                    ctx.add(L.box(f'{bid}_lvr_{stag}{s}_{j}_{k}', _vadd(at, (x_val + sign_x * 0.02, my + u, win_z)),
+                                                  (0.16, 0.075, win_h - 0.02), mats['louver_wood'], bevel=0.004),
+                                            bid, f'{bid}.facade', f'{bid}.s{s}', f'{bid}.{s}')
                                 continue
                             if style == 'tall':
                                 _tall_bay(f'{stag}{s}_{j}', x_val, my, span, False, is_fc, sign_x)
@@ -545,7 +597,29 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
         )
         ctx.add(int_obj, bid, f'{bid}.interior', f'{bid}.s{s}', f'{bid}.{s}')
 
-    if p['roof']:
+    top = (f'{bid}.s{storeys - 1}', f'{bid}.{storeys - 1}')     # the roof rides on the top storey
+    if p.get('pitched_roof'):
+        roof_top = height
+        pitch = float(p.get('roof_pitch', 0.36))
+        over = 0.42
+        span_x, span_y = sw + over * 2, sd + over * 2
+        rise = max(0.8, sd * pitch)
+        r_mat = mats['slate_roof'] if p.get('roof_color') == 'slate' else (mats['concrete'] if p.get('roof_color') == 'concrete' else mats['terracotta'])
+        # Stepped gable infill core + two tilted overhanging roof planes + ridge cap
+        steps = 6
+        for k in range(steps):
+            frac = (k + 0.5) / steps
+            gw = sd * (1.0 - frac)
+            gh = rise / steps + 0.04
+            ctx.add(L.box(f'{bid}_gable_{k}', _vadd(at, (cx, cy, roof_top + rise * frac)), (sw - 0.08, max(0.2, gw), gh), mats['concrete'], bevel=0.005), bid, f'{bid}.roof', *top)
+        slope_len = math.hypot(span_y / 2.0, rise + 0.18)
+        tilt = math.atan2(rise, sd / 2.0)
+        for tag, sy in (('s', -1), ('n', 1)):
+            ro = L.box(f'{bid}_roof_slope_{tag}', _vadd(at, (cx, cy + sy * (span_y / 4.0), roof_top + rise / 2.0 + 0.12)), (span_x, slope_len, 0.16), r_mat, bevel=0.01)
+            ro.rotation_euler[0] = sy * (-tilt)
+            ctx.add(ro, bid, f'{bid}.roof', *top)
+        ctx.add(L.box(f'{bid}_roof_ridge', _vadd(at, (cx, cy, roof_top + rise + 0.22)), (span_x + 0.06, 0.26, 0.18), r_mat, bevel=0.01), bid, f'{bid}.roof', *top)
+    elif p['roof']:
         roof_top = height
         rz = roof_top + 0.20
         parapet_h, parapet_t = 0.36, 0.16
@@ -556,13 +630,13 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
             ('w', (x0 + parapet_t / 2 + 0.01, cy, rz), (parapet_t, sd - 2 * parapet_t - 0.04, parapet_h)),
         ):
             po = L.box(f'{bid}_parapet_{name}', _vadd(at, pos), size, mats['concrete'], bevel=0.01)
-            ctx.add(po, bid, f'{bid}.roof')
+            ctx.add(po, bid, f'{bid}.roof', *top)
         roof_deck = p.get('roof_deck', 'none')
         if roof_deck and roof_deck != 'none':
             d_mat = mats['wood'] if roof_deck == 'wood' else mats['slab']
             ctx.add(L.box(f'{bid}_roof_deck', _vadd(at, (cx, cy, roof_top + 0.045)),
                           (sw - parapet_t * 2 - 0.06, sd - parapet_t * 2 - 0.06, 0.07), d_mat, bevel=0.006),
-                    bid, f'{bid}.roof', f'{bid}.deck')
+                    bid, f'{bid}.roof', f'{bid}.deck', *top)
         if p.get('roof_railing', False):
             r_base = roof_top + parapet_h + 0.02
             r_h, r_t = 0.92, 0.035
@@ -588,21 +662,21 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     glass = p.get('railing_style', 'glass') != 'metal'
                     metal = mats['steel'] if glass else mats['frame']
                     ctx.add(L.box(f'{bid}_rrail_{nm}_{si}', _vadd(at, top_pos), top_sz, metal, bevel=0.003),
-                            bid, f'{bid}.roof', f'{bid}.railing')
+                            bid, f'{bid}.roof', f'{bid}.railing', *top)
                     if glass:
                         g_pos = (mid, fixed, r_base + r_h * 0.48) if axis == 'x' else (fixed, mid, r_base + r_h * 0.48)
                         g_sz = (length, 0.016, r_h * 0.86) if axis == 'x' else (0.016, length, r_h * 0.86)
                         ctx.add(L.box(f'{bid}_rglass_{nm}_{si}', _vadd(at, g_pos), g_sz, mats['balcony_glass'], bevel=0.0),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
                     else:
                         ctx.add(L.box(f'{bid}_rrail_{nm}m_{si}', _vadd(at, mid_pos), mid_sz, metal, bevel=0.002),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
                     n_posts = max(2, int(round(length / 1.35)) + 1)
                     for pi in range(n_posts):
                         c = s0 + length * (pi / (n_posts - 1))
                         p_pos = (c, fixed, r_base + r_h / 2) if axis == 'x' else (fixed, c, r_base + r_h / 2)
                         ctx.add(L.box(f'{bid}_rpost_{nm}_{si}_{pi}', _vadd(at, p_pos), (r_t, r_t, r_h), metal, bevel=0.002),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
 
 
 def _build_wall_opening(ctx, bid, at, p, mats, name_prefix=None, extra_tags=()):
@@ -675,6 +749,9 @@ def _build_penthouse(ctx, bid, at, p, mats):
                              'opening': [0.0, oz, ow, oh], 'fill': 'glass',
                              'recess': 0.05, 'frame': 0.04}, mats,
                             name_prefix=f'{bid}_front', extra_tags=(f'{bid}.window',))
+    else:
+        ctx.add(L.box(f'{bid}_front', _vadd(at, (0.0, -d / 2 + t / 2, h / 2)), (w, t, h),
+                      mats['concrete'], bevel=0.01), bid, f'{bid}.wall')
     if p.get('roof_hatch'):
         ctx.add(L.box(f'{bid}_hatch', _vadd(at, (0.0, d * 0.08, h + 0.21)), (w * 0.42, d * 0.2, 0.12),
                       mats['concrete'], bevel=0.01), bid, f'{bid}.roof')
@@ -683,22 +760,23 @@ def _build_penthouse(ctx, bid, at, p, mats):
         count = max(1, min(2, int(p.get('doors', 1))))
         dw = min(0.88, (d if side in ('e', 'w') else w) * 0.24)
         dh = min(2.05, h * 0.80)
-        offsets = (-0.26, 0.24) if count == 2 else (0.0,)
+        d_off = float(p.get('door_offset') or 0.0)
+        offsets = (-0.26, 0.24) if count == 2 else (d_off,)
         for idx, frac in enumerate(offsets):
             if side in ('e', 'w'):
                 sx = (w / 2 - 0.01) if side == 'e' else (-w / 2 + 0.01)
                 sy = d * frac
                 ctx.add(L.box(f'{bid}_door_frame_{idx}', _vadd(at, (sx, sy, dh / 2 + 0.01)),
-                              (0.09, dw + 0.08, dh + 0.05), mats['frame'], bevel=0.004), bid, f'{bid}.door')
+                              (0.09, dw + 0.08, dh + 0.05), mats['door_jamb'], bevel=0.004), bid, f'{bid}.door')
                 ctx.add(L.box(f'{bid}_door_leaf_{idx}', _vadd(at, (sx + (0.02 if side == 'e' else -0.02), sy, dh / 2 + 0.01)),
-                              (0.07, dw, dh), mats['interior_dark'], bevel=0.003), bid, f'{bid}.door')
+                              (0.07, dw, dh), mats['door_leaf'], bevel=0.003), bid, f'{bid}.door')
             else:
                 sy = (d / 2 - 0.01) if side == 'n' else (-d / 2 + 0.01)
                 sx = w * frac
                 ctx.add(L.box(f'{bid}_door_frame_{idx}', _vadd(at, (sx, sy, dh / 2 + 0.01)),
-                              (dw + 0.08, 0.09, dh + 0.05), mats['frame'], bevel=0.004), bid, f'{bid}.door')
+                              (dw + 0.08, 0.09, dh + 0.05), mats['door_jamb'], bevel=0.004), bid, f'{bid}.door')
                 ctx.add(L.box(f'{bid}_door_leaf_{idx}', _vadd(at, (sx, sy + (0.02 if side == 'n' else -0.02), dh / 2 + 0.01)),
-                              (dw, 0.07, dh), mats['interior_dark'], bevel=0.003), bid, f'{bid}.door')
+                              (dw, 0.07, dh), mats['door_leaf'], bevel=0.003), bid, f'{bid}.door')
 
 
 def _build_rebar_cage(ctx, bid, at, p, mats):
@@ -978,7 +1056,7 @@ def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
     water_len = L_len - 0.08 if cutaway else L_len - 2 * wt - 0.04
     ctx.add(L.box(f'{bid}_water', _vadd(at, (0, 0, bt + water_h / 2)), (water_len, in_w - 0.02, water_h), mats['water'], bevel=0.005), bid, f'{bid}.water')
     ctx.add(L.box(f'{bid}_water_surface', _vadd(at, (0, 0, bt + water_h + 0.006)), (water_len, in_w - 0.02, 0.008), mats['water_surface'], bevel=0.0), bid, f'{bid}.water')
-    if p.get('steps', True) and L_len > 4.0:
+    if p.get('steps', False) and L_len > 4.0:
         n_steps, step_d = 5, 0.34
         step_h = (water_h * 0.96) / n_steps
         only = {'w': -1, 'e': 1}.get(p.get('steps_end'))
@@ -987,6 +1065,23 @@ def _build_acrylic_pool(ctx, bid, at, p, mats, all_blocks=()):
                 sh_k = step_h * (n_steps - k)
                 sx = d_sgn * (L_len / 2 - wt - step_d * (k + 0.5) - 0.02)
                 ctx.add(L.box(f'{bid}_step_{d_sgn}_{k}', _vadd(at, (sx, 0, bt + sh_k / 2)), (step_d - 0.04, in_w - 0.06, sh_k), mats['pool_tile'], bevel=0.006), bid, f'{bid}.steps')
+    if p.get('end_cradles'):
+        c_len = max(1.8, min(2.6, L_len * 0.18))
+        c_wall = max(0.95, c_len * 0.46)
+        c_bot, c_side, c_h = 0.62, 0.42, H + 0.22
+        span_y = W + 2 * c_side
+        for end_tag, sx in (('w', -1), ('e', 1)):
+            ex = sx * (L_len / 2 + 0.25 - c_len / 2)
+            wx = sx * (L_len / 2 + 0.25 - c_wall / 2)
+            ctx.add(L.box(f'{bid}_cradle_bot_{end_tag}', _vadd(at, (ex, 0.0, -c_bot / 2 + 0.09)), (c_len, span_y, c_bot + 0.18), mats['concrete'], bevel=0.02), bid, f'{bid}.rim')
+            ctx.add(L.box(f'{bid}_cradle_wall_{end_tag}', _vadd(at, (wx, 0.0, (c_h - c_bot) / 2)), (c_wall, span_y, c_h + c_bot), mats['concrete'], bevel=0.02), bid, f'{bid}.rim')
+            # Stepped 45-degree haunch fillet between outer wall and inner bearing toe
+            h_span = max(0.25, c_len - c_wall)
+            for k in range(3):
+                frac = (k + 0.5) / 3.0
+                hx = sx * (L_len / 2 + 0.25 - c_wall - h_span * (1.0 - frac) * 0.5)
+                hz = 0.18 + h_span * frac * 0.5
+                ctx.add(L.box(f'{bid}_cradle_haunch_{end_tag}_{k}', _vadd(at, (hx, 0.0, hz)), (h_span * (1.0 - frac), span_y - 0.02, h_span / 3.0 + 0.04), mats['concrete'], bevel=0.01), bid, f'{bid}.rim')
     if p.get('coping', True):
         _pool_coping(ctx, bid, at, (L_len, W, H), mats, all_blocks)
 
@@ -1016,6 +1111,25 @@ def _build_bridge_bearing(ctx, bid, at, p, mats):
     accent = mats['teal_steel'] if p.get('role', 'restraint') == 'restraint' else mats['roles'][p['role']]
     plate_h, pad_h = H * 0.16, H * 0.22
     rocker_h = H - plate_h * 2 - pad_h
+    if p.get('style') == 'pot':
+        r_out = min(W, D) * 0.40
+        r_in = r_out * 0.80
+        ctx.add(L.box(f'{bid}_base_plate', _vadd(at, (0, 0, plate_h / 2)), (W, D, plate_h), mats['steel'], bevel=0.01), bid, f'{bid}.base_plate')
+        b_r = min(W, D) * 0.05
+        for idx, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+            bx, by = sx * W * 0.38, sy * D * 0.38
+            ctx.add(L.cylinder(f'{bid}_bbolt_{idx}', _vadd(at, (bx, by, plate_h)), _vadd(at, (bx, by, plate_h + b_r * 1.5)), b_r, mats['steel'], sides=6), bid, f'{bid}.bolts')
+            ctx.add(L.cylinder(f'{bid}_tbolt_{idx}', _vadd(at, (bx, by, H - plate_h - b_r * 1.2)), _vadd(at, (bx, by, H - plate_h)), b_r, mats['steel'], sides=6), bid, f'{bid}.bolts')
+        pot_h = (H - 2 * plate_h) * 0.56
+        ring_h = (H - 2 * plate_h) * 0.16
+        ctx.add(L.cylinder(f'{bid}_pot', _vadd(at, (0, 0, plate_h)), _vadd(at, (0, 0, plate_h + pot_h)), r_out, mats['steel'], sides=24), bid, f'{bid}.slider')
+        ctx.add(L.cylinder(f'{bid}_pad', _vadd(at, (0, 0, plate_h + pot_h)), _vadd(at, (0, 0, plate_h + pot_h + ring_h)), r_in * 1.03, mats['neoprene'], sides=24), bid, f'{bid}.pad')
+        ctx.add(L.cylinder(f'{bid}_piston', _vadd(at, (0, 0, plate_h + pot_h + ring_h)), _vadd(at, (0, 0, H - plate_h)), r_in, mats['steel'], sides=24), bid, f'{bid}.slider')
+        ctx.add(L.box(f'{bid}_top_plate', _vadd(at, (0, 0, H - plate_h / 2)), (W * 0.96, D * 0.96, plate_h), mats['steel'], bevel=0.01), bid, f'{bid}.top_plate')
+        if p.get('recess'):
+            wt = max(0.10, min(W, D) * 0.14)
+            ctx.add(L.box(f'{bid}_seat', _vadd(at, (0, 0, -wt * 0.5)), (W + wt * 2.2, D + wt * 1.4, wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
+        return
     ctx.add(L.box(f'{bid}_base_plate', _vadd(at, (0, 0, plate_h / 2)), (W, D, plate_h), accent, bevel=0.012), bid, f'{bid}.base_plate')
     b_r = min(W, D) * 0.055
     for idx, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
@@ -1040,6 +1154,216 @@ def _build_bridge_bearing(ctx, bid, at, p, mats):
         ctx.add(L.box(f'{bid}_pocket_back', _vadd(at, (0, D * 0.5 + wt * 0.45, pocket_h * 0.5 - wt * 0.5)), (pad_x, wt * 0.9, pocket_h + wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
         for sx in (-1, 1):
             ctx.add(L.box(f'{bid}_pocket_side_{sx}', _vadd(at, (sx * (W * 0.5 + wt * 0.6), 0, pocket_h * 0.5 - wt * 0.5)), (wt, pad_y, pocket_h + wt), mats['concrete'], bevel=0.01), bid, f'{bid}.base_plate')
+
+
+
+
+def _build_foundation_piles(ctx, bid, at, p, mats):
+    W, D = p.get('size', (18.0, 14.0))
+    mt = float(p.get('mat_thick', 1.6))
+    pd = float(p.get('pile_depth', 14.0))
+    pr = float(p.get('pile_radius', 0.48))
+    nx, ny = [max(1, int(round(v))) for v in p.get('pile_grid', (4, 3))]
+    ctx.add(L.box(f'{bid}_mat', _vadd(at, (0.0, 0.0, -mt / 2)), (W, D, mt), mats['concrete'], bevel=0.02), bid, f'{bid}.mat')
+    pad_x, pad_y = max(pr * 2.2, W * 0.10), max(pr * 2.2, D * 0.10)
+    pi = 0
+    for ix in range(nx):
+        px = 0.0 if nx == 1 else -W / 2 + pad_x + ((W - 2 * pad_x) * ix) / (nx - 1)
+        for iy in range(ny):
+            py = 0.0 if ny == 1 else -D / 2 + pad_y + ((D - 2 * pad_y) * iy) / (ny - 1)
+            ctx.add(L.cylinder(f'{bid}_pile_{pi}', _vadd(at, (px, py, -mt)), _vadd(at, (px, py, -(mt + pd))), pr, mats['slab']), bid, f'{bid}.piles')
+            pi += 1
+    if p.get('soil_cutaway', True):
+        sw, sd = W + 3.2, D + 3.2
+        h1, h2, h3 = pd * 0.42, pd * 0.48, max(1.4, pd * 0.18)
+        ctx.add(L.box(f'{bid}_soil_top', _vadd(at, (0.0, 0.0, -(mt + h1 / 2))), (sw, sd, h1), mats['soil_top'], bevel=0.01), bid, f'{bid}.soil')
+        ctx.add(L.box(f'{bid}_soil_deep', _vadd(at, (0.0, 0.0, -(mt + h1 + h2 / 2))), (sw, sd, h2), mats['soil_deep'], bevel=0.01), bid, f'{bid}.soil')
+        ctx.add(L.box(f'{bid}_bedrock', _vadd(at, (0.0, 0.0, -(mt + h1 + h2 + h3 / 2))), (sw, sd, h3), mats['bedrock'], bevel=0.01), bid, f'{bid}.bedrock')
+
+
+def _build_tuned_mass_damper(ctx, bid, at, p, mats):
+    import bpy
+    W, D, H = p.get('size', (8.0, 8.0, 9.0))
+    r = min(float(p.get('mass_radius', 2.4)), min(W, D) * 0.42)
+    col_t = max(0.24, min(W, D) * 0.045)
+    pivot_z = H - col_t
+    mass_z = H * 0.42
+    rel_mass_z = mass_z - pivot_z
+    f_mat = mats['steel'] if p.get('finish') == 'steel' else (mats['accent'] if p.get('finish') == 'orange' else mats['brass'])
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            ctx.add(L.box(f'{bid}_col_{sx}_{sy}', _vadd(at, (sx * (W / 2 - col_t / 2), sy * (D / 2 - col_t / 2), H / 2)), (col_t, col_t, H), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+        ctx.add(L.box(f'{bid}_tbeam_y_{sx}', _vadd(at, (sx * (W / 2 - col_t / 2), 0.0, H - col_t / 2)), (col_t, D, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+    for sy in (-1, 1):
+        ctx.add(L.box(f'{bid}_tbeam_x_{sy}', _vadd(at, (0.0, sy * (D / 2 - col_t / 2), H - col_t / 2)), (W, col_t, col_t), mats['frame'], bevel=0.01), bid, f'{bid}.frame')
+    ctx.add(L.box(f'{bid}_pivot_x', _vadd(at, (0.0, 0.0, pivot_z)), (W - col_t, col_t * 0.9, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+    ctx.add(L.box(f'{bid}_pivot_y', _vadd(at, (0.0, 0.0, pivot_z)), (col_t * 0.9, D - col_t, col_t * 0.9), mats['steel'], bevel=0.008), bid, f'{bid}.frame')
+
+    # Top-pivoted pendulum Empty (cables + sphere swing together on circular arc!)
+    pend = bpy.data.objects.new(f'{bid}_pendulum', None)
+    pend.location = _vadd(at, (0.0, 0.0, pivot_z))
+    bpy.context.collection.objects.link(pend)
+    ctx.add(pend, bid, f'{bid}.pendulum', f'{bid}.mass', f'{bid}.cables')
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=r, location=(0.0, 0.0, rel_mass_z))
+    sp = bpy.context.active_object
+    sp.name = f'{bid}_mass_sphere'
+    sp.data.materials.append(f_mat)
+    sp.parent = pend
+
+    top_off = min(W, D) * 0.14
+    cab_r = max(0.045, r * 0.026)
+    ci = 0
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            cab = L.cylinder(f'{bid}_cable_{ci}', (sx * top_off, sy * top_off, 0.0), (sx * r * 0.52, sy * r * 0.52, rel_mass_z + r * 0.74), cab_r, mats['steel'])
+            cab.parent = pend
+            # Target empty on sphere underside + Stretch-To hydraulic piston from floor corner
+            tgt = bpy.data.objects.new(f'{bid}_piston_tgt_{ci}', None)
+            tgt.location = (sx * r * 0.58, sy * r * 0.58, rel_mass_z - r * 0.62)
+            bpy.context.collection.objects.link(tgt)
+            tgt.parent = pend
+            p_base = _vadd(at, (sx * (W / 2 - col_t / 2), sy * (D / 2 - col_t / 2), 0.25))
+            p_end = _vadd(at, (sx * r * 0.58, sy * r * 0.58, mass_z - r * 0.62))
+            pist = L.cylinder(f'{bid}_piston_{ci}', p_base, p_end, cab_r * 1.85, mats['accent'])
+            # Shift origin to floor base & attach native Blender STRETCH_TO constraint
+            con = pist.constraints.new('STRETCH_TO')
+            con.target = tgt
+            con.bulge = 0.0
+            ctx.add(pist, bid, f'{bid}.pistons')
+            ci += 1
+
+
+def _build_fracture_tower(ctx, bid, at, p, mats):
+    import bpy, bmesh
+    from mograph.film.physics import slab_shards_2d, _fracture_hash
+    W, D = p.get('footprint', (10.0, 10.0))
+    storeys = max(2, int(round(p.get('storeys', 8))))
+    sh = float(p.get('storey_h', 3.1))
+    slab_t, col_w = 0.42, 0.52
+    col_h = max(0.4, sh - slab_t)
+    hw, hd = W * 0.5, D * 0.5
+    core_w, core_d = W * 0.34, D * 0.34
+    col_offs = [
+        (-hw + col_w * 0.65, -hd + col_w * 0.65),
+        ( hw - col_w * 0.65, -hd + col_w * 0.65),
+        (-hw + col_w * 0.65,  hd - col_w * 0.65),
+        ( hw - col_w * 0.65,  hd - col_w * 0.65),
+    ]
+    for s in range(storeys):
+        z_base = s * sh
+        z_slab = z_base + sh - slab_t * 0.5
+        z_col = z_base + col_h * 0.5
+        shards = slab_shards_2d(W, D, s + 1)
+        # Solid central core
+        core_grp = bpy.data.objects.new(f'{bid}_s{s}_core', None)
+        core_grp.location = _vadd(at, (0.0, 0.0, z_col))
+        bpy.context.collection.objects.link(core_grp)
+        ctx.add(core_grp, bid, f'{bid}.{s}', f'{bid}.s{s}_core', f'{bid}.core')
+        cob_core = L.box(f'{bid}_core_b_{s}', (0.0, 0.0, 0.0), (core_w, core_d, col_h * 0.98), mats['concrete'], bevel=0.01)
+        cob_core.parent = core_grp
+        # 5 slab shards + 3 chunky rubble children each
+        for k, (cx, cy, local_pts) in enumerate(shards):
+            grp = bpy.data.objects.new(f'{bid}_s{s}_sh{k}', None)
+            grp.location = _vadd(at, (cx, cy, z_slab))
+            bpy.context.collection.objects.link(grp)
+            ctx.add(grp, bid, f'{bid}.{s}', f'{bid}.s{s}_sh{k}', f'{bid}.shards')
+            mesh = bpy.data.meshes.new(f'{bid}_slab_{s}_{k}')
+            bm = bmesh.new()
+            bot_v = [bm.verts.new((vx, vy, -slab_t * 0.5)) for vx, vy in local_pts]
+            top_v = [bm.verts.new((vx, vy,  slab_t * 0.5)) for vx, vy in local_pts]
+            bm.faces.new(bot_v[::-1])
+            bm.faces.new(top_v)
+            n_v = len(local_pts)
+            for i in range(n_v):
+                j = (i + 1) % n_v
+                bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.to_mesh(mesh)
+            bm.free()
+            ob = bpy.data.objects.new(f'{bid}_slab_{s}_{k}', mesh)
+            ob.data.materials.append(mats['slab'] if k == 0 else mats['concrete'])
+            bpy.context.collection.objects.link(ob)
+            ob.parent = grp
+            for r in range(3):
+                rgrp = bpy.data.objects.new(f'{bid}_s{s}_sh{k}_r{r}', None)
+                rgrp.location = _vadd(at, (cx, cy, z_slab))
+                bpy.context.collection.objects.link(rgrp)
+                ctx.add(rgrp, bid, f'{bid}.{s}', f'{bid}.s{s}_sh{k}_r{r}', f'{bid}.rubble')
+                rad = 0.65 + 0.38 * _fracture_hash((s + 1) * 97 + k * 17 + r * 7)
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=rad, location=(0.0, 0.0, 0.0))
+                rob = bpy.context.active_object
+                rob.name = f'{bid}_rub_{s}_{k}_{r}'
+                rob.scale = (1.1, 1.0, 0.65)
+                rob.data.materials.append(mats['concrete'])
+                rob.parent = rgrp
+        for c, (ox, oy) in enumerate(col_offs):
+            cgrp = bpy.data.objects.new(f'{bid}_s{s}_col{c}', None)
+            cgrp.location = _vadd(at, (ox, oy, z_col))
+            bpy.context.collection.objects.link(cgrp)
+            ctx.add(cgrp, bid, f'{bid}.{s}', f'{bid}.s{s}_col{c}', f'{bid}.columns')
+            cob = L.box(f'{bid}_cbody_{s}_{c}', (0.0, 0.0, 0.0), (col_w, col_w, col_h), mats['concrete'], bevel=0.01)
+            cob.parent = cgrp
+            sx = -1.0 if ox > 0 else 1.0
+            sy = -1.0 if oy > 0 else 1.0
+            for idx_g, (gloc, gdim, gmat) in enumerate((
+                ((sx * (W * 0.21), sy * 0.08, -col_h * 0.36), (W * 0.40, 0.22, col_h * 0.26), mats['concrete']),
+                ((sx * 0.08, sy * (D * 0.21), -col_h * 0.36), (0.22, D * 0.40, col_h * 0.26), mats['concrete']),
+                ((sx * (W * 0.20), sy * 0.14, col_h * 0.12), (W * 0.38, 0.05, col_h * 0.68), mats['glass']),
+                ((sx * 0.14, sy * (D * 0.20), col_h * 0.12), (0.05, D * 0.38, col_h * 0.68), mats['glass']),
+            )):
+                gob = L.box(f'{bid}_cglz_{s}_{c}_{idx_g}', gloc, gdim, gmat, bevel=0.005)
+                gob.parent = cgrp
+    dust_mat = bpy.data.materials.new(f'{bid}_dust_mat')
+    dust_mat.use_nodes = True
+    bsdf = dust_mat.node_tree.nodes.get('Principled BSDF')
+    if bsdf:
+        bsdf.inputs['Base Color'].default_value = (0.64, 0.61, 0.56, 1.0)
+        bsdf.inputs['Roughness'].default_value = 0.98
+        bsdf.inputs['Alpha'].default_value = 0.32
+    dust_mat.blend_method = 'BLEND'
+    dust_ring = [
+        ( W * 0.32, -D * 0.28, 0.9), ( W * 0.48,  D * 0.18, 1.1),
+        (-W * 0.24,  D * 0.42, 1.0), (-W * 0.44, -D * 0.26, 0.9),
+        ( W * 0.08,  D * 0.04, 1.6), ( W * 0.58, -D * 0.04, 1.0),
+        (-W * 0.06, -D * 0.48, 1.0), ( W * 0.26,  D * 0.44, 1.2),
+        (-W * 0.42,  D * 0.20, 1.1), ( W * 0.00,  D * 0.00, 2.4),
+    ]
+    for d_i, (dx, dy, dz) in enumerate(dust_ring):
+        dgrp = bpy.data.objects.new(f'{bid}_dust_{d_i}', None)
+        dgrp.location = _vadd(at, (dx, dy, dz))
+        bpy.context.collection.objects.link(dgrp)
+        ctx.add(dgrp, bid, f'{bid}.dust_{d_i}', f'{bid}.dust')
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.4, location=(0.0, 0.0, 0.0))
+        sob = bpy.context.active_object
+        sob.name = f'{bid}_dust_m_{d_i}'
+        sob.scale = (1.0, 1.0, 0.55)
+        sob.data.materials.append(dust_mat)
+        sob.parent = dgrp
+
+
+def _build_mep_risers(ctx, bid, at, p, mats):
+    H = float(p.get('height', 40.0))
+    W = float(p.get('width', 6.0))
+    zones = max(1, min(5, int(round(p.get('zones', 3)))))
+    z_mats = [mats['mep_z0'], mats['mep_z1'], mats['mep_z2'], mats['mep_z3'], mats['mep_z4']]
+    zh = H / zones
+    for z in range(zones):
+        z0, z1 = z * zh, (z + 1) * zh
+        zm = z_mats[z % len(z_mats)]
+        x_pipe = -W * 0.34 + z * 0.55
+        ctx.add(L.cylinder(f'{bid}_riser_{z}', _vadd(at, (x_pipe, 0.0, z0)), _vadd(at, (x_pipe, 0.0, z1)), 0.22, zm), bid, f'{bid}.risers')
+        if z > 0:
+            ctx.add(L.box(f'{bid}_tank_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.65)), (W * 0.38, 1.35, 1.2), zm, bevel=0.01), bid, f'{bid}.tanks')
+            ctx.add(L.box(f'{bid}_manifold_{z}', _vadd(at, (-W * 0.25, 0.0, z0 + 0.08)), (W * 0.44, 1.45, 0.16), mats['steel'], bevel=0.008), bid, f'{bid}.tanks')
+    if p.get('elevator', True):
+        ex = W * 0.24
+        sw, sd = min(2.6, W * 0.42), 2.4
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                ctx.add(L.box(f'{bid}_rail_{sx}_{sy}', _vadd(at, (ex + sx * (sw / 2), sy * (sd / 2), H / 2)), (0.12, 0.12, H), mats['frame'], bevel=0.005), bid, f'{bid}.shaft')
+        ctx.add(L.box(f'{bid}_cab', _vadd(at, (ex, 0.0, H * 0.35)), (sw - 0.24, sd - 0.24, 3.0), mats['cab_glow'], bevel=0.02), bid, f'{bid}.cab')
+        ctx.add(L.cylinder(f'{bid}_hoist', _vadd(at, (ex, 0.0, H * 0.35 + 1.5)), _vadd(at, (ex, 0.0, H)), 0.05, mats['steel']), bid, f'{bid}.shaft')
 
 
 BUILDERS = {
@@ -1069,6 +1393,10 @@ BUILDERS = {
     'chart3d': _build_chart3d,
     'acrylic_pool': _build_acrylic_pool,
     'bridge_bearing': _build_bridge_bearing,
+    'foundation_piles': _build_foundation_piles,
+    'tuned_mass_damper': _build_tuned_mass_damper,
+    'fracture_tower': _build_fracture_tower,
+    'mep_risers': _build_mep_risers,
 }
 
 

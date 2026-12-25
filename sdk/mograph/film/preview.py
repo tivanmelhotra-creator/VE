@@ -148,7 +148,7 @@ function draw(f) {
   const ch = render.channels || {};
   const piv = render.pivots || {};
   for (const obj of objects) {
-    applyChannelsToObject(T, obj, evaluateMerged(ch, obj.userData.veTags, idx), piv);
+    applyChannelsToObject(T, obj, evaluateMerged(ch, obj.userData.veTags, idx), piv, (names) => evaluateMerged(ch, names, idx));
   }
   const shot = (render.shots || []).find(s => idx >= s.f0 && idx < s.f1);
   info.textContent = `f=${idx}/${total - 1} | t=${(idx / fps).toFixed(2)}s | shot=${shot ? shot.id : '-'}`;

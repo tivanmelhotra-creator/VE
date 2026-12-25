@@ -3,7 +3,7 @@
   "tone_mapping": "Standard",
   "exposure": 1.0,
   "environment_intensity": 0.55,
-  "studio_grid": true,
+  "studio_grid": false,
   "key": {
     "color": "#fffaf0",
     "intensity": 1.75,

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import blocks, compiler, doctor, ref_diff, ref_pose, sheet
+from . import blocks, compiler, doctor, ortho_sheet, ortho_skeleton, ref_diff, ref_pose, sheet
 
 SDK = Path(__file__).resolve().parents[2]
 ROOT = SDK.parent
@@ -68,7 +68,7 @@ def main(argv=None):
     p_new.add_argument('--engine', choices=('three', 'blender'),
                        help='render target engine (required): three or blender')
     sub.add_parser('blocks-doc', help='print Markdown block table from blocks.py')
-    for name in ('compile', 'doctor', 'sheet', 'ortho-sheet', 'ref-points', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
+    for name in ('compile', 'doctor', 'sheet', 'ortho-sheet', 'skeleton', 'ref-points', 'match-refs', 'render', 'package', 'next', 'preview', 'align', 'voice'):
         p = sub.add_parser(name)
         p.add_argument('project')
         if name == 'doctor':
@@ -84,6 +84,15 @@ def main(argv=None):
             p.add_argument('--size', type=int, default=480, help='per-view tile size in pixels (default 480)')
             p.add_argument('--frame', type=int, default=0, help='0-based frame index to inspect (default 0)')
             p.add_argument('--ref', help='optional AI orthographic reference sheet to stack above renders')
+        if name == 'skeleton':
+            p.add_argument('--ref', help='5-panel ortho sheet, 2x2 4-view sheet, or front elevation reference image')
+            p.add_argument('--layers', help='Nano Banana 3 RGBA layers (.zip or directory of transparent PNGs)')
+            p.add_argument('--grid', default='auto', choices=('auto', 'strip', '2x2'),
+                           help='panel layout: auto, strip (1xN), or 2x2 (4-view sheet)')
+            p.add_argument('--out', help='output folder (default <project>/build/skeleton)')
+            p.add_argument('--height', type=float, default=0.0, help='known total building height in metres (0 = auto)')
+            p.add_argument('--views', help='panel names left to right, e.g. FRONT,RIGHT,TOP (default: by panel count)')
+            p.add_argument('--force', action='store_true', help='run even if the image does not look orthographic')
         if name == 'ref-points':
             p.add_argument('--refs', help='folder with the reference images and points.json')
             p.add_argument('--out', help='output folder (default <project>/build/ref_points)')
@@ -103,8 +112,8 @@ def main(argv=None):
             p.add_argument('--min-fidelity', type=float, default=90.0, help='required feature fidelity (default 90)')
             p.add_argument('--min-score', type=float, default=65.0, help='required pixel score floor (default 65)')
             p.add_argument('--max-excluded', type=float, default=0.10, help='largest share marked ref_error (default 0.10)')
-            p.add_argument('--min-region', type=float, default=45.0,
-                           help='box similarity a "match" verdict needs (default 45)')
+            p.add_argument('--min-region', type=float, default=None,
+                           help='box similarity a "match" verdict needs (default: 45-65, from the best box of the shot)')
             p.add_argument('--fit-budget', type=float, default=240.0,
                            help='seconds of camera search per run; the rest resumes on the next run')
         if name == 'preview':
@@ -260,6 +269,21 @@ def main(argv=None):
                 frame_index=args.frame, ref_path=args.ref,
             )
             print(f"ortho-sheet: {res['sheet']} (span={res['span_m']}m, views={len(res['views'])})")
+        elif args.command == 'skeleton':
+            if not args.ref and not args.layers:
+                raise SystemExit('skeleton requires --ref and/or --layers')
+            res = ortho_skeleton.extract_skeleton(
+                project, ref_path=args.ref, out_dir=args.out, height_m=args.height,
+                views=args.views.split(',') if args.views else None, force=args.force,
+                layers_path=args.layers, grid=args.grid,
+            )
+            dims = res['dimensions_m']
+            print(f"skeleton: {res['files']['obj']} (storeys={res['storeys']}, elements={len(res['elements'])}, "
+                  f"W x D x H = {dims['width']} x {dims['depth']} x {dims['height']} m, {res['scale_source']})")
+            print('  ' + ', '.join(f'{k}={v}' for k, v in res['counts'].items()))
+            for w in res['warnings']:
+                print(f'  warning: {w}')
+            print(f"  review: {res['files']['overlay']}")
         elif args.command == 'render':
             compiled = compiler.compile_project(project)
             engine = compiled.get('meta', {}).get('engine', 'blender')
@@ -304,9 +328,14 @@ def main(argv=None):
         print(f'could not run: {exc}', file=sys.stderr)
         return 2
     except ValueError as exc:
-        if args.command not in ('match-refs', 'ref-points'):
+        if args.command not in ('match-refs', 'ref-points', 'skeleton'):
             raise
         print(f'{args.command}: {exc}', file=sys.stderr)
+        return 1
+    except (FileNotFoundError, RuntimeError) as exc:     # unreadable reference, or no numpy / OpenCV
+        if args.command != 'skeleton':
+            raise
+        print(f'skeleton: {exc}', file=sys.stderr)
         return 1
     except compiler.CompileError as exc:
         for p in exc.problems:

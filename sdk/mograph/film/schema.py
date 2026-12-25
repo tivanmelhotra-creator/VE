@@ -2,14 +2,14 @@
 import difflib
 import re
 
-from . import blocks, camera, cues, timing
+from . import blocks, camera, cues, fxspec, physics, timing
 
 KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
          'annotations'),
     'meta': ('id', 'title', 'engine', 'fps', 'size', 'duration', 'narration', 'disclaimer', 'fbx_time', 'template'),
     'style': ('preset', 'accent', 'light', 'backdrop', 'mood', 'grade'),
-    'world': ('module', 'nodes', 'blocks'),
+    'world': ('module', 'nodes', 'blocks', 'fx'),
     'targets': ('nodes', 'boxes', 'points'),
     'beats': ('id', 't0', 't1', 'title', 'tone', 'claim'),
     'shots': ('id', 't0', 't1', 'grammar', 'target', 'boxes', 'slide', 'az', 'el', 'lens', 'hide', 'frame',
@@ -21,6 +21,11 @@ KEYS = {
 }
 TONES = ('ink', 'red', 'teal', 'blue', 'amber')
 FORBIDDEN = ('keyframe_insert', 'cameras.new', 'bpy.app.version')
+
+# keys that look meaningful but that no engine draws
+NEVER_READ = {'count_up': ('from', 'to'), 'material_to': ('color',), 'play_clip': ('clip', 'speed'),
+              'explode': ('axis',), 'implode': ('axis',)}
+
 
 def problem(where, message, fix):
     return {'where': where, 'message': message, 'fix': fix}
@@ -96,6 +101,8 @@ def validate(film):
                     found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
             if item.get('tone', 'ink') not in TONES:
                 found.append(problem(f'{where}.tone', 'unknown tone', f'use one of {", ".join(TONES)}'))
+    if 'fx' in (film.get('world') or {}):
+        found.extend(problem(*p) for p in fxspec.validate(film['world']['fx'], meta.get('engine')))
     block_problems = blocks.validate_blocks(film)
     found.extend(block_problems)
     derived_targets = blocks.expand_world_blocks(film)[0] if not block_problems else {}
@@ -140,8 +147,21 @@ def validate(film):
             found.append(problem(f'{where}.verb', f'unknown verb {verb!r}', f'use "{near[0]}"'))
             continue
         allowed = cues.COMMON + cues.VERBS[verb][0]
+        if verb == 'collapse_fracture' and not physics.has_mujoco():
+            found.append(problem(f'{where}.verb', physics.NEEDS_MUJOCO, 'pip install mujoco, then compile again'))
+        if 'ease' in cue:
+            ease = cue['ease']
+            if verb not in cues.EASED:
+                found.append(problem(f'{where}.ease', f'{verb} has a fixed curve and ignores ease', 'remove "ease"'))
+            elif ease not in cues.EASES:
+                near = difflib.get_close_matches(str(ease), list(cues.EASES), 1, 0.0)
+                found.append(problem(f'{where}.ease', f'unknown ease {ease!r}', f'use "{near[0]}"'))
         for key in cue:
             if key not in allowed:
+                if key in NEVER_READ.get(verb, ()):
+                    found.append(problem(f'{where}.{key}', f'"{key}" is not implemented for {verb}: it changes nothing',
+                                         f'remove "{key}"'))
+                    continue
                 near = difflib.get_close_matches(key, allowed, 1, 0.0)
                 found.append(problem(f'{where}.{key}', f'unknown key "{key}" for {verb}', f'use "{near[0]}"'))
         for key in ('at', 'node'):
@@ -153,6 +173,16 @@ def validate(film):
                 found.append(problem(f'{where}.dur', f'dur must be >= 0, got {dv!r}', 'set dur to a non-negative duration in seconds'))
         # ANI-01: validate cue.node against declared blocks/tags when project is block-only
         world = film.get('world') or {}
+        kinds = {b.get('id'): b.get('type') for b in world.get('blocks') or [] if isinstance(b, dict)}
+        # these verbs move named parts that only some blocks have: on anything else nothing would happen
+        target = kinds.get(str(cue.get('node', '')).split('.')[0])
+        if verb == 'collapse_fracture' and target and target != 'fracture_tower':
+            found.append(problem(f'{where}.node', f'collapse_fracture breaks a fracture_tower, not a {target}',
+                                 'use verb "collapse", or make the block a fracture_tower'))
+        if verb == 'sway_tmd' and 'building' in cue and kinds and not world.get('module') \
+                and kinds.get(cue['building']) not in ('rc_building', 'fracture_tower'):
+            found.append(problem(f'{where}.building', f'no building block "{cue["building"]}"',
+                                 'use the id of an rc_building or fracture_tower block'))
         if 'node' in cue and world.get('blocks') and not world.get('module') and not block_problems:
             valid_nodes = blocks.valid_cue_nodes(film)
             node_val = str(cue['node'])

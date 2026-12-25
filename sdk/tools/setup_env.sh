@@ -3,7 +3,7 @@
 #   bash sdk/tools/setup_env.sh
 set -e
 cd "$(dirname "$0")/.."
-pip install noisereduce numba -q pycairo uharfbuzz fonttools freetype-py mediapipe onnxruntime "opencv-python<5" numpy scipy pillow 2>&1 | tail -1
+pip install noisereduce numba -q pycairo uharfbuzz fonttools freetype-py mediapipe onnxruntime "opencv-python<5" numpy scipy pillow mujoco 2>&1 | tail -1
 (sudo apt-get install -y -q libegl1 libgles2 >/dev/null 2>&1) || true
 # big binaries are NOT in git (repo < 100 MB): effectcraft-cli 75 MB, deep-filter 36 MB, modnet.onnx 25 MB
 # → one-time download from their official releases, sha256-verified (byte-identical to the old committed copies)

@@ -306,7 +306,7 @@ function makeStudio(def) {
   const floor=kit.mesh(s,new T.PlaneGeometry(),new T.ShadowMaterial({color:'#324557',opacity:.23,depthWrite:false,fog:false}),
     [center[0],ground,center[2]],[radius*3,radius*3,1]);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;floor.renderOrder=-2;
-  const wantChecker = gridStyle==='checker' || gridStyle==='drafting' || ((preset==='arch_checker' || preset==='arch_studio') && def.studio?.grid!==false && gridStyle!=='lines');
+  const wantChecker = gridStyle==='checker' || gridStyle==='drafting' || (preset==='arch_checker' && def.studio?.grid!==false && gridStyle!=='lines') || (preset==='arch_studio' && def.studio?.grid===true && gridStyle!=='lines');
   if(wantChecker) {
     const cf=kit.checkerFloor(radius,{drafting:gridStyle==='drafting'||(preset==='arch_studio'&&gridStyle!=='checker'),opacity:gridOpacity??(preset==='arch_studio'?.78:.86)});
     cf.position.set(center[0],ground+.003,center[2]);s.add(cf);
@@ -314,7 +314,7 @@ function makeStudio(def) {
     const g=new T.GridHelper(radius*8,Math.ceil(radius*8),'#9aa9ac','#a9b9c1');
     g.position.set(center[0],ground+.005,center[2]);g.material.transparent=true;g.material.opacity=gridOpacity??.22;s.add(g);
   }
-  s.add(new T.HemisphereLight('#eef5ff','#8d94a0',preset==='arch_studio'?.52:(editorial?.88:1.36)));
+  s.add(new T.HemisphereLight('#f6f3ee','#d6cfc4',preset==='arch_studio'?.96:(editorial?.88:1.36)));
   const l=new T.DirectionalLight(key,preset==='arch_studio'?2.15:(editorial?1.8:2.25));
   l.target.position.fromArray(center);
   l.position.copy(l.target.position).add(kit.vec([-1.1,2.3,1.25]).multiplyScalar(radius));

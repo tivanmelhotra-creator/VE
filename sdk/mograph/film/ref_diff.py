@@ -38,6 +38,8 @@ STALL_RUNS = 3
 MIN_ELEVATION = -45.0                           # references may look up at the subject
 ACCENTS = ('red', 'warm', 'green', 'cool', 'violet')
 MIN_REGION = 45.0                               # a 'match' verdict needs at least this much in its feature box
+MAX_REGION = 65.0                               # ...rising up to this when the shot's other boxes agree well
+REGION_SPREAD = 25.0                            # a box this far under the best box of its shot is suspect
 FIT_VERSION = 3                                 # bump to drop cached camera fits
 FIT_SIZE = (135, 240)
 FIT_BUDGET = 240.0                              # seconds of camera search per run; the rest resumes next run
@@ -726,9 +728,21 @@ def _crop_sheet(ref, ren, rows):
 
 
 # ------------------------------------------------------------------ audit and gate
+def region_bar(regions: dict) -> float:
+    """Lowest box score a 'match' verdict may have in this shot.
+
+    Box scores have no fixed scale: a graded photo scores lower everywhere than a studio render. So the bar
+    stays at MIN_REGION until other boxes of the same shot show that a correct part can score much higher.
+    """
+    best = max(regions.values(), default=0.0)
+    return max(MIN_REGION, min(MAX_REGION, best - REGION_SPREAD))
+
+
 def audit(entry: dict | None, render_sha: str, max_excluded: float, regions: dict | None = None,
-          min_region: float = MIN_REGION) -> dict:
+          min_region: float | None = None) -> dict:
     """Weighted feature fidelity of one shot. Stale or unknown verdicts count as unverified."""
+    if min_region is None:
+        min_region = region_bar(regions or {})
     features = (entry or {}).get('features') or []
     open_items, problems, total, excluded, gained = [], [], 0.0, 0.0, 0.0
     ref_errors, unjudged = [], 0
@@ -900,7 +914,7 @@ def _pair_sheet(ref, ren, metrics, title):
 def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: dict | None = None,
                      out_dir: Path | None = None, fit: bool = False, apply: bool = False,
                      min_fidelity: float = 90.0, min_score: float = 65.0, max_excluded: float = 0.10,
-                     min_region: float = MIN_REGION, fit_budget: float = FIT_BUDGET, progress=None) -> dict:
+                     min_region: float | None = None, fit_budget: float = FIT_BUDGET, progress=None) -> dict:
     from PIL import Image
 
     project = Path(project).resolve()
@@ -972,8 +986,9 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
                 if box:
                     name = str(feat.get('name') or feat.get('id') or '?')
                     boxed.append((name, box, region_score(ref, ren, box)))
-            result = audit(checklist['shots'][sid], sha, max_excluded,
-                           regions={name: score for name, _, score in boxed}, min_region=min_region)
+            regions = {name: score for name, _, score in boxed}
+            bar = region_bar(regions) if min_region is None else min_region
+            result = audit(checklist['shots'][sid], sha, max_excluded, regions=regions, min_region=bar)
             result['problems'] += trimmed.get(sid, [])
             crops = None
             if boxed:
@@ -985,7 +1000,7 @@ def build_match_refs(project: Path, refs_dir: Path | None = None, explicit_map: 
             sheets.append(sheet)
             report_pairs.append({'shot_id': sid, 'frame': at[sid], 'ref_file': str(ref_path), 'render_sha': sha,
                                  'pair_image': str(out / f'pair_{sid}.jpg'), 'metrics': metrics, 'audit': result,
-                                 'regions': {name: score for name, _, score in boxed},
+                                 'regions': regions, 'region_bar': round(bar, 1),
                                  **({'crops_image': str(crops)} if crops else {}),
                                  **({'camera_fit': fits[sid]} if sid in fits else {})})
 

@@ -10,7 +10,7 @@
  */
 
 const SENSOR_H = 36.0;
-const CHANNELS = ['visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag'];
+const CHANNELS = ['visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z', 'scale', 'grow', 'sag'];
 
 export function projectPoint(poseYup, lens, shiftY, w, h, worldZUp) {
   const [lx, ly, lz, qw, qx, qy, qz] = poseYup;
@@ -124,7 +124,7 @@ export function evaluateMerged(channels, tags, f) {
     if (ch === 'visible' || ch === 'grow') out[ch] = Math.min(...vals);
     else if (ch === 'ghost' || ch === 'blink' || ch === 'sag') out[ch] = Math.max(...vals);
     else if (ch === 'scale') out[ch] = vals.reduce((a, b) => a * b, 1);
-    else if (ch === 'rot_z') out[ch] = vals.reduce((a, b) => a + b, 0);
+    else if (ch === 'rot_x' || ch === 'rot_y' || ch === 'rot_z') out[ch] = vals.reduce((a, b) => a + b, 0);
     else if (ch === 'loc') {
       out[ch] = [
         vals.reduce((a, v) => a + v[0], 0),
@@ -143,19 +143,59 @@ export function evaluateMerged(channels, tags, f) {
 export function rememberBasePose(obj) {
   obj.rotation.reorder('ZYX');
   obj.userData.veBasePos = obj.position.clone();
+  obj.userData.veBaseRotX = obj.rotation.x;
+  obj.userData.veBaseRotY = obj.rotation.y;
   obj.userData.veBaseRotZ = obj.rotation.z;
   obj.userData.veBaseScale = obj.scale.clone();
+}
+
+// kept outside userData, which three deep-copies through JSON
+const PAINT_TARGETS = new WeakMap(); // registered object -> meshes its ghost / blink paints
+const BASE_LOOK = new WeakMap(); // material -> its look before any cue touched it
+
+/** The object itself plus the descendants that are not registered on their own (a Group paints its meshes). */
+function paintTargets(obj) {
+  let out = PAINT_TARGETS.get(obj);
+  if (!out) {
+    out = [];
+    const walk = (node) => {
+      if (node.material) out.push(node);
+      for (const child of node.children || []) if (!child.userData?.veTags) walk(child);
+    };
+    walk(obj);
+    PAINT_TARGETS.set(obj, out);
+  }
+  return out;
+}
+
+function baseLook(m, ud, own) {
+  let base = BASE_LOOK.get(m);
+  if (!base) {
+    const transparent = own && ud.veBaseTransparent !== undefined ? Boolean(ud.veBaseTransparent) : m.transparent;
+    const emissive = (own && ud.veBaseEmissive) || m.emissive;
+    base = {
+      transparent,
+      opacity: (own ? ud.veBaseOpacity : undefined) ?? m.opacity,
+      depthWrite: own ? !transparent : m.depthWrite,
+      emissive: m.emissive && emissive ? emissive.clone() : null,
+      emissiveIntensity: (own ? ud.veBaseEmissiveIntensity : undefined) ?? m.emissiveIntensity,
+    };
+    BASE_LOOK.set(m, base);
+  }
+  return base;
 }
 
 /**
  * Apply all 8 evaluated channels to a single Three.js Object3D / Mesh.
  */
-export function applyChannelsToObject(T, obj, vals, pivots = {}) {
+export function applyChannelsToObject(T, obj, vals, pivots = {}, valuesOf = null) {
   const ud = obj.userData || {};
   const vis = vals.visible !== undefined ? vals.visible : 1;
   const ghost = vals.ghost !== undefined ? vals.ghost : 0;
   const blink = vals.blink !== undefined ? vals.blink : 0;
   const loc = vals.loc !== undefined ? vals.loc : [0, 0, 0];
+  const rx = vals.rot_x !== undefined ? vals.rot_x : 0;
+  const ry = vals.rot_y !== undefined ? vals.rot_y : 0;
   const rad = vals.rot_z !== undefined ? vals.rot_z : 0; // radians, as in Blender
   const sc = vals.scale !== undefined ? vals.scale : 1;
   const grow = vals.grow !== undefined ? vals.grow : 1;
@@ -165,52 +205,71 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   obj.visible = Boolean(vis) && grow > 0.001 && sc > 0.001;
 
   // 2 & 3. ghost + blink on material(s)
-  const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
-  for (const m of mats) {
-    const baseOp = ud.veBaseOpacity ?? 1.0;
-    const baseTr = Boolean(ud.veBaseTransparent);
-    if (ghost > 0.01) {
-      m.transparent = true;
-      m.opacity = baseOp * (1 - ghost) + 0.18 * ghost;
-      m.depthWrite = false;
-    } else {
-      m.transparent = baseTr;
-      m.opacity = baseOp;
-      m.depthWrite = !baseTr;
-    }
-    if (m.emissive) {
-      if (blink > 0.001) {
-        m.emissive.set('#ff6b35');
-        m.emissiveIntensity = blink * 1.4;
-      } else if (ud.veBaseEmissive) {
-        m.emissive.copy(ud.veBaseEmissive);
-        m.emissiveIntensity = ud.veBaseEmissiveIntensity ?? 0.0;
+  for (const mesh of paintTargets(obj)) {
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const base = baseLook(m, ud, mesh === obj);
+      const ghosted = ghost > 0.01;
+      // `transparent` is compiled into the shader program: without needsUpdate a fade that starts mid-film never shows
+      if (m.transparent !== (ghosted || base.transparent)) {
+        m.transparent = ghosted || base.transparent;
+        m.needsUpdate = true;
+      }
+      m.opacity = ghosted ? base.opacity * (1 - ghost) + 0.18 * ghost : base.opacity;
+      m.depthWrite = ghosted ? false : base.depthWrite;
+      if (m.emissive) {
+        if (blink > 0.001) {
+          m.emissive.set('#ff6b35');
+          m.emissiveIntensity = blink * 1.4;
+        } else if (base.emissive) {
+          m.emissive.copy(base.emissive);
+          m.emissiveIntensity = base.emissiveIntensity ?? 0.0;
+        }
       }
     }
   }
 
-  // 4 & 5. loc + rot_z (with optional 2D pivot rotation around cr)
+  // 4 & 5. loc + rotation. A pivot [x, y] yaws the position about a vertical axis (twist);
+  // a pivot [x, y, z] turns position and orientation together about a point (rigid storey bodies);
+  // [x, y, z, 1] also scales the position about that point (scale_to on a whole block).
   const bp = ud.veBasePos || obj.position;
-  let px = bp.x + loc[0];
-  let py = bp.y + loc[1];
-  const pz = bp.z + loc[2];
-  if (Math.abs(rad) > 1e-6 && pivots) {
-    let pivot = null;
-    for (const tag of ud.veTags || []) {
-      for (const name of chain(tag)) {
-        if (pivots[name]) { pivot = pivots[name]; break; }
-      }
-      if (pivot) break;
-    }
-    if (pivot) {
-      const dx = px - pivot[0], dy = py - pivot[1];
-      const ca = Math.cos(rad), sa = Math.sin(rad);
-      px = pivot[0] + dx * ca - dy * sa;
-      py = pivot[1] + dx * sa + dy * ca;
+  let px = bp.x;
+  let py = bp.y;
+  let pz = bp.z;
+  let pivot = null;
+  const names = [];
+  let depth = 0;
+  for (const tag of ud.veTags || []) {
+    for (const name of chain(tag)) {
+      if (!pivots?.[name]) continue;
+      names.push(name);
+      const parts = name.split('.').length; // a storey's own pivot before the whole block's
+      if (parts > depth) { pivot = pivots[name]; depth = parts; }
     }
   }
-  obj.position.set(px, py, pz);
-  obj.rotation.z = (ud.veBaseRotZ ?? 0) + rad;
+  // only the block's and storey's cues move the body; a part's own cues (a swinging pendulum,
+  // an extracted column) stay about its own origin
+  const body = pivot && valuesOf ? valuesOf([names[0].split('.')[0], ...names]) : vals;
+  const bodyX = body.rot_x ?? 0, bodyY = body.rot_y ?? 0, bodyZ = body.rot_z ?? 0;
+  const size = pivot && pivot.length === 4 ? body.scale ?? 1 : 1;
+  if (Math.abs(bodyX) + Math.abs(bodyY) + Math.abs(bodyZ) <= 1e-6 && Math.abs(size - 1) <= 1e-6) pivot = null;
+  let rigid = null;
+  if (pivot && pivot.length >= 3) {
+    rigid = new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rad, 'ZYX'));
+    const swing = new T.Quaternion().setFromEuler(new T.Euler(bodyX, bodyY, bodyZ, 'ZYX'));
+    const v = new T.Vector3(px - pivot[0], py - pivot[1], pz - pivot[2]).multiplyScalar(size).applyQuaternion(swing);
+    px = pivot[0] + v.x;
+    py = pivot[1] + v.y;
+    pz = pivot[2] + v.z;
+  } else if (pivot && Math.abs(bodyZ) > 1e-6) {
+    const dx = px - pivot[0], dy = py - pivot[1];
+    const ca = Math.cos(bodyZ), sa = Math.sin(bodyZ);
+    px = pivot[0] + dx * ca - dy * sa;
+    py = pivot[1] + dx * sa + dy * ca;
+  }
+  obj.position.set(px + loc[0], py + loc[1], pz + loc[2]);
+  const bx = ud.veBaseRotX ?? 0, by = ud.veBaseRotY ?? 0, bz = ud.veBaseRotZ ?? 0;
+  if (rigid) obj.quaternion.setFromEuler(new T.Euler(bx, by, bz, 'ZYX')).premultiply(rigid);
+  else obj.rotation.set(bx + rx, by + ry, bz + rad);
 
   // 6 & 7. scale + grow
   const bs = ud.veBaseScale || { x: 1, y: 1, z: 1 };
@@ -535,7 +594,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   }
   if (lighting.fill || preset.fill) {
     const fillCfg = { ...(lighting.fill || {}), ...(preset.fill || {}) };
-    const fill = new T.DirectionalLight(fillCfg.color || 0xeef3f8, fillCfg.intensity ?? 0.55);
+    const fill = new T.DirectionalLight(fillCfg.color || 0xeef3f8, Math.max(0.72, fillCfg.intensity ?? 0.72));
     const fp = lighting.fill.position_yup || [-14, 12, -10];
     fill.position.set(fp[0], fp[1], fp[2]);
     scene.add(fill);
@@ -638,7 +697,7 @@ export async function initialize(compiled, w = 1080, h = 1920, options = {}) {
   const camera = new T.PerspectiveCamera(25, w / h, 0.1, 2000);
   if (!options.paritySpheres) {
     // Architectural maquette studio cyclorama floor: subtle grid + soft contact shadows
-    if (lighting.studio_grid !== false && preset.studio_grid !== false) {
+    if (lighting.studio_grid === true || preset.studio_grid === true) {
       try {
         const gridMat = studioGrid(T, lighting.grid_color || '#c9c3b6', lighting.grid_cell ?? 8.5, lighting.grid_strength ?? 0.5);
         const gridPlane = new T.Mesh(new T.PlaneGeometry(260, 260), gridMat);
@@ -709,11 +768,40 @@ export function renderFrame(f, cameraRow = null) {
   const tSec = idx / fps;
   for (const obj of objects) {
     const vals = evaluateMerged(channels, obj.userData.veTags, idx);
-    applyChannelsToObject(T, obj, vals, pivots);
+    applyChannelsToObject(T, obj, vals, pivots, (names) => evaluateMerged(channels, names, idx));
     if (obj.userData.veAnimateUv && obj.material) {
       const [vx, vy] = obj.userData.veAnimateUv;
       if (obj.material.map) obj.material.map.offset.set((tSec * vx) % 1, (tSec * vy) % 1);
       if (obj.material.bumpMap) obj.material.bumpMap.offset.set((tSec * vx * 1.15) % 1, (tSec * vy * 0.85) % 1);
+    }
+  }
+  // Dynamic two-point mechanical links (hydraulic pistons, telescoping struts, tie rods)
+  let hasLinks = false;
+  for (const obj of objects) {
+    if (obj.userData && obj.userData.veLink) { hasLinks = true; break; }
+  }
+  if (hasLinks) {
+    const rootW = state.world;
+    if (rootW) {
+      rootW.updateMatrixWorld(true);
+      const invWorld = new T.Matrix4().copy(rootW.matrixWorld).invert();
+    const pA = new T.Vector3();
+    const pB = new T.Vector3();
+    const dir = new T.Vector3();
+    const upY = new T.Vector3(0, 1, 0);
+    for (const obj of objects) {
+      const lk = obj.userData && obj.userData.veLink;
+      if (!lk || !obj.visible) continue;
+      pA.set(lk.aLocal[0], lk.aLocal[1], lk.aLocal[2]).applyMatrix4(lk.aObj.matrixWorld).applyMatrix4(invWorld);
+      pB.set(lk.bLocal[0], lk.bLocal[1], lk.bLocal[2]).applyMatrix4(lk.bObj.matrixWorld).applyMatrix4(invWorld);
+      dir.subVectors(pB, pA);
+      const len = dir.length();
+      if (len > 1e-5) {
+        obj.position.copy(pA).addScaledVector(dir, 0.5);
+        obj.quaternion.setFromUnitVectors(upY, dir.clone().divideScalar(len));
+        obj.scale.set(1, len, 1);
+      }
+    }
     }
   }
 

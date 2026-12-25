@@ -16,7 +16,7 @@ import math
 Vec3 = tuple[float, float, float]
 Box = tuple[Vec3, Vec3]
 
-CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow', 'sag')
+CHANNELS = ('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z', 'scale', 'grow', 'sag')
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ def _rc_building_anchors(p: dict) -> dict[str, Vec3]:
 
 def _rc_building_bounds(p: dict) -> Box:
     gx, gy = p['grid_x'], p['grid_y']
-    h = rc_height(p) + (1.2 if p['roof'] else 0.25)
+    h = rc_height(p) + ((max(gy) - min(gy)) * float(p.get('roof_pitch', 0.36)) + 0.4 if p.get('pitched_roof') else (1.2 if p['roof'] else 0.25))
     pad = 0.35
     return ((min(gx) - pad, min(gy) - pad, 0.0), (max(gx) + pad, max(gy) + pad, h))
 
@@ -255,6 +255,46 @@ def _ground_bounds(p: dict) -> Box:
     return ((-s / 2, -s / 2, p['z'] - 0.05), (s / 2, s / 2, p['z']))
 
 
+
+def _foundation_piles_anchors(p: dict) -> dict[str, Vec3]:
+    mt = float(p['mat_thick'])
+    pd = float(p['pile_depth'])
+    return {'top': (0.0, 0.0, 0.0), 'center': (0.0, 0.0, -(mt + pd) / 2), 'tip': (0.0, 0.0, -(mt + pd))}
+
+
+def _foundation_piles_bounds(p: dict) -> Box:
+    w, d = p['size']
+    mt, pd = float(p['mat_thick']), float(p['pile_depth'])
+    pad = 1.6 if p.get('soil_cutaway', True) else 0.0
+    return ((-w / 2 - pad, -d / 2 - pad, -(mt + pd + (1.4 if p.get('soil_cutaway', True) else 0.0))),
+            (w / 2 + pad, d / 2 + pad, 0.0))
+
+
+def tmd_pendulum_len(p: dict) -> float:
+    """Pivot-to-mass distance of the pendulum the engines draw (buildTunedMassDamper and its Blender twin)."""
+    w, d, h = p['size']
+    return h * 0.58 - max(0.24, min(w, d) * 0.045)
+
+
+def _tmd_anchors(p: dict) -> dict[str, Vec3]:
+    _, _, h = p['size']
+    return {'center': (0.0, 0.0, h * 0.46), 'pivot': (0.0, 0.0, h - 0.3), 'mass': (0.0, 0.0, h * 0.44)}
+
+
+def _tmd_bounds(p: dict) -> Box:
+    w, d, h = p['size']
+    return ((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h))
+
+
+def _mep_risers_anchors(p: dict) -> dict[str, Vec3]:
+    h = float(p['height'])
+    return {'base': (0.0, 0.0, 0.0), 'center': (0.0, 0.0, h / 2), 'top': (0.0, 0.0, h), 'cab': (0.0, 0.0, h * 0.35)}
+
+
+def _mep_risers_bounds(p: dict) -> Box:
+    w, h = float(p['width']), float(p['height'])
+    return ((-w / 2, -1.6, 0.0), (w / 2, 1.6, h))
+
 REGISTRY: dict[str, Block] = {
     b.name: b for b in (
         Block(
@@ -279,10 +319,15 @@ REGISTRY: dict[str, Block] = {
                 'balcony_faces': Param('str', 'n,s,e,w',
                                        help='Comma-separated faces that get balconies, e.g. "s" or "s,w"'),
                 'face_styles': Param('str', '', help='Per-face facade override, e.g. "e:narrow,n:wall", or one '
-                                     'style per bay with "|": "s:balcony|tall|tall". Faces n,s,e,w; styles balcony, '
-                                     'window, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                                     'style per bay with "|": "s:balcony|louver|tall". Faces n,s,e,w; styles balcony, '
+                                     'window, louver, tall, narrow, small, wall. Bays run -x to +x (n,s) / -y to +y (e,w) and repeat'),
+                'frame_material': Param('str', 'dark', choices=('dark', 'wood', 'bronze'),
+                                        help='Window mullion/frame material: dark metal, warm wood, or bronze'),
                 'piers': Param('bool', False, help='Continuous vertical concrete piers on every column line'),
                 'roof': Param('bool', True, help='Include parapet roof'),
+            'pitched_roof': Param('bool', False, help='Build a gabled pitched residential roof instead of a flat slab'),
+            'roof_pitch': Param('float', 0.36, min=0.15, max=0.85, help='Pitched gable rise-to-span ratio'),
+            'roof_color': Param('str', 'terracotta', choices=('terracotta', 'slate', 'concrete'), help='Pitched roof cladding finish'),
                 'roof_deck': Param('str', 'none', choices=('none', 'wood', 'concrete'),
                                    help='Optional finished rooftop deck surface'),
                 'roof_railing': Param('bool', False, help='Include perimeter dark-metal rooftop safety railing (auto-clips at pools/penthouses)'),
@@ -319,6 +364,7 @@ REGISTRY: dict[str, Block] = {
                 'size': Param('vec3', [3.2, 2.6, 1.6], help='Width, depth, height (m)'),
                 'door': Param('bool', True, help='Include access door opening'),
             'door_side': Param('str', 'e', choices=('e', 'w', 'n', 's'), help='Roof-deck facing side for access door(s)'),
+                'door_offset': Param('float', 0.0, min=-0.38, max=0.38, help='Horizontal offset fraction of door along its face'),
             'doors': Param('int', 1, min=1, max=2, help='Number of rooftop access doors (1 or 2)'),
                 'window_w': Param('float', 0.0, 0.0, 0.95, help='Glazed share of the front (-y) wall, 0 = small window'),
                 'window': Param('bool', True, help='Include front recessed window'),
@@ -458,7 +504,7 @@ REGISTRY: dict[str, Block] = {
             anchors=_map_pin_anchors,
             bounds=_map_pin_bounds,
             tags=('stem', 'ball'),
-            channels=('visible', 'ghost', 'blink', 'loc', 'scale'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'scale', 'grow'),
         ),
         Block(
             name='plinth',
@@ -466,6 +512,8 @@ REGISTRY: dict[str, Block] = {
             params={
                 'size': Param('vec2', [10.0, 9.0], help='Plinth width and depth (m)'),
                 'height': Param('float', 0.46, 0.1, 2.0, 'm', 'Plinth thickness'),
+                'material': Param('str', 'plinth', choices=('plinth', 'wood', 'concrete', 'stone'),
+                                  help='Plinth surface material: default architectural plinth, warm wood, concrete, or stone'),
             },
             anchors=_plinth_anchors,
             bounds=_plinth_bounds,
@@ -652,8 +700,9 @@ REGISTRY.update({
             'wall_thick': Param('float', 0.20, min=0.05, max=0.6, unit='m', help='Side acrylic wall thickness'),
             'bottom_thick': Param('float', 0.30, min=0.08, max=0.8, unit='m', help='Bottom acrylic slab thickness'),
             'water_level': Param('float', 0.82, min=0.1, max=0.96, help='Fill ratio of water height inside pool'),
-            'steps': Param('bool', True, help='Include submerged entry steps at the pool ends'),
+            'steps': Param('bool', False, help='Include submerged entry steps at the pool ends (default off so pool stays clear)'),
             'steps_end': Param('str', 'both', choices=('both', 'w', 'e'), help='Which end(s) get the steps (w=-x, e=+x)'),
+            'end_cradles': Param('bool', False, help='Concrete U-cradle saddles at both ends wrapping bottom + front/back lateral cheeks'),
             'cutaway': Param('bool', False, help='Open front U-channel section cutaway to show wall/floor thickness'),
             'highlight_edges': Param('bool', False, help='Glowing cyan outline along U-channel acrylic cross-section'),
             'caustics_drop': Param('float', -1.0, min=-1.0, max=60.0, unit='m', help='Water light on the surface below: -1 = automatic (highest plinth under it), 0 = off, else metres below the pool bottom'),
@@ -671,12 +720,72 @@ REGISTRY.update({
         channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
         summary='Transparent cast-acrylic sky-pool bridge with rippled water, steps, optional cutaway and projected caustics',
     ),
+    'foundation_piles': Block(
+        name='foundation_piles',
+        params={
+            'size': Param('vec2', [18.0, 14.0], unit='m', help='Mat raft slab [W, D]'),
+            'mat_thick': Param('float', 1.6, min=0.4, max=5.0, unit='m', help='Concrete mat slab thickness'),
+            'pile_depth': Param('float', 14.0, min=2.0, max=60.0, unit='m', help='Deep pile shaft length below mat'),
+            'pile_radius': Param('float', 0.48, min=0.15, max=2.0, unit='m', help='Cylindrical pile radius'),
+            'pile_grid': Param('vec2', [4, 3], help='[nx, ny] pile array counts'),
+            'soil_cutaway': Param('bool', True, help='Show translucent layered soil & bedrock cutaway around piles'),
+        },
+        anchors=_foundation_piles_anchors,
+        bounds=_foundation_piles_bounds,
+        tags=('mat', 'piles', 'soil', 'bedrock'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
+    ),
+    'tuned_mass_damper': Block(
+        name='tuned_mass_damper',
+        params={
+            'size': Param('vec3', [8.0, 8.0, 9.0], unit='m', help='Structural frame [W, D, H]'),
+            'mass_radius': Param('float', 2.4, min=0.5, max=6.0, unit='m', help='Suspended pendulum sphere radius'),
+            'finish': Param('str', 'brass', choices=('brass', 'steel', 'orange'), help='Pendulum sphere finish'),
+        },
+        anchors=_tmd_anchors,
+        bounds=_tmd_bounds,
+        tags=('frame', 'cables', 'mass', 'pistons'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
+    ),
+    'fracture_tower': Block(
+        name='fracture_tower',
+        params={
+            'footprint': Param('vec2', [10.0, 10.0], unit='m', help='Tower footprint [W, D]'),
+            'storeys': Param('int', 8, min=2, max=24, help='Number of storeys (each split into 2x2 fracture chunks)'),
+            'storey_h': Param('float', 3.1, min=2.2, max=6.0, unit='m', help='Height per storey'),
+        },
+        anchors=lambda p: {
+            'base': (0.0, 0.0, 0.0),
+            'mid': (0.0, 0.0, p['storeys'] * p['storey_h'] * 0.5),
+            'top': (0.0, 0.0, p['storeys'] * p['storey_h']),
+        },
+        bounds=lambda p: (
+            (-p['footprint'][0] / 2, -p['footprint'][1] / 2, 0.0),
+            (p['footprint'][0] / 2, p['footprint'][1] / 2, p['storeys'] * p['storey_h']),
+        ),
+        tags=('core', 'shards', 'rubble', 'columns', 'dust'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z'),
+    ),
+    'mep_risers': Block(
+        name='mep_risers',
+        params={
+            'height': Param('float', 40.0, min=6.0, max=250.0, unit='m', help='Total vertical riser/shaft height'),
+            'width': Param('float', 6.0, min=2.0, max=20.0, unit='m', help='Horizontal span across risers and shaft'),
+            'zones': Param('int', 3, min=1, max=5, help='Number of water pressure zones with transfer tanks'),
+            'elevator': Param('bool', True, help='Include steel elevator shaft frame and illuminated cab'),
+        },
+        anchors=_mep_risers_anchors,
+        bounds=_mep_risers_bounds,
+        tags=('risers', 'tanks', 'shaft', 'cab'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
+    ),
     'bridge_bearing': Block(
         name='bridge_bearing',
         params={
             'size': Param('vec3', [1.2, 1.2, 0.7], help='Bearing assembly footprint & height [w, d, h] (m)'),
             'role': Param('str', 'restraint', choices=('tension', 'compression', 'uplift', 'restraint', 'load'), help='Accent coat color role'),
             'slide_axis': Param('str', 'x', choices=('x', 'y'), help='Primary sliding / thermal expansion axis'),
+            'style': Param('str', 'rocker', choices=('rocker', 'pot'), help='Bearing style: rocker clevis or cylindrical brushed-steel pot bearing'),
             'recess': Param('bool', False, help='Wrap bearing in a recessed concrete pocket/corbel seat'),
         },
         anchors=lambda p: {
@@ -686,7 +795,7 @@ REGISTRY.update({
         },
         bounds=_box_bounds_from_size,
         tags=('base_plate', 'bolts', 'pad', 'slider', 'top_plate'),
-        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow'),
         summary='Detailed mechanical sliding bridge bearing with anchor plates, bolts, elastomer pad, and rocker pin',
     ),
 })
@@ -701,7 +810,7 @@ def resolve_params(kind: str, raw: dict | None = None) -> dict:
     return out
 
 
-FACE_STYLES = ('balcony', 'window', 'tall', 'narrow', 'small', 'wall')
+FACE_STYLES = ('balcony', 'window', 'louver', 'tall', 'narrow', 'small', 'wall')
 
 
 def _bad_faces(value, styled):
@@ -825,6 +934,41 @@ def validate_blocks(film: dict) -> list[dict]:
                                          'message': f'{k} must be at least {min_len} points of {want_dim} numbers',
                                          'fix': f'use {ps.default}'})
     return problems
+
+
+def storey_stack(kind: str, p: dict):
+    """(storeys, storey height, (W, D), extra ground-floor height) of a block that storey cues act on, else None."""
+    if kind == 'rc_building':
+        gx, gy = p['grid_x'], p['grid_y']
+        return (int(p['storeys']), float(p['storey_h']), (max(gx) - min(gx) + 0.5, max(gy) - min(gy) + 0.5),
+                max(0.0, float(p.get('ground_h') or p['storey_h']) - float(p['storey_h'])))
+    if kind == 'fracture_tower':
+        return int(p['storeys']), float(p['storey_h']), (float(p['footprint'][0]), float(p['footprint'][1])), 0.0
+    return None
+
+
+# physical things that can stand on a roof (arrows, pins and labels are annotations and stay put)
+# drawn between their own coordinates: nothing to stand on, so they turn and scale about their middle
+PLACED_BY_POINTS = ('force_arrow', 'arc_ribbon', 'moment_ring', 'tube_path')
+
+ROOF_RIDERS = ('penthouse', 'acrylic_pool', 'primitive', 'glb_model', 'lathe', 'instances')
+
+
+def roof_riders(blocks_: list) -> dict:
+    """{rc_building id: [ids of blocks standing on its roof]} - they travel with the top storey."""
+    riders = {}
+    for b in blocks_:
+        if b['type'] != 'rc_building':
+            continue
+        roof = b['at'][2] + rc_height(b['params'])
+        (x0, y0, _), (x1, y1, _) = b['bounds']
+        for o in blocks_:
+            if o['type'] not in ROOF_RIDERS:
+                continue
+            (ax, ay, az), (bx, by, _) = o['bounds']
+            if roof - 0.3 <= az <= roof + 0.6 and x0 <= (ax + bx) / 2 <= x1 and y0 <= (ay + by) / 2 <= y1:
+                riders.setdefault(b['id'], []).append(o['id'])
+    return riders
 
 
 def solid_box(kind: str, p: dict) -> Box:

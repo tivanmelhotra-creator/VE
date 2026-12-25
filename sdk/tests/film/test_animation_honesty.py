@@ -99,6 +99,7 @@ class ANI05AllBlockTagsAndParams(unittest.TestCase):
                 super().__init__()
                 self.name = name
                 self.size = size
+                self.constraints = mock.MagicMock()
 
         class FakeL:
             def material(self, *a, **kw): return a[0]
@@ -128,7 +129,9 @@ class ANI05AllBlockTagsAndParams(unittest.TestCase):
         for attr in dir(fake_l):
             if not attr.startswith('_'):
                 setattr(fake_lib_mod, attr, getattr(fake_l, attr))
-        with mock.patch.dict(sys.modules, {'mograph.blender': fake_pkg, 'mograph.blender.lib': fake_lib_mod}):
+        fake_bpy = mock.MagicMock()             # builders that rig objects (TMD, fracture tower) call bpy directly
+        with mock.patch.dict(sys.modules, {'mograph.blender': fake_pkg, 'mograph.blender.lib': fake_lib_mod,
+                                           'bpy': fake_bpy, 'bmesh': mock.MagicMock()}):
             import importlib
             if 'mograph.blender.blocks_bpy' in sys.modules:
                 del sys.modules['mograph.blender.blocks_bpy']
@@ -147,6 +150,8 @@ class ANI05AllBlockTagsAndParams(unittest.TestCase):
                 overrides = [{'mode': 'rigid'}, {'mode': 'sliding'}]
             elif kind == 'ground':
                 overrides = [{'z': 0.0}]
+            elif kind == 'acrylic_pool':
+                overrides = [{'steps': True}]                      # entry steps are off by default
             elif kind == 'penthouse':
                 overrides = [{'window': True, 'door': True}]
             elif kind == 'wall_opening':
