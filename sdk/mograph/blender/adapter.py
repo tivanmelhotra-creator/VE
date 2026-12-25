@@ -62,8 +62,19 @@ def _rigid_keys(obj, tracks, pivot, total):
     _keys(obj, 'location', cues.sparse(places))
     _keys(obj, 'rotation_euler', cues.sparse(angles))
 
+def _painted(obj, kids):
+    """obj plus the descendants that are not registered on their own.  Blender inherits transforms from a
+    parent but not hide_render or the ghost / blink properties, so a group's channels are keyed on each."""
+    out = [obj]
+    for child in kids.get(obj.name, ()):
+        out += _painted(child, kids)
+    return out
+
 def apply_channels(ctx, channels, total, pivots=None):
-    cache = {}
+    cache, kids = {}, {}
+    for child in bpy.data.objects:
+        if child.parent is not None and child.name not in ctx.entries:
+            kids.setdefault(child.parent.name, []).append(child)
     for obj, nodes in ctx.entries.values():
         key = tuple(nodes)
         if key not in cache:
@@ -76,14 +87,18 @@ def apply_channels(ctx, channels, total, pivots=None):
                 tracks['visible'] = visible
             cache[key] = {name: cues.sparse(data) for name, data in tracks.items()}
         tracks = cache[key]
-        if 'visible' in tracks:
-            for path in ('hide_render', 'hide_viewport'):
-                _keys(obj, path, tracks['visible'], lambda v: not v)
-        for name in ('ghost', 'blink'):
-            if name in tracks:
-                for f, v in tracks[name]:
-                    obj[name] = float(v)
-                    obj.keyframe_insert(f'["{name}"]', frame=f + 1)
+        painted = _painted(obj, kids) if tracks else [obj]
+        for target in painted:
+            if 'visible' in tracks:
+                for path in ('hide_render', 'hide_viewport'):
+                    _keys(target, path, tracks['visible'], lambda v: not v)
+            for name in ('ghost', 'blink'):
+                if name in tracks:
+                    for f, v in tracks[name]:
+                        target[name] = float(v)
+                        target.keyframe_insert(f'["{name}"]', frame=f + 1)
+            if target is not obj:
+                _linear(target)
         base_loc, base_rot, base_scale = obj.location.copy(), obj.rotation_euler.copy(), obj.scale.copy()
         pivot = None
         turns = any(k in tracks for k in ('rot_x', 'rot_y', 'rot_z'))
@@ -143,8 +158,9 @@ def apply_channels(ctx, channels, total, pivots=None):
                 first = next((f for f, v in grow if v >= 1), total - 1)
                 shown = cues.dense(tracks['visible'], total)
                 shown = [int(v and f >= first) for f, v in enumerate(shown)]
-                for path in ('hide_render', 'hide_viewport'):
-                    _keys(obj, path, cues.sparse(shown), lambda v: not v)
+                for target in painted:
+                    for path in ('hide_render', 'hide_viewport'):
+                        _keys(target, path, cues.sparse(shown), lambda v: not v)
         if 'sag' in tracks and obj.type == 'MESH' and obj.data.shape_keys:
             block = obj.data.shape_keys.key_blocks['sag']
             for f, v in tracks['sag']:

@@ -149,6 +149,42 @@ export function rememberBasePose(obj) {
   obj.userData.veBaseScale = obj.scale.clone();
 }
 
+// kept outside userData, which three deep-copies through JSON
+const PAINT_TARGETS = new WeakMap(); // registered object -> meshes its ghost / blink paints
+const BASE_LOOK = new WeakMap(); // material -> its look before any cue touched it
+
+/** The object itself plus the descendants that are not registered on their own (a Group paints its meshes). */
+function paintTargets(obj) {
+  let out = PAINT_TARGETS.get(obj);
+  if (!out) {
+    out = [];
+    const walk = (node) => {
+      if (node.material) out.push(node);
+      for (const child of node.children || []) if (!child.userData?.veTags) walk(child);
+    };
+    walk(obj);
+    PAINT_TARGETS.set(obj, out);
+  }
+  return out;
+}
+
+function baseLook(m, ud, own) {
+  let base = BASE_LOOK.get(m);
+  if (!base) {
+    const transparent = own && ud.veBaseTransparent !== undefined ? Boolean(ud.veBaseTransparent) : m.transparent;
+    const emissive = (own && ud.veBaseEmissive) || m.emissive;
+    base = {
+      transparent,
+      opacity: (own ? ud.veBaseOpacity : undefined) ?? m.opacity,
+      depthWrite: own ? !transparent : m.depthWrite,
+      emissive: m.emissive && emissive ? emissive.clone() : null,
+      emissiveIntensity: (own ? ud.veBaseEmissiveIntensity : undefined) ?? m.emissiveIntensity,
+    };
+    BASE_LOOK.set(m, base);
+  }
+  return base;
+}
+
 /**
  * Apply all 8 evaluated channels to a single Three.js Object3D / Mesh.
  */
@@ -169,26 +205,25 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   obj.visible = Boolean(vis) && grow > 0.001 && sc > 0.001;
 
   // 2 & 3. ghost + blink on material(s)
-  const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
-  for (const m of mats) {
-    const baseOp = ud.veBaseOpacity ?? 1.0;
-    const baseTr = Boolean(ud.veBaseTransparent);
-    if (ghost > 0.01) {
-      m.transparent = true;
-      m.opacity = baseOp * (1 - ghost) + 0.18 * ghost;
-      m.depthWrite = false;
-    } else {
-      m.transparent = baseTr;
-      m.opacity = baseOp;
-      m.depthWrite = !baseTr;
-    }
-    if (m.emissive) {
-      if (blink > 0.001) {
-        m.emissive.set('#ff6b35');
-        m.emissiveIntensity = blink * 1.4;
-      } else if (ud.veBaseEmissive) {
-        m.emissive.copy(ud.veBaseEmissive);
-        m.emissiveIntensity = ud.veBaseEmissiveIntensity ?? 0.0;
+  for (const mesh of paintTargets(obj)) {
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const base = baseLook(m, ud, mesh === obj);
+      const ghosted = ghost > 0.01;
+      // `transparent` is compiled into the shader program: without needsUpdate a fade that starts mid-film never shows
+      if (m.transparent !== (ghosted || base.transparent)) {
+        m.transparent = ghosted || base.transparent;
+        m.needsUpdate = true;
+      }
+      m.opacity = ghosted ? base.opacity * (1 - ghost) + 0.18 * ghost : base.opacity;
+      m.depthWrite = ghosted ? false : base.depthWrite;
+      if (m.emissive) {
+        if (blink > 0.001) {
+          m.emissive.set('#ff6b35');
+          m.emissiveIntensity = blink * 1.4;
+        } else if (base.emissive) {
+          m.emissive.copy(base.emissive);
+          m.emissiveIntensity = base.emissiveIntensity ?? 0.0;
+        }
       }
     }
   }

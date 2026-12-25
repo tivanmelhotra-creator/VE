@@ -71,6 +71,7 @@ class Film:
             resolved.append(rc)
         channels = cues.bake(resolved, self.fps, self.total)
         self._carry_riders(channels)
+        self._park_debris(channels, resolved)
         self.channels = cues.hide_in_shots(channels, self.shots, self.total)
 
     def _fit_storeys(self, rc, blk_by_id):
@@ -110,6 +111,15 @@ class Film:
                 z = physics.collapse_pivot_z(i, fail, rc['storey_h'], rc['base_z'])
                 for name in (f"{rc['node']}.{start + i}", f"{rc['node']}.s{start + i}"):
                     self.pivots[name] = [*self.pivots.get(name, centre)[:2], z]
+
+    def _park_debris(self, channels, resolved):
+        """A fracture_tower carries its rubble and dust from the start; only collapse_fracture may show them."""
+        breaking = {str(c.get('node', '')).split('.')[0] for c in resolved if c.get('verb') == 'collapse_fracture'}
+        for b in self.blocks:
+            if b['type'] != 'fracture_tower' or b['id'] in breaking:
+                continue
+            for node in (f"{b['id']}.rubble", f"{b['id']}.dust"):
+                channels.setdefault(node, {}).setdefault('visible', [0] * self.total)
 
     def _carry_riders(self, channels):
         """Penthouses, rooftop pools... follow the top storey of the building they stand on."""
