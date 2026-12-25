@@ -711,6 +711,9 @@ def water(
     wave_height=0.14,
     wave_scale=2.2,
     speed=0.65,
+    absorption_depth=4.0,
+    caustics=False,
+    caustics_strength=0.45,
     f0=1,
     f1=None,
 ):
@@ -776,8 +779,67 @@ def water(
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
+    # Beer-Lambert depth absorption for realistic shallow-to-deep water tint
+    if absorption_depth > 0.0:
+        vabs = nt.nodes.new("ShaderNodeVolumeAbsorption")
+        vabs.inputs["Color"].default_value = color
+        vabs.inputs["Density"].default_value = 1.0 / max(0.25, float(absorption_depth))
+        nt.links.new(vabs.outputs["Volume"], out.inputs["Volume"])
+
+    # Secondary cross-wave swell for multi-directional Gerstner-style surface motion
+    swell_tex = bpy.data.textures.new(f"{name}_SwellTex", "WOOD")
+    swell_tex.noise_scale = 0.9 / max(0.2, wave_scale)
+    swell = obj.modifiers.new("Swell", "DISPLACE")
+    swell.texture = swell_tex
+    swell.texture_coords = "OBJECT"
+    swell.texture_coords_object = ctrl
+    swell.strength = wave_height * 0.45
+
     obj.data.materials.append(mat)
     _set_visible_window(obj, f0, f1, total)
+
+    # Optional animated procedural Voronoi caustics layer just below the water surface
+    if caustics:
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(center[0], center[1], center[2] - 0.08))
+        c_obj = bpy.context.active_object
+        c_obj.name = f"{name}_Caustics"
+        c_obj.scale = (size[0] * 0.98, size[1] * 0.98, 1.0)
+        _link(c_obj)
+        cmat = bpy.data.materials.new(f"{name}_CausticsMat")
+        cmat.use_nodes = True
+        _set_blend_transparent(cmat)
+        cnt = cmat.node_tree
+        cnt.nodes.clear()
+        cout = cnt.nodes.new("ShaderNodeOutputMaterial")
+        cemit = cnt.nodes.new("ShaderNodeEmission")
+        cemit.inputs["Color"].default_value = (0.72, 0.95, 1.0, 1.0)
+        cemit.inputs["Strength"].default_value = float(caustics_strength) * 2.5
+        ctrans = cnt.nodes.new("ShaderNodeBsdfTransparent")
+        cmix = cnt.nodes.new("ShaderNodeMixShader")
+        ctc = cnt.nodes.new("ShaderNodeTexCoord")
+        cmap = cnt.nodes.new("ShaderNodeMapping")
+        cmap.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+        cmap.inputs["Location"].keyframe_insert("default_value", frame=f0)
+        cmap.inputs["Location"].default_value = (speed * (f1 - f0) * 0.03, speed * (f1 - f0) * 0.02, 0.0)
+        cmap.inputs["Location"].keyframe_insert("default_value", frame=f1)
+        cvor = cnt.nodes.new("ShaderNodeTexVoronoi")
+        cvor.feature = "DISTANCE_TO_EDGE"
+        cvor.inputs["Scale"].default_value = 4.5 * wave_scale
+        cramp = cnt.nodes.new("ShaderNodeMapRange")
+        cramp.inputs["From Min"].default_value = 0.0
+        cramp.inputs["From Max"].default_value = 0.14
+        cramp.inputs["To Min"].default_value = min(0.85, float(caustics_strength))
+        cramp.inputs["To Max"].default_value = 0.0
+        cnt.links.new(ctc.outputs["Object"], cmap.inputs["Vector"])
+        cnt.links.new(cmap.outputs["Vector"], cvor.inputs["Vector"])
+        cnt.links.new(cvor.outputs["Distance"], cramp.inputs["Value"])
+        cnt.links.new(cramp.outputs["Result"], cmix.inputs["Fac"])
+        cnt.links.new(ctrans.outputs["BSDF"], cmix.inputs[1])
+        cnt.links.new(cemit.outputs["Emission"], cmix.inputs[2])
+        cnt.links.new(cmix.outputs["Shader"], cout.inputs["Surface"])
+        c_obj.data.materials.append(cmat)
+        _set_visible_window(c_obj, f0, f1, total)
+
     return obj
 
 
@@ -1022,7 +1084,7 @@ def camera_shake(scene, f0=1, f1=None, amplitude=0.14, rot_amp=0.008, seed=71):
     return cam
 
 
-def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0):
+def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0, vignette=0.0, grain=0.0):
     """Attach a cross-version Blender Compositor node tree (Bloom/Glare + Lens)."""
     scene.use_nodes = True
     nt = scene.node_tree
@@ -1046,8 +1108,151 @@ def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, di
         nt.links.new(last, lens.inputs["Image"])
         last = lens.outputs["Image"]
 
+    if vignette > 0.0:
+        mask = nt.nodes.new("CompositorNodeEllipseMask")
+        mask.width = 0.82
+        mask.height = 0.82
+        blur = nt.nodes.new("CompositorNodeBlur")
+        blur.use_relative = True
+        blur.factor_x = 28.0
+        blur.factor_y = 28.0
+        vmix = nt.nodes.new("CompositorNodeMixRGB")
+        vmix.blend_type = "MULTIPLY"
+        vmix.inputs["Fac"].default_value = min(0.6, float(vignette))
+        nt.links.new(mask.outputs["Mask"], blur.inputs["Image"])
+        nt.links.new(last, vmix.inputs[1])
+        nt.links.new(blur.outputs["Image"], vmix.inputs[2])
+        last = vmix.outputs["Image"]
+
+    if grain > 0.0:
+        gtex = bpy.data.textures.new("VE_FilmGrainTex", "NOISE")
+        tnode = nt.nodes.new("CompositorNodeTexture")
+        tnode.texture = gtex
+        gmix = nt.nodes.new("CompositorNodeMixRGB")
+        gmix.blend_type = "OVERLAY"
+        gmix.inputs["Fac"].default_value = min(0.08, float(grain))
+        nt.links.new(last, gmix.inputs[1])
+        nt.links.new(tnode.outputs["Color"], gmix.inputs[2])
+        last = gmix.outputs["Image"]
+
     nt.links.new(last, comp.inputs["Image"])
     return nt
+
+
+def god_rays(
+    scene,
+    name="VE_GodRays",
+    center=(0.0, 0.0, 12.0),
+    size=(48.0, 48.0, 26.0),
+    density=0.014,
+    anisotropy=0.72,
+    color=(1.0, 0.96, 0.88, 1.0),
+    f0=1,
+    f1=None,
+):
+    """Forward-scattering volumetric haze box for architectural light shafts / god rays."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = size
+    _link(obj)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = color
+    vol.inputs["Density"].default_value = float(density)
+    if "Anisotropy" in vol.inputs:
+        vol.inputs["Anisotropy"].default_value = float(anisotropy)
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+    obj.data.materials.append(mat)
+    _set_visible_window(obj, f0, f1, total)
+    return obj
+
+
+def height_fog(
+    scene,
+    name="VE_HeightFog",
+    center=(0.0, 0.0, 8.0),
+    size=(120.0, 120.0, 22.0),
+    density=0.035,
+    falloff=2.2,
+    anisotropy=0.35,
+    color=(0.82, 0.88, 0.94, 1.0),
+    f0=1,
+    f1=None,
+):
+    """Exponential Z-height falloff fog volume for architectural aerial perspective."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = size
+    _link(obj)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = color
+    if "Anisotropy" in vol.inputs:
+        vol.inputs["Anisotropy"].default_value = float(anisotropy)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    inv = nt.nodes.new("ShaderNodeMapRange")
+    inv.inputs["From Min"].default_value = 0.0
+    inv.inputs["From Max"].default_value = 1.0
+    inv.inputs["To Min"].default_value = 1.0
+    inv.inputs["To Max"].default_value = 0.0
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = float(falloff)
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = float(density)
+    nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], inv.inputs["Value"])
+    nt.links.new(inv.outputs["Result"], pw.inputs[0])
+    nt.links.new(pw.outputs["Value"], mul.inputs[0])
+    nt.links.new(mul.outputs["Value"], vol.inputs["Density"])
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+    obj.data.materials.append(mat)
+    _set_visible_window(obj, f0, f1, total)
+    return obj
+
+
+def planar_reflection(
+    scene,
+    name="VE_ReflectionPlane",
+    center=(0.0, 0.0, 0.16),
+    size=(24.0, 24.0),
+    f0=1,
+    f1=None,
+):
+    """EEVEE Planar Reflection Probe for crisp water, wet floor, or glass reflections."""
+    total = scene.frame_end
+    f1 = f1 or total
+    try:
+        bpy.ops.object.lightprobe_add(type="PLANAR", location=center)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.scale = (float(size[0]) * 0.5, float(size[1]) * 0.5, 1.0)
+        _link(obj)
+        _set_visible_window(obj, f0, f1, total)
+        return obj
+    except Exception:
+        empty_obj = bpy.data.objects.new(name, None)
+        empty_obj.location = center
+        _link(empty_obj)
+        return empty_obj
 
 
 # ---------------------------------------------------------------------------
@@ -1072,6 +1277,9 @@ BUILDERS = {
     "camera_dof": camera_dof,
     "camera_shake": camera_shake,
     "compositor_grade": compositor_grade,
+    "god_rays": god_rays,
+    "height_fog": height_fog,
+    "planar_reflection": planar_reflection,
 }
 
 
