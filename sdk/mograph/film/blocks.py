@@ -757,7 +757,7 @@ REGISTRY.update({
             (-p['footprint'][0] / 2, -p['footprint'][1] / 2, 0.0),
             (p['footprint'][0] / 2, p['footprint'][1] / 2, p['storeys'] * p['storey_h']),
         ),
-        tags=('chunks',),
+        tags=('core', 'shards', 'rubble', 'columns', 'dust'),
         channels=('visible', 'ghost', 'blink', 'loc', 'rot_x', 'rot_y', 'rot_z'),
     ),
     'mep_risers': Block(
