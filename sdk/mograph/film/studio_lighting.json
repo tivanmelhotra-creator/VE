@@ -130,6 +130,29 @@
       },
       "interior_glow": 1.25,
       "grade": "filmic"
+    },
+    "daylight_city": {
+      "background": "#dce6f2",
+      "backdrop_top": "#7fa2c9",
+      "environment_intensity": 0.78,
+      "studio_grid": false,
+      "key": {
+        "color": "#fff6e6",
+        "intensity": 2.15,
+        "azimuth": 42,
+        "elevation": 42
+      },
+      "hemisphere": {
+        "sky": "#cfe0f5",
+        "ground": "#a8a49c",
+        "intensity": 0.72
+      },
+      "fill": {
+        "color": "#d4e6fa",
+        "intensity": 0.52
+      },
+      "interior_glow": 0.18,
+      "grade": "filmic"
     }
   }
 }

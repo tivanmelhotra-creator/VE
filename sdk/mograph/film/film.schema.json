@@ -74,9 +74,16 @@
         "mood": {
           "enum": [
             "studio",
+            "daylight_city",
             "golden_hour",
             "twilight",
             "night"
+          ]
+        },
+        "hud_style": {
+          "enum": [
+            "classic",
+            "editorial"
           ]
         },
         "grade": {
@@ -137,7 +144,7 @@
                   "camera_shake",
                   "cloth_flag",
                   "clouds",
-                  "compositor_grade", "god_rays", "height_fog", "planar_reflection", "physical_sky", "flow_mist",
+                  "compositor_grade", "god_rays", "height_fog", "planar_reflection", "physical_sky", "flow_mist", "reflection_probe", "ripple_splash", "heat_haze", "motion_blur", "city_context",
                   "fire",
                   "fog",
                   "force_field",
@@ -295,6 +302,7 @@
           "t0": {},
           "t1": {},
           "text": {},
+          "eyebrow": { "type": "string" },
           "tone": {},
           "anchor": {},
           "pos": {}

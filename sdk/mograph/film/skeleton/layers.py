@@ -131,10 +131,11 @@ def extract_layer_masks(
             'components': comps[:64],
         }
         if front_axis is not None:
-            # Convert FRONT pixel coords (u, v) to calibrated metres (X, Z)
-            s = float(front_axis.get('scale', 1.0))
-            u0 = float(front_axis.get('u0', w / 2.0))
-            v0 = float(front_axis.get('v0', h))
+            # Convert FRONT pixel coords (u, v) to calibrated metres (X, Z) — supports both Axis dataclass and dict
+            _ax = (lambda k, d: float(front_axis.get(k, d)) if isinstance(front_axis, dict) else float(getattr(front_axis, k, d)))
+            s = _ax('scale', 1.0)
+            u0 = _ax('u0', w / 2.0)
+            v0 = _ax('v0', h)
             k = float(img_scale)
             mx0 = round((x0 * k - u0) * s, 2)
             mx1 = round((x1 * k - u0) * s, 2)
