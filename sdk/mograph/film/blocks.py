@@ -948,6 +948,9 @@ def storey_stack(kind: str, p: dict):
 
 
 # physical things that can stand on a roof (arrows, pins and labels are annotations and stay put)
+# drawn between their own coordinates: nothing to stand on, so they turn and scale about their middle
+PLACED_BY_POINTS = ('force_arrow', 'arc_ribbon', 'moment_ring', 'tube_path')
+
 ROOF_RIDERS = ('penthouse', 'acrylic_pool', 'primitive', 'glb_model', 'lathe', 'instances')
 
 

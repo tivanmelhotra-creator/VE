@@ -188,7 +188,7 @@ function baseLook(m, ud, own) {
 /**
  * Apply all 8 evaluated channels to a single Three.js Object3D / Mesh.
  */
-export function applyChannelsToObject(T, obj, vals, pivots = {}) {
+export function applyChannelsToObject(T, obj, vals, pivots = {}, valuesOf = null) {
   const ud = obj.userData || {};
   const vis = vals.visible !== undefined ? vals.visible : 1;
   const ghost = vals.ghost !== undefined ? vals.ghost : 0;
@@ -229,30 +229,40 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
   }
 
   // 4 & 5. loc + rotation. A pivot [x, y] yaws the position about a vertical axis (twist);
-  // a pivot [x, y, z] turns position and orientation together about a point (rigid storey bodies).
+  // a pivot [x, y, z] turns position and orientation together about a point (rigid storey bodies);
+  // [x, y, z, 1] also scales the position about that point (scale_to on a whole block).
   const bp = ud.veBasePos || obj.position;
   let px = bp.x;
   let py = bp.y;
   let pz = bp.z;
   let pivot = null;
-  if (pivots && Math.abs(rx) + Math.abs(ry) + Math.abs(rad) > 1e-6) {
-    for (const tag of ud.veTags || []) {
-      for (const name of chain(tag)) {
-        if (pivots[name]) { pivot = pivots[name]; break; }
-      }
-      if (pivot) break;
+  const names = [];
+  let depth = 0;
+  for (const tag of ud.veTags || []) {
+    for (const name of chain(tag)) {
+      if (!pivots?.[name]) continue;
+      names.push(name);
+      const parts = name.split('.').length; // a storey's own pivot before the whole block's
+      if (parts > depth) { pivot = pivots[name]; depth = parts; }
     }
   }
+  // only the block's and storey's cues move the body; a part's own cues (a swinging pendulum,
+  // an extracted column) stay about its own origin
+  const body = pivot && valuesOf ? valuesOf([names[0].split('.')[0], ...names]) : vals;
+  const bodyX = body.rot_x ?? 0, bodyY = body.rot_y ?? 0, bodyZ = body.rot_z ?? 0;
+  const size = pivot && pivot.length === 4 ? body.scale ?? 1 : 1;
+  if (Math.abs(bodyX) + Math.abs(bodyY) + Math.abs(bodyZ) <= 1e-6 && Math.abs(size - 1) <= 1e-6) pivot = null;
   let rigid = null;
-  if (pivot && pivot.length === 3) {
+  if (pivot && pivot.length >= 3) {
     rigid = new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rad, 'ZYX'));
-    const v = new T.Vector3(px - pivot[0], py - pivot[1], pz - pivot[2]).applyQuaternion(rigid);
+    const swing = new T.Quaternion().setFromEuler(new T.Euler(bodyX, bodyY, bodyZ, 'ZYX'));
+    const v = new T.Vector3(px - pivot[0], py - pivot[1], pz - pivot[2]).multiplyScalar(size).applyQuaternion(swing);
     px = pivot[0] + v.x;
     py = pivot[1] + v.y;
     pz = pivot[2] + v.z;
-  } else if (pivot && Math.abs(rad) > 1e-6) {
+  } else if (pivot && Math.abs(bodyZ) > 1e-6) {
     const dx = px - pivot[0], dy = py - pivot[1];
-    const ca = Math.cos(rad), sa = Math.sin(rad);
+    const ca = Math.cos(bodyZ), sa = Math.sin(bodyZ);
     px = pivot[0] + dx * ca - dy * sa;
     py = pivot[1] + dx * sa + dy * ca;
   }
@@ -758,7 +768,7 @@ export function renderFrame(f, cameraRow = null) {
   const tSec = idx / fps;
   for (const obj of objects) {
     const vals = evaluateMerged(channels, obj.userData.veTags, idx);
-    applyChannelsToObject(T, obj, vals, pivots);
+    applyChannelsToObject(T, obj, vals, pivots, (names) => evaluateMerged(channels, names, idx));
     if (obj.userData.veAnimateUv && obj.material) {
       const [vx, vy] = obj.userData.veAnimateUv;
       if (obj.material.map) obj.material.map.offset.set((tSec * vx) % 1, (tSec * vy) % 1);

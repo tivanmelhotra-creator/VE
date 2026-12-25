@@ -68,6 +68,7 @@ class Film:
                         self.pivots[f"{rc['node']}.{i}"] = cr2 + self.pivots.get(f"{rc['node']}.{i}", [])[2:]   # keep a 3D pivot's z
                         self.pivots[f"{rc['node']}.s{i}"] = cr2 + self.pivots.get(f"{rc['node']}.s{i}", [])[2:]   # keep a 3D pivot's z
             self._fit_storeys(rc, blk_by_id)
+            self._body_pivot(rc, blk_by_id)
             resolved.append(rc)
         channels = cues.bake(resolved, self.fps, self.total)
         self._carry_riders(channels)
@@ -110,7 +111,34 @@ class Film:
             for i in range(count):
                 z = physics.collapse_pivot_z(i, fail, rc['storey_h'], rc['base_z'])
                 for name in (f"{rc['node']}.{start + i}", f"{rc['node']}.s{start + i}"):
-                    self.pivots[name] = [*self.pivots.get(name, centre)[:2], z]
+                    old = self.pivots.get(name, centre)
+                    self.pivots[name] = [*old[:2], z, *old[3:]]
+
+    def _body_pivot(self, rc, blk_by_id):
+        """rotate / scale_to / extract on a whole block (or one storey) moves it as one body.  The pivot is the
+        centre of its footprint at the level it stands on, so a shrinking building stays on the ground.
+        A 4th pivot element tells the engines that scale pulls the parts' positions in too."""
+        verb = rc.get('verb')
+        bid, _, part = str(rc.get('node', '')).partition('.')
+        blk = blk_by_id.get(bid)
+        if verb not in ('rotate', 'scale_to', 'extract') or not blk:
+            return
+        centre = [(blk['bounds'][0][k] + blk['bounds'][1][k]) / 2 for k in range(3)]
+        if blk['type'] not in blocks.PLACED_BY_POINTS:
+            centre[2] = min(max(blk['at'][2], blk['bounds'][0][2]), blk['bounds'][1][2])
+        names = [bid]
+        if part:                                                    # a tag like <id>.col stays part by part
+            stack = blocks.storey_stack(blk['type'], blk['params'])
+            index = part.removeprefix('s')
+            if not (stack and index.isdigit()):
+                return
+            centre[2] = blk['at'][2] + stack[3] + (int(index) + 0.5) * stack[1]
+            names = [f'{bid}.{index}', f'{bid}.s{index}']
+        for name in names:
+            old = self.pivots.get(name, [])
+            scales = verb != 'rotate' or len(old) == 4
+            z = old[2] if len(old) > 2 else centre[2]                # a collapse already chose this height
+            self.pivots[name] = [*(old[:2] or centre[:2]), z, *([1] if scales else [])]
 
     def _park_debris(self, channels, resolved):
         """A fracture_tower carries its rubble and dust from the start; only collapse_fracture may show them."""
@@ -128,7 +156,8 @@ class Film:
             top = int(by_id[bid]['params']['storeys']) - 1
             sources = [channels[n] for n in (f'{bid}.{top}', f'{bid}.s{top}') if n in channels]
             if bid in channels:                                      # whole-building moves carry them too
-                sources.append({ch: d for ch, d in channels[bid].items() if ch in ('loc', 'rot_x', 'rot_y', 'rot_z')})
+                sources.append({ch: d for ch, d in channels[bid].items()
+                                if ch in ('loc', 'rot_x', 'rot_y', 'rot_z', 'scale')})
             if not any(sources):
                 continue
             for rider in riders:
@@ -137,6 +166,8 @@ class Film:
                     for ch, data in src.items():
                         own[ch] = cues.combine(ch, own[ch], data) if ch in own else list(data)
                 pivot = self.pivots.get(f'{bid}.{top}')
+                if not pivot and {'rot_x', 'rot_y', 'rot_z', 'scale'} & set(channels.get(bid, {})):
+                    pivot = self.pivots.get(bid)
                 if pivot:
                     self.pivots[rider] = pivot
 

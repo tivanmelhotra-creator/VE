@@ -46,17 +46,22 @@ def _keys(obj, path, keys, value=lambda v: v, index=-1):
         setattr(obj, path, value(v))
         obj.keyframe_insert(path, frame=f + 1, index=index)
 
-def _rigid_keys(obj, tracks, pivot, total):
-    """Turn position and orientation about a 3D point, then translate: many objects move as one body."""
+def _rigid_keys(obj, tracks, body, pivot, total):
+    """Turn position and orientation about a 3D point, then translate: many objects move as one body.
+    ``body`` (the block's / storey's own cues) moves the position; ``tracks`` (everything) turns the part.
+    A 4th pivot element means scale pulls the position toward the point too (scale_to on a whole block)."""
     from mathutils import Euler, Vector
     rx, ry, rz = (cues.dense(tracks[k], total) if k in tracks else [0.0] * total for k in ('rot_x', 'rot_y', 'rot_z'))
+    bx, by, bz = (cues.dense(body[k], total) if k in body else [0.0] * total for k in ('rot_x', 'rot_y', 'rot_z'))
     loc = cues.dense(tracks['loc'], total) if 'loc' in tracks else [(0.0, 0.0, 0.0)] * total
-    centre, base, previous = Vector(pivot), obj.location.copy(), obj.rotation_euler.copy()
+    size = cues.dense(body['scale'], total) if len(pivot) == 4 and 'scale' in body else [1.0] * total
+    centre, base, previous = Vector(pivot[:3]), obj.location.copy(), obj.rotation_euler.copy()
     orientation = previous.to_matrix()
     places, angles = [], []
     for f in range(total):
         turn = Euler((rx[f], ry[f], rz[f]), 'XYZ').to_matrix()
-        places.append(tuple(centre + turn @ (base - centre) + Vector(loc[f])))
+        swing = Euler((bx[f], by[f], bz[f]), 'XYZ').to_matrix()
+        places.append(tuple(centre + swing @ ((base - centre) * size[f]) + Vector(loc[f])))
         previous = (turn @ orientation).to_euler('XYZ', previous)
         angles.append(tuple(previous))
     _keys(obj, 'location', cues.sparse(places))
@@ -71,7 +76,7 @@ def _painted(obj, kids):
     return out
 
 def apply_channels(ctx, channels, total, pivots=None):
-    cache, kids = {}, {}
+    cache, bodies, kids = {}, {}, {}
     for child in bpy.data.objects:
         if child.parent is not None and child.name not in ctx.entries:
             kids.setdefault(child.parent.name, []).append(child)
@@ -100,21 +105,26 @@ def apply_channels(ctx, channels, total, pivots=None):
             if target is not obj:
                 _linear(target)
         base_loc, base_rot, base_scale = obj.location.copy(), obj.rotation_euler.copy(), obj.scale.copy()
-        pivot = None
+        pivot, body = None, {}
         turns = any(k in tracks for k in ('rot_x', 'rot_y', 'rot_z'))
-        if pivots and turns and obj.parent is None:
-            for n in nodes:
-                if n in pivots:
-                    pivot = pivots[n]
-                    break
-        rigid = pivot is not None and len(pivot) == 3
+        names = [name for n in nodes for name in cues.chain(n) if name in (pivots or {})]
+        if names and obj.parent is None:
+            pivot = pivots[max(names, key=lambda name: name.count('.'))]   # a storey's pivot before the block's
+            # only the block's and storey's cues move the body; a part's own cues stay about its origin
+            owners = (names[0].split('.')[0], *names)
+            if owners not in bodies:
+                bodies[owners] = {k: cues.sparse(d) for k, d in cues.merged(channels, owners, total).items()}
+            body = bodies[owners]
+            if not ({'rot_x', 'rot_y', 'rot_z'} & set(body) or len(pivot) == 4 and 'scale' in body):
+                pivot = None
+        rigid = pivot is not None and len(pivot) >= 3
         if rigid:
-            _rigid_keys(obj, tracks, pivot, total)
-        elif 'rot_z' in tracks and pivot is not None:
+            _rigid_keys(obj, tracks, body, pivot, total)
+        elif 'rot_z' in body and pivot is not None:
             cx, cy = pivot[0], pivot[1]
             dx, dy = base_loc.x - cx, base_loc.y - cy
             if abs(dx) > 1e-5 or abs(dy) > 1e-5:
-                rot_dense = cues.dense(tracks['rot_z'], total)
+                rot_dense = cues.dense(body['rot_z'], total)
                 loc_dense = cues.dense(tracks['loc'], total) if 'loc' in tracks else [(0.0, 0.0, 0.0)] * total
                 comb = []
                 for f in range(total):
