@@ -346,6 +346,17 @@ def _resample(samples, times, origin):
     return track
 
 
+def _column_aprons(w, d, col_h, offset):
+    """The spandrel walls and glass each engine builds onto a corner column (same numbers as
+    buildFractureTower / _build_fracture_tower), as MuJoCo boxes: a toppled column lands on them."""
+    sx, sy = (-1.0 if offset[0] > 0 else 1.0), (-1.0 if offset[1] > 0 else 1.0)
+    parts = (((sx * w * 0.21, sy * 0.08, -col_h * 0.36), (w * 0.40, 0.22, col_h * 0.26), 2400),
+             ((sx * 0.08, sy * d * 0.21, -col_h * 0.36), (0.22, d * 0.40, col_h * 0.26), 2400),
+             ((sx * w * 0.20, sy * 0.14, col_h * 0.12), (w * 0.38, 0.05, col_h * 0.68), 500),
+             ((sx * 0.14, sy * d * 0.20, col_h * 0.12), (0.05, d * 0.38, col_h * 0.68), 500))
+    return [(pos, (a * 0.5, b * 0.5, c * 0.5), density) for pos, (a, b, c), density in parts]
+
+
 def _still(path):
     """True when the last step of a [(position, quaternion)] path is slow enough to freeze."""
     return len(path) > 1 and math.dist(path[-1][0], path[-2][0]) * _SIM_HZ < _REST_SPEED
@@ -468,8 +479,12 @@ def solve_fracture_collapse(
                 bodies_xml.append(f'    <body name="b_{key}" mocap="true" {pos}><geom {box} {CONC_CONTACT}/></body>')
             else:
                 members.setdefault(s, []).append((key, column))
+                aprons = ''.join(
+                    f'<geom type="box" pos="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f}" size="{b[0]:.4f} {b[1]:.4f} {b[2]:.4f}" '
+                    f'density="{density}" {CONC_CONTACT}/>'
+                    for a, b, density in (_column_aprons(w, d, col_h, column) if column else []))
                 bodies_xml.append(f'    <body name="b_{key}" {pos}><freejoint name="j_{key}"/>'
-                                  f'<geom {box} density="2400" {CONC_CONTACT}/></body>')
+                                  f'<geom {box} density="2400" {CONC_CONTACT}/>{aprons}</body>')
 
         # 5 jagged polygonal concrete slab shards
         for k, (cx, cy, local_pts) in enumerate(slab_shards_2d(w, d, s + 1)):
