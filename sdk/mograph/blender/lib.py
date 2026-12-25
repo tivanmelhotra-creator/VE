@@ -48,7 +48,7 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
              alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None, ao=0.0,
              clearcoat=0.0, clearcoat_rough=0.08, subsurface=0.0, anisotropic=0.0,
              iridescence=0.0, edge_wear=0.0, wear_color='#c9ccd1',
-             dirt=0.0, dirt_color='#2a2621', triplanar_image=None):
+             dirt=0.0, dirt_color='#2a2621', triplanar_image=None, fresnel_rim=0.0, rim_color='#ffffff'):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -250,6 +250,27 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
             irid_mix.inputs[6].default_value = base_sock.default_value
         link(irid_ramp.outputs['Color'], irid_mix.inputs[7])
         link(irid_mix.outputs[2], base_sock)
+    if fresnel_rim > 0.0:
+        fr_lw = nodes.new('ShaderNodeLayerWeight')
+        fr_lw.inputs['Blend'].default_value = 0.25
+        fr_pow = nodes.new('ShaderNodeMath')
+        fr_pow.operation = 'POWER'
+        fr_pow.inputs[1].default_value = 3.2
+        fr_mul = nodes.new('ShaderNodeMath')
+        fr_mul.operation = 'MULTIPLY'
+        fr_mul.inputs[1].default_value = min(0.65, float(fresnel_rim))
+        link(fr_lw.outputs['Fresnel'], fr_pow.inputs[0])
+        link(fr_pow.outputs['Value'], fr_mul.inputs[0])
+        fr_mix = nodes.new('ShaderNodeMix')
+        fr_mix.data_type = 'RGBA'
+        base_sock = bsdf.inputs['Base Color']
+        if base_sock.links:
+            link(base_sock.links[0].from_socket, fr_mix.inputs[6])
+        else:
+            fr_mix.inputs[6].default_value = base_sock.default_value
+        fr_mix.inputs[7].default_value = srgb(rim_color)
+        link(fr_mul.outputs['Value'], fr_mix.inputs[0])
+        link(fr_mix.outputs[2], base_sock)
     # blink: tint the surface red and add a modest glow, both controlled per object
     blink = _attr(nodes, 'blink')
     tint = nodes.new('ShaderNodeMix')
@@ -509,6 +530,124 @@ def area_light(name, at, rot=(0.0, 0.0, 0.0), size=(3.0, 3.0), energy=150.0,
     obj.location = at
     obj.rotation_euler = [math.radians(v) for v in rot]
     return link_object(obj, parent=parent)
+
+
+def instanced_scatter(name, mesh, positions, parent=None,
+                      scale_range=(0.88, 1.14), rot_z_range=(0.0, 360.0),
+                      tint_jitter=0.08, seed=17):
+    """GPU-instanced scatter sharing one mesh data-block with seeded scale/rotation/tint jitter."""
+    rng = random.Random(int(seed))
+    root = empty(name, (0.0, 0.0, 0.0), parent=parent)
+    out = []
+    for idx, pos in enumerate(positions):
+        s = rng.uniform(float(scale_range[0]), float(scale_range[1]))
+        rz = math.radians(rng.uniform(float(rot_z_range[0]), float(rot_z_range[1])))
+        obj = bpy.data.objects.new(f'{name}_{idx:03d}', mesh)
+        obj.location = pos
+        obj.rotation_euler = (0.0, 0.0, rz)
+        obj.scale = (s, s, s)
+        if tint_jitter > 0.0:
+            jt = lambda: max(0.0, min(1.0, 1.0 + rng.uniform(-tint_jitter, tint_jitter)))
+            obj.color = (jt(), jt(), jt(), 1.0)
+        out.append(link_object(obj, parent=root))
+    return out
+
+
+def sdf_terrain(name, center=(0.0, 0.0, 0.0), size=(30.0, 30.0, 6.0),
+                resolution=36, erosion=0.45, strata=0.25, mat=None,
+                parent=None, seed=29):
+    """Implicit height/SDF eroded rock/cliff/excavation mesh with terraced strata."""
+    res = max(8, int(resolution))
+    sx, sy, sz = float(size[0]), float(size[1]), float(size[2])
+    cx, cy, cz = float(center[0]), float(center[1]), float(center[2])
+
+    def _h(u, v):
+        # Multi-octave ridged + terraced procedural field
+        p1 = math.sin(u * 4.3 + seed) * math.cos(v * 3.9 - seed * 0.7)
+        p2 = math.sin((u * 9.1 + v * 7.3) + seed * 1.3) * 0.5
+        p3 = math.cos((u * 17.7 - v * 15.1) + seed * 2.1) * 0.25
+        raw = 0.5 + 0.35 * p1 + 0.22 * p2 + 0.12 * p3
+        ridge = 1.0 - abs(2.0 * raw - 1.0)
+        h_val = (1.0 - erosion) * raw + erosion * (ridge * ridge)
+        if strata > 0.0:
+            steps = 5.0
+            terr = math.floor(h_val * steps) / steps + ((h_val * steps) % 1.0) ** 2.2 / steps
+            h_val = (1.0 - strata) * h_val + strata * terr
+        return h_val * sz
+
+    verts, faces = [], []
+    for iy in range(res + 1):
+        v = iy / float(res)
+        y = cy + (v - 0.5) * sy
+        for ix in range(res + 1):
+            u = ix / float(res)
+            x = cx + (u - 0.5) * sx
+            verts.append((x, y, cz + _h(u, v)))
+    stride = res + 1
+    for iy in range(res):
+        for ix in range(res):
+            a = iy * stride + ix
+            faces.append((a, a + 1, a + stride + 1, a + stride))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    if mat is not None:
+        mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    weighted_normals(obj)
+    return link_object(obj, parent=parent)
+
+
+def world_dressing(name, props, parent=None, mat_dark=None, mat_accent=None, mat_wood=None):
+    """Build believable human-scale architectural storytelling props under one group.
+    `props` is a list of dicts: {'kind': 'human_figure'|'street_lamp'|'bench'|'planter'|
+    'barrier'|'brick_pallet'|'scaffolding', 'at': (x, y, z), 'rot_z': deg, 'scale': 1.0}."""
+    root = empty(name, (0.0, 0.0, 0.0), parent=parent)
+    m_dark = mat_dark or material(f'{name}_DarkSteel', '#34383d', rough=0.42, metal=0.75)
+    m_acc = mat_accent or material(f'{name}_Accent', '#d97b29', rough=0.45, metal=0.1, clearcoat=0.3)
+    m_wood = mat_wood or material(f'{name}_Wood', '#b98c5f', rough=0.68, noise=0.12)
+    m_fol = material(f'{name}_Foliage', '#4b6b45', rough=0.72, subsurface=0.22, noise=0.14)
+    m_lamp = material(f'{name}_LampGlow', '#fff1d6', rough=0.2, emit=3.2)
+    created = []
+    for idx, spec in enumerate(props or []):
+        kind = spec.get('kind', 'human_figure')
+        at = tuple(spec.get('at', (0.0, 0.0, 0.0)))
+        sc = float(spec.get('scale', 1.0))
+        rz = math.radians(float(spec.get('rot_z', 0.0)))
+        holder = empty(f'{name}_{kind}_{idx:02d}', at, parent=root)
+        holder.rotation_euler = (0.0, 0.0, rz)
+        holder.scale = (sc, sc, sc)
+        if kind == 'human_figure':
+            box('legs', (0, 0, 0.45), (0.34, 0.18, 0.90), m_dark, parent=holder, bevel=0.03)
+            box('torso', (0, 0, 1.18), (0.42, 0.22, 0.56), m_dark, parent=holder, bevel=0.04)
+            cylinder('head', (0, 0, 1.50), (0, 0, 1.74), 0.11, m_dark, parent=holder, sides=14)
+        elif kind == 'street_lamp':
+            cylinder('pole', (0, 0, 0.0), (0, 0, 4.4), 0.07, m_dark, parent=holder, sides=12, radius_end=0.045)
+            box('arm', (0.45, 0, 4.35), (0.95, 0.08, 0.08), m_dark, parent=holder, bevel=0.01)
+            box('luminaire', (0.85, 0, 4.28), (0.38, 0.18, 0.08), m_lamp, parent=holder, bevel=0.015)
+        elif kind == 'bench':
+            box('seat', (0, 0, 0.45), (1.8, 0.48, 0.07), m_wood, parent=holder, bevel=0.01)
+            box('leg_l', (-0.75, 0, 0.22), (0.08, 0.44, 0.44), m_dark, parent=holder, bevel=0.008)
+            box('leg_r', (0.75, 0, 0.22), (0.08, 0.44, 0.44), m_dark, parent=holder, bevel=0.008)
+        elif kind == 'planter':
+            box('pot', (0, 0, 0.35), (1.4, 0.65, 0.70), m_dark, parent=holder, bevel=0.02)
+            box('bush', (0, 0, 0.88), (1.25, 0.55, 0.52), m_fol, parent=holder, bevel=0.14)
+        elif kind == 'barrier':
+            box('rail', (0, 0, 0.85), (2.0, 0.08, 0.26), m_acc, parent=holder, bevel=0.01)
+            box('post_l', (-0.85, 0, 0.5), (0.08, 0.08, 1.0), m_dark, parent=holder, bevel=0.008)
+            box('post_r', (0.85, 0, 0.5), (0.08, 0.08, 1.0), m_dark, parent=holder, bevel=0.008)
+        elif kind == 'brick_pallet':
+            box('pallet', (0, 0, 0.07), (1.2, 1.0, 0.14), m_wood, parent=holder, bevel=0.008)
+            box('bricks', (0, 0, 0.56), (1.12, 0.92, 0.84), m_acc, parent=holder, bevel=0.02)
+        elif kind == 'scaffolding':
+            for sx_i in (-1.2, 1.2):
+                for sy_i in (-0.55, 0.55):
+                    cylinder(f'p_{sx_i}_{sy_i}', (sx_i, sy_i, 0), (sx_i, sy_i, 3.2), 0.03, m_dark, parent=holder, sides=10)
+            box('deck_1', (0, 0, 1.6), (2.45, 1.05, 0.06), m_wood, parent=holder, bevel=0.008)
+            box('deck_2', (0, 0, 3.15), (2.45, 1.05, 0.06), m_wood, parent=holder, bevel=0.008)
+        created.append(holder)
+    return created
 
 
 def instance(name, mesh, at, parent=None, rot=(0, 0, 0), scale=(1, 1, 1)):
