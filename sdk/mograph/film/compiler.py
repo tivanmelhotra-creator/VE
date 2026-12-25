@@ -184,16 +184,18 @@ class Film:
 
     def texts(self):
         """Laid-out text: (items with rects and frames, chip findings).  Needs Pillow + libraqm."""
+        hud_style = self.film['meta'].get('hud_style', 'classic')
         items = []
         for kind, source in (('title', self.titles()), ('sub', self.film.get('subs', []))):
             for i, t in enumerate(source):
                 items.append({'kind': kind, 'index': i, 'text': t['text'], 'tone': t.get('tone', 'ink'),
+                              'eyebrow': t.get('eyebrow'), 'style': hud_style,
                               'f0': self.frame(t['t0']), 'f1': self.frame(t['t1']),
                               'rect': plates.rect(kind, t['text'])})
         note = self.film['meta'].get('disclaimer')
         if note:
-            items.append({'kind': 'note', 'index': 0, 'text': note, 'tone': 'ink', 'f0': 0, 'f1': self.total,
-                          'rect': plates.rect('note', note)})
+            items.append({'kind': 'note', 'index': 0, 'text': note, 'tone': 'ink', 'style': hud_style,
+                          'f0': 0, 'f1': self.total, 'rect': plates.rect('note', note)})
         chips = []
         for i, c in enumerate(self.film.get('chips', [])):
             _, w, h = plates.measure('chip', c['text'])
@@ -205,6 +207,7 @@ class Film:
             chip = self.film['chips'][p['chip']]
             r = p['rect']
             items.append({'kind': 'chip', 'index': p['chip'], 'text': chip['text'], 'tone': chip.get('tone', 'ink'),
+                          'style': hud_style, 'anchor_xy': p.get('anchor_xy'),
                           'f0': p['f0'], 'f1': p['f1'], 'rect': r, 'shot': p['shot'],
                           'centre': ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)})
         return items, findings
