@@ -660,3 +660,154 @@ export function makePOMBrickMaterial(T, {
     metalness: 0.02,
   });
 }
+
+// ------------------------------------------------------------------
+// Lookdev v3: Clearcoat Flake, Leaf Translucency (SSS), CubeCamera Probe
+// ------------------------------------------------------------------
+export function makeClearcoatFlakeMaterial(T, {
+  color = '#d49a1a',
+  roughness = 0.28,
+  metalness = 0.62,
+  clearcoat = 1.0,
+  clearcoatRoughness = 0.08,
+  flakeScale = 64,
+  flakeIntensity = 0.35,
+  seed = 83,
+} = {}) {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const gx = Math.floor((x / size) * flakeScale);
+      const gy = Math.floor((y / size) * flakeScale);
+      const nx = (hash2(gx, gy, seed) - 0.5) * 2.0 * flakeIntensity;
+      const ny = (hash2(gx, gy, seed + 19) - 0.5) * 2.0 * flakeIntensity;
+      const idx = (y * size + x) * 4;
+      data[idx] = clampByte((nx * 0.5 + 0.5) * 255);
+      data[idx + 1] = clampByte((ny * 0.5 + 0.5) * 255);
+      data[idx + 2] = 255;
+      data[idx + 3] = 255;
+    }
+  }
+  const flakeNormal = makeDataTex(T, data, size, { srgb: false, repeat: [4, 4] });
+  const MatCtor = T.MeshPhysicalMaterial || T.MeshStandardMaterial;
+  return new MatCtor({
+    color,
+    roughness,
+    metalness,
+    clearcoat,
+    clearcoatRoughness,
+    clearcoatNormalMap: flakeNormal,
+    clearcoatNormalScale: new T.Vector2(flakeIntensity, flakeIntensity),
+  });
+}
+
+export function makeLeafTranslucencyMaterial(T, {
+  color = '#4e7c36',
+  translucencyColor = '#7cb342',
+  roughness = 0.58,
+  transmission = 0.22,
+  thickness = 0.15,
+} = {}) {
+  const MatCtor = T.MeshPhysicalMaterial || T.MeshStandardMaterial;
+  return new MatCtor({
+    color,
+    roughness,
+    metalness: 0.0,
+    transmission,
+    thickness,
+    sheen: 0.35,
+    sheenColor: new T.Color(translucencyColor),
+    emissive: new T.Color(translucencyColor),
+    emissiveIntensity: 0.08,
+    side: T.DoubleSide,
+  });
+}
+
+export function createCubeReflectionProbe(T, { resolution = 128, near = 0.1, far = 200 } = {}) {
+  const renderTarget = new T.WebGLCubeRenderTarget(resolution, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  });
+  const cubeCamera = new T.CubeCamera(near, far, renderTarget);
+  return {
+    cubeCamera,
+    renderTarget,
+    envMap: renderTarget.texture,
+    update(renderer, scene, position) {
+      if (position) cubeCamera.position.set(position[0], position[1], position[2]);
+      cubeCamera.update(renderer, scene);
+    },
+  };
+}
+
+// ------------------------------------------------------------------
+// Broadcast Editorial: Neutral/Accent Highlight + Living City Context
+// ------------------------------------------------------------------
+const EDITORIAL_ROLES = {
+  neutral: { color: '#d8dde4', roughness: 0.62, metalness: 0.04, emissive: '#000000', emissiveIntensity: 0.0 },
+  gold:    { color: '#f5b82e', roughness: 0.34, metalness: 0.18, emissive: '#f5b82e', emissiveIntensity: 0.14 },
+  cyan:    { color: '#2fa4e7', roughness: 0.28, metalness: 0.08, emissive: '#2fa4e7', emissiveIntensity: 0.12 },
+  red:     { color: '#e53935', roughness: 0.36, metalness: 0.05, emissive: '#e53935', emissiveIntensity: 0.16 },
+  green:   { color: '#2ecc71', roughness: 0.38, metalness: 0.05, emissive: '#2ecc71', emissiveIntensity: 0.16 },
+};
+
+export function makeEditorialHighlightMaterial(T, role = 'neutral') {
+  const cfg = EDITORIAL_ROLES[role] || EDITORIAL_ROLES.neutral;
+  const MatCtor = T.MeshPhysicalMaterial || T.MeshStandardMaterial;
+  return new MatCtor(cfg);
+}
+
+export function makeCityContext(T, {
+  heroClearance = 16,
+  radius = 95,
+  buildings = 32,
+  trees = 24,
+  seed = 97,
+} = {}) {
+  const group = new T.Group();
+  group.name = 'VE_CityContext';
+  const roadMat = new T.MeshStandardMaterial({ color: '#343a42', roughness: 0.82 });
+  const ground = new T.Mesh(new T.PlaneGeometry(radius * 2.2, radius * 2.2), roadMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.06;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  const bldgGeo = new T.BoxGeometry(1, 1, 1);
+  const bldgMat = new T.MeshStandardMaterial({ color: '#c4ccd6', roughness: 0.68, metalness: 0.05 });
+  const bInst = new T.InstancedMesh(bldgGeo, bldgMat, Math.max(1, buildings));
+  const dummy = new T.Object3D();
+  for (let i = 0; i < buildings; i++) {
+    const ang = hash2(i, 1, seed) * Math.PI * 2;
+    const dist = heroClearance + 8 + hash2(i, 2, seed) * (radius - heroClearance - 8);
+    const bw = 7 + hash2(i, 3, seed) * 9;
+    const bd = 7 + hash2(i, 4, seed) * 9;
+    const bh = 10 + hash2(i, 5, seed) * (dist > heroClearance + 28 ? 36 : 16);
+    dummy.position.set(Math.cos(ang) * dist, bh * 0.5, Math.sin(ang) * dist);
+    dummy.scale.set(bw, bh, bd);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    bInst.setMatrixAt(i, dummy.matrix);
+  }
+  bInst.instanceMatrix.needsUpdate = true;
+  bInst.castShadow = true;
+  bInst.receiveShadow = true;
+  group.add(bInst);
+
+  const treeGeo = new T.IcosahedronGeometry(1.4, 1);
+  const treeMat = new T.MeshStandardMaterial({ color: '#4c8240', roughness: 0.78 });
+  const tInst = new T.InstancedMesh(treeGeo, treeMat, Math.max(1, trees));
+  for (let j = 0; j < trees; j++) {
+    const ang = hash2(j, 11, seed) * Math.PI * 2;
+    const dist = heroClearance * 0.85 + hash2(j, 12, seed) * (radius * 0.5);
+    const s = 0.8 + hash2(j, 13, seed) * 0.7;
+    dummy.position.set(Math.cos(ang) * dist, 1.8 * s, Math.sin(ang) * dist);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    tInst.setMatrixAt(j, dummy.matrix);
+  }
+  tInst.instanceMatrix.needsUpdate = true;
+  group.add(tInst);
+  return group;
+}

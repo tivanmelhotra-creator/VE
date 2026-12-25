@@ -1085,12 +1085,24 @@ def camera_shake(scene, f0=1, f1=None, amplitude=0.14, rot_amp=0.008, seed=71):
 
 
 def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0, vignette=0.0, grain=0.0, saturation=1.0, contrast=0.0):
-    """Attach a cross-version Blender Compositor node tree (Bloom/Glare + Lens)."""
-    scene.use_nodes = True
-    nt = scene.node_tree
+    """Attach a cross-version Blender Compositor node tree (Blender 4.x scene.node_tree & 5.0+ compositing_node_group)."""
+    try:
+        from . import compat as _compat
+        nt = _compat.get_compositor_node_tree(scene)
+    except Exception:
+        if hasattr(scene, "compositing_node_group"):
+            if scene.compositing_node_group is None:
+                scene.compositing_node_group = bpy.data.node_groups.new("VE_Compositor", "CompositorNodeTree")
+            nt = scene.compositing_node_group
+        else:
+            scene.use_nodes = True
+            nt = scene.node_tree
     nt.nodes.clear()
     rl = nt.nodes.new("CompositorNodeRLayers")
-    comp = nt.nodes.new("CompositorNodeComposite")
+    try:
+        comp = nt.nodes.new("CompositorNodeComposite")
+    except Exception:
+        comp = nt.nodes.new("NodeGroupOutput")
     last = rl.outputs["Image"]
 
     if bloom:
@@ -1381,6 +1393,281 @@ def flow_mist(
     return sheet
 
 
+
+
+def reflection_probe(
+    scene,
+    name="VE_ReflectionProbe",
+    center=(0.0, 0.0, 4.0),
+    radius=12.0,
+    f0=1,
+    f1=None,
+):
+    """Dynamic Sphere/Cubemap Reflection Probe for curved glossy surfaces (vehicles, cabs, curved glass)."""
+    total = scene.frame_end
+    f1 = f1 or total
+    obj = None
+    for probe_type in ("SPHERE", "CUBEMAP"):
+        try:
+            bpy.ops.object.lightprobe_add(type=probe_type, location=center)
+            obj = bpy.context.active_object
+            break
+        except Exception:
+            continue
+    if obj is None:
+        obj = bpy.data.objects.new(name, None)
+        obj.location = center
+    obj.name = name
+    r = float(radius)
+    obj.scale = (r, r, r)
+    if hasattr(obj, "data") and obj.data is not None and hasattr(obj.data, "influence_distance"):
+        obj.data.influence_distance = r
+    _link(obj)
+    _set_visible_window(obj, f0, f1, total)
+    return obj
+
+
+def ripple_splash(
+    scene,
+    name="VE_RippleSplash",
+    center=(0.0, 0.0, 0.02),
+    radius=1.8,
+    rings=3,
+    droplets=16,
+    color=(0.86, 0.94, 0.98, 1.0),
+    f0=1,
+    f1=None,
+    seed=73,
+):
+    """Interactive impact ripple rings and upward water splash droplets at contact points."""
+    total = scene.frame_end
+    f1 = f1 or total
+    rng = random.Random(seed)
+    parent = bpy.data.objects.new(name, None)
+    parent.location = center
+    _link(parent)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = color
+        bsdf.inputs["Roughness"].default_value = 0.06
+        for sock in ("Transmission Weight", "Transmission"):
+            if sock in bsdf.inputs:
+                bsdf.inputs[sock].default_value = 0.85
+                break
+        if "IOR" in bsdf.inputs:
+            bsdf.inputs["IOR"].default_value = 1.333
+
+    span = max(8, f1 - f0)
+    for i in range(max(1, int(rings))):
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=0.18, minor_radius=0.018, location=(0.0, 0.0, 0.0)
+        )
+        ring = bpy.context.active_object
+        ring.name = f"{name}_Ring{i}"
+        ring.parent = parent
+        ring.data.materials.append(mat)
+        start_f = f0 + int(i * span / max(1, int(rings)) * 0.45)
+        end_f = min(f1, start_f + max(10, int(span * 0.7)))
+        ring.scale = (0.2, 0.2, 1.0)
+        ring.keyframe_insert("scale", frame=start_f)
+        s_end = float(radius) / 0.18
+        ring.scale = (s_end, s_end, 0.25)
+        ring.keyframe_insert("scale", frame=end_f)
+        _set_visible_window(ring, start_f, end_f, total)
+
+    for j in range(max(0, int(droplets))):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=rng.uniform(0.018, 0.045))
+        drop = bpy.context.active_object
+        drop.name = f"{name}_Drop{j}"
+        drop.parent = parent
+        drop.data.materials.append(mat)
+        ang = rng.uniform(0.0, math.tau)
+        dist = rng.uniform(0.15, float(radius) * 0.65)
+        peak_z = rng.uniform(0.25, max(0.35, float(radius) * 0.55))
+        mid_f = f0 + max(3, int(span * rng.uniform(0.18, 0.42)))
+        end_f = min(f1, mid_f + max(4, int(span * 0.35)))
+        drop.location = (0.0, 0.0, 0.02)
+        drop.keyframe_insert("location", frame=f0)
+        drop.location = (math.cos(ang) * dist * 0.55, math.sin(ang) * dist * 0.55, peak_z)
+        drop.keyframe_insert("location", frame=mid_f)
+        drop.location = (math.cos(ang) * dist, math.sin(ang) * dist, 0.0)
+        drop.keyframe_insert("location", frame=end_f)
+        _set_visible_window(drop, f0, end_f, total)
+    return parent
+
+
+def heat_haze(
+    scene,
+    name="VE_HeatHaze",
+    center=(0.0, 0.0, 2.5),
+    size=(2.5, 2.5, 4.0),
+    strength=0.14,
+    rise_speed=1.6,
+    f0=1,
+    f1=None,
+):
+    """Refractive air-distortion volume for hot machinery exhausts, engines, flames, or sun-baked asphalt."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = size
+    _link(obj)
+
+    mat = bpy.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    refr = nt.nodes.new("ShaderNodeBsdfRefraction")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    bump = nt.nodes.new("ShaderNodeBump")
+
+    mp.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    mp.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    mp.inputs["Location"].default_value = (0.0, 0.0, -float(rise_speed) * max(1.0, (f1 - f0) / 24.0))
+    mp.inputs["Location"].keyframe_insert("default_value", frame=f1)
+
+    noise.inputs["Scale"].default_value = 6.5
+    noise.inputs["Detail"].default_value = 5.0
+    bump.inputs["Strength"].default_value = min(0.45, float(strength))
+    refr.inputs["IOR"].default_value = 1.0 + min(0.06, float(strength) * 0.18)
+    refr.inputs["Roughness"].default_value = 0.02
+    mix.inputs["Fac"].default_value = min(0.6, float(strength) * 2.5)
+
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], refr.inputs["Normal"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(refr.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    obj.data.materials.append(mat)
+    if hasattr(obj, "visible_shadow"):
+        obj.visible_shadow = False
+    _set_visible_window(obj, f0, f1, total)
+    return obj
+
+
+def motion_blur(
+    scene,
+    shutter=0.35,
+    include_objects=None,
+    exclude_objects=None,
+):
+    """Enable velocity-based motion blur with per-object filtering so tracked hero subjects stay sharp."""
+    scene.render.use_motion_blur = True
+    if hasattr(scene.render, "motion_blur_shutter"):
+        scene.render.motion_blur_shutter = float(shutter)
+    inc = set(include_objects or [])
+    exc = set(exclude_objects or [])
+    for obj in scene.objects:
+        if obj.type != "MESH":
+            continue
+        enabled = True
+        if inc:
+            enabled = obj.name in inc
+        if obj.name in exc:
+            enabled = False
+        if hasattr(obj, "cycles") and hasattr(obj.cycles, "use_motion_blur"):
+            obj.cycles.use_motion_blur = enabled
+        if hasattr(obj, "use_motion_blur"):
+            obj.use_motion_blur = enabled
+    return scene.render
+
+
+
+
+def city_context(
+    scene,
+    name="VE_CityContext",
+    hero_clearance=16.0,
+    radius=95.0,
+    buildings=32,
+    trees=24,
+    cars=10,
+    seed=97,
+):
+    """Stylized architectural city block (streets, sidewalks, trees, cars, surrounding skyline) so hero towers never float in a void."""
+    rng = random.Random(seed)
+    root = bpy.data.objects.new(name, None)
+    _link(root)
+
+    def _mat(mname, rgba, rough=0.72, metal=0.0):
+        m = bpy.data.materials.new(mname)
+        m.use_nodes = True
+        b = m.node_tree.nodes.get("Principled BSDF")
+        if b:
+            b.inputs["Base Color"].default_value = rgba
+            b.inputs["Roughness"].default_value = rough
+            b.inputs["Metallic"].default_value = metal
+        return m
+
+    road_m = _mat(f"{name}_Road", (0.19, 0.21, 0.24, 1.0), 0.78)
+    walk_m = _mat(f"{name}_Sidewalk", (0.76, 0.78, 0.80, 1.0), 0.82)
+    bldg_m = _mat(f"{name}_Bldg", (0.74, 0.77, 0.82, 1.0), 0.65)
+    tree_m = _mat(f"{name}_Tree", (0.28, 0.52, 0.24, 1.0), 0.72)
+    car_m = _mat(f"{name}_Car", (0.88, 0.90, 0.93, 1.0), 0.28, 0.35)
+
+    # Ground asphalt plane
+    bpy.ops.mesh.primitive_plane_add(size=float(radius) * 2.2, location=(0.0, 0.0, -0.06))
+    ground = bpy.context.active_object
+    ground.name = f"{name}_Ground"
+    ground.parent = root
+    ground.data.materials.append(road_m)
+
+    # Perimeter sidewalk apron around hero lot
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, -0.02))
+    apron = bpy.context.active_object
+    apron.name = f"{name}_Apron"
+    apron.scale = (float(hero_clearance) * 1.4, float(hero_clearance) * 1.4, 0.06)
+    apron.parent = root
+    apron.data.materials.append(walk_m)
+
+    # Surrounding mid-rise and high-rise skyline blocks outside hero_clearance
+    for i in range(max(0, int(buildings))):
+        ang = rng.uniform(0.0, math.tau)
+        dist = rng.uniform(float(hero_clearance) + 8.0, float(radius))
+        bx, by = math.cos(ang) * dist, math.sin(ang) * dist
+        bw, bd = rng.uniform(7.0, 16.0), rng.uniform(7.0, 16.0)
+        bh = rng.uniform(10.0, 46.0 if dist > float(hero_clearance) + 28.0 else 24.0)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(bx, by, bh * 0.5))
+        b = bpy.context.active_object
+        b.name = f"{name}_Tower{i}"
+        b.scale = (bw, bd, bh)
+        b.parent = root
+        b.data.materials.append(bldg_m)
+
+    for j in range(max(0, int(trees))):
+        ang = rng.uniform(0.0, math.tau)
+        dist = rng.uniform(float(hero_clearance) * 0.85, float(radius) * 0.65)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rng.uniform(1.1, 2.0), location=(math.cos(ang) * dist, math.sin(ang) * dist, 2.2))
+        tr = bpy.context.active_object
+        tr.name = f"{name}_Tree{j}"
+        tr.parent = root
+        tr.data.materials.append(tree_m)
+
+    for k in range(max(0, int(cars))):
+        side = 1 if k % 2 == 0 else -1
+        cx = rng.uniform(-float(radius) * 0.5, float(radius) * 0.5)
+        cy = side * (float(hero_clearance) * 0.92 + 2.2)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, cy, 0.7))
+        c = bpy.context.active_object
+        c.name = f"{name}_Car{k}"
+        c.scale = (4.0, 1.8, 1.3)
+        c.parent = root
+        c.data.materials.append(car_m)
+    return root
+
+
 # ---------------------------------------------------------------------------
 # 6. DECLARATIVE DISPATCHER (film.json -> world.fx)
 # ---------------------------------------------------------------------------
@@ -1408,6 +1695,11 @@ BUILDERS = {
     "planar_reflection": planar_reflection,
     "physical_sky": physical_sky,
     "flow_mist": flow_mist,
+    "reflection_probe": reflection_probe,
+    "ripple_splash": ripple_splash,
+    "heat_haze": heat_haze,
+    "motion_blur": motion_blur,
+    "city_context": city_context,
 }
 
 

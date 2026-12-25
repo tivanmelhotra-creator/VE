@@ -48,7 +48,8 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
              alpha=1.0, glow='#ff2a1f', emit=0.0, transmission=0.0, ior=1.45, veins=None, ao=0.0,
              clearcoat=0.0, clearcoat_rough=0.08, subsurface=0.0, anisotropic=0.0,
              iridescence=0.0, edge_wear=0.0, wear_color='#c9ccd1',
-             dirt=0.0, dirt_color='#2a2621', triplanar_image=None, fresnel_rim=0.0, rim_color='#ffffff'):
+             dirt=0.0, dirt_color='#2a2621', triplanar_image=None, fresnel_rim=0.0, rim_color='#ffffff',
+             clearcoat_flake=0.0, flake_scale=140.0, leaf_translucency=0.0, translucency_color=None):
     """Principled PBR with procedural variation + ghost/blink object controls."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = srgb(color, alpha)         # viewport + FBX fallback for the node graph
@@ -68,14 +69,29 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
                 break
         if 'IOR' in bsdf.inputs:
             bsdf.inputs['IOR'].default_value = float(ior)
-    if clearcoat > 0.0:
+    eff_coat = max(float(clearcoat), 0.7 if clearcoat_flake > 0.0 else 0.0)
+    if eff_coat > 0.0:
         for sock_name in ('Coat Weight', 'Clearcoat'):
             if sock_name in bsdf.inputs:
-                bsdf.inputs[sock_name].default_value = float(clearcoat)
+                bsdf.inputs[sock_name].default_value = eff_coat
                 break
         for sock_name in ('Coat Roughness', 'Clearcoat Roughness'):
             if sock_name in bsdf.inputs:
                 bsdf.inputs[sock_name].default_value = float(clearcoat_rough)
+                break
+    if clearcoat_flake > 0.0:
+        fl_tc = nodes.new('ShaderNodeTexCoord')
+        fl_vor = nodes.new('ShaderNodeTexVoronoi')
+        fl_vor.feature = 'F1'
+        fl_vor.inputs['Scale'].default_value = float(flake_scale)
+        link(fl_tc.outputs['Object'], fl_vor.inputs['Vector'])
+        fl_bump = nodes.new('ShaderNodeBump')
+        fl_bump.inputs['Strength'].default_value = min(0.35, float(clearcoat_flake) * 0.25)
+        fl_bump.inputs['Distance'].default_value = 0.008
+        link(fl_vor.outputs['Distance'], fl_bump.inputs['Height'])
+        for sock_name in ('Coat Normal', 'Clearcoat Normal', 'Normal'):
+            if sock_name in bsdf.inputs and not bsdf.inputs[sock_name].links:
+                link(fl_bump.outputs['Normal'], bsdf.inputs[sock_name])
                 break
     if subsurface > 0.0:
         for sock_name in ('Subsurface Weight', 'Subsurface'):
@@ -298,10 +314,19 @@ def material(name, color, rough=0.6, metal=0.0, noise=0.0, noise_scale=6.0, grai
     fac.inputs[1].default_value = 0.93 * alpha
     fac.inputs[2].default_value = 1 - alpha
     link(ghost.outputs['Fac'], fac.inputs[0])
+    surf_sock = bsdf.outputs[0]
+    if leaf_translucency > 0.0:
+        transl = nodes.new('ShaderNodeBsdfTranslucent')
+        transl.inputs['Color'].default_value = srgb(translucency_color or color)
+        lmix = nodes.new('ShaderNodeMixShader')
+        lmix.inputs['Fac'].default_value = min(0.65, float(leaf_translucency))
+        link(surf_sock, lmix.inputs[1])
+        link(transl.outputs[0], lmix.inputs[2])
+        surf_sock = lmix.outputs[0]
     clear = nodes.new('ShaderNodeBsdfTransparent')
     mix = nodes.new('ShaderNodeMixShader')
     link(fac.outputs[0], mix.inputs['Fac'])
-    link(bsdf.outputs[0], mix.inputs[1])
+    link(surf_sock, mix.inputs[1])
     link(clear.outputs[0], mix.inputs[2])
     link(mix.outputs[0], out.inputs['Surface'])
     return mat
@@ -434,8 +459,9 @@ def rounded_rect(cx, cz, w, h, r, plane):
     return pts
 
 
-def import_part(path, mat):
-    """Import a Sculta GLB once; return its mesh datablock (transforms applied) for instancing."""
+def import_part(path, mat=None, keep_materials=False):
+    """Import a GLB/glTF once; return its mesh datablock (transforms applied) for instancing.
+    Set keep_materials=True to preserve original photoscanned PBR textures."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before]
@@ -445,26 +471,32 @@ def import_part(path, mat):
     obj = meshes[0]
     mesh = obj.data.copy()
     mesh.transform(obj.matrix_world)
-    mesh.materials.clear()
-    mesh.materials.append(mat)
+    if not keep_materials and mat is not None:
+        mesh.materials.clear()
+        mesh.materials.append(mat)
     for o in new:
         bpy.data.objects.remove(o)
     return mesh
 
 
-def import_fitted(path, mat, size):
-    """Every mesh of a GLB as one datablock, scaled uniformly to fit size (w, d, h), centred on its
-    origin and resting on the floor of that box. Returns None when the file holds no mesh."""
+def import_fitted(path, mat=None, size=(1.0, 1.0, 1.0), keep_materials=False):
+    """Every mesh of a GLB/glTF as one datablock, scaled uniformly to fit size (w, d, h), centred on its
+    origin and resting on the floor of that box. Set keep_materials=True to retain scanned PBR materials."""
     import bmesh
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before]
     bpy.context.view_layer.update()
     bm = bmesh.new()
+    preserved_mats = []
     for o in new:
         if o.type == 'MESH':
             part = o.data.copy()
             part.transform(o.matrix_world)
+            if keep_materials:
+                for m in part.materials:
+                    if m is not None and m not in preserved_mats:
+                        preserved_mats.append(m)
             bm.from_mesh(part)
             bpy.data.meshes.remove(part)
     for o in new:
@@ -478,12 +510,17 @@ def import_fitted(path, mat, size):
     for v in bm.verts:
         v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * s, (v.co.y - (lo[1] + hi[1]) / 2) * s,
                 (v.co.z - lo[2]) * s - size[2] / 2)
-    for face in bm.faces:
-        face.material_index = 0
+    if not keep_materials:
+        for face in bm.faces:
+            face.material_index = 0
     mesh = bpy.data.meshes.new('glb_fit')
     bm.to_mesh(mesh)
     bm.free()
-    mesh.materials.append(mat)
+    if keep_materials and preserved_mats:
+        for m in preserved_mats:
+            mesh.materials.append(m)
+    elif mat is not None:
+        mesh.materials.append(mat)
     return mesh
 
 
@@ -1008,3 +1045,18 @@ def load_studio_lighting():
     import json
     cfg_path = Path(__file__).resolve().parents[1] / 'film' / 'studio_lighting.json'
     return json.loads(cfg_path.read_text(encoding='utf-8'))
+
+
+EDITORIAL_ACCENTS = {
+    'neutral': ('#d8dde4', 0.62, 0.0, 0.0),
+    'gold': ('#f5b82e', 0.34, 0.18, 0.12),
+    'cyan': ('#2fa4e7', 0.28, 0.08, 0.10),
+    'red': ('#e53935', 0.36, 0.05, 0.14),
+    'green': ('#2ecc71', 0.38, 0.05, 0.14),
+}
+
+
+def editorial_highlight_material(name, role='neutral', ao=0.25):
+    """90% neutral architectural concrete + 10% saturated accent hierarchy (gold/cyan/red/green)."""
+    col, rough, metal, emit = EDITORIAL_ACCENTS.get(role, EDITORIAL_ACCENTS['neutral'])
+    return material(name, col, rough=rough, metal=metal, noise=0.06 if role == 'neutral' else 0.02, ao=ao, emit=emit)
