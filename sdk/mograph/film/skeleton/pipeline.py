@@ -224,7 +224,16 @@ def extract(ref_path: str | Path | None, out_dir: str | Path, height_m: float = 
         layer_info = L.extract_layer_masks(layers_path, front_axis=front_axis, img_scale=fk)
         manifest_path = out / 'layers_manifest.json'
         manifest_path.write_text(json.dumps(layer_info, indent=1), encoding='utf-8')
+        layers_obj = L.write_layers_wireframe_obj(
+            layer_info, out / 'layers_3d.obj',
+            width_m=blueprint['dimensions_m']['width'],
+            depth_m=blueprint['dimensions_m']['depth'],
+            height_m=blueprint['dimensions_m']['height'],
+        )
+        layers_ov = L.render_layers_overlay(layers_path, layer_info, out / 'layers_skeleton_overlay.png')
         blueprint['layers'] = layer_info
         blueprint['files']['layers_manifest'] = str(manifest_path)
+        blueprint['files']['layers_obj'] = str(layers_obj)
+        blueprint['files']['layers_overlay'] = str(layers_ov)
     files['blueprint'].write_text(json.dumps(blueprint, indent=1), encoding='utf-8')
     return blueprint
