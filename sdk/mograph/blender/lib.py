@@ -23,6 +23,7 @@ def frame(t):
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    _CUBES.clear()                      # cached meshes die with the old file
     scene = bpy.context.scene
     scene.render.fps = FPS
     return scene
