@@ -23,7 +23,7 @@ def is_film(film):
 def source_key(project):
     digest = hashlib.sha256(str(VERSION).encode())
     for path in [Path(project) / 'film.json', Path(project) / 'timing.json',
-                 *(HERE / n for n in ('blocks.py', 'camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py'))]:
+                 *(HERE / n for n in ('blocks.py', 'camera.py', 'cues.py', 'layout.py', 'timing.py', 'plates.py', 'compiler.py', 'physics.py'))]:
         if path.is_file():
             digest.update(path.read_bytes().replace(b'\r\n', b'\n'))
     return digest.hexdigest()[:16]

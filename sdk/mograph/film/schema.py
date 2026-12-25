@@ -2,7 +2,7 @@
 import difflib
 import re
 
-from . import blocks, camera, cues, timing
+from . import blocks, camera, cues, physics, timing
 
 KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
@@ -140,6 +140,8 @@ def validate(film):
             found.append(problem(f'{where}.verb', f'unknown verb {verb!r}', f'use "{near[0]}"'))
             continue
         allowed = cues.COMMON + cues.VERBS[verb][0]
+        if verb == 'collapse_fracture' and not physics.has_mujoco():
+            found.append(problem(f'{where}.verb', physics.NEEDS_MUJOCO, 'pip install mujoco, then compile again'))
         for key in cue:
             if key not in allowed:
                 near = difflib.get_close_matches(key, allowed, 1, 0.0)

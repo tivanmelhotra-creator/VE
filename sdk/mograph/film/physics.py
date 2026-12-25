@@ -15,6 +15,12 @@ try:
 except Exception:
     _mj = None
 
+NEEDS_MUJOCO = 'collapse_fracture needs MuJoCo: pip install mujoco'
+
+
+def has_mujoco():
+    return _mj is not None
+
 
 def _quat_to_euler_xyz(qw, qx, qy, qz):
     """Convert unit quaternion (w, x, y, z) to intrinsic XYZ (= Three.js ZYX) Euler angles (rx, ry, rz)."""
@@ -332,20 +338,8 @@ def solve_fracture_collapse(
             dust_out[f'dust_{idx_d}'] = {'loc': locs, 'scale': scales, 'ghost': ghosts}
         return dust_out
 
-    if _mj is None:
-        # Fallback if MuJoCo unavailable
-        out = {}
-        for s in range(count):
-            out[f's{s}_core'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
-            shards = slab_shards_2d(w, d, s + 1)
-            for k in range(len(shards)):
-                out[f's{s}_sh{k}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
-                for r in range(3):
-                    out[f's{s}_sh{k}_r{r}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames, 'visible': [0] * n_frames}
-            for c in range(4):
-                out[f's{s}_col{c}'] = {'loc': [(0, 0, 0)] * n_frames, 'rot_x': [0.0] * n_frames, 'rot_y': [0.0] * n_frames, 'rot_z': [0.0] * n_frames}
-        out.update(_build_dust(int(fps * 0.6)))
-        return out
+    if _mj is None:          # never bake a motionless "collapse": fail loudly instead
+        raise RuntimeError(NEEDS_MUJOCO)
 
     # ---------------- STAGE 1: Heavy Overdamped Pancake Collapse ----------------
     assets_xml = []
