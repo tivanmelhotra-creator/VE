@@ -1084,7 +1084,7 @@ def camera_shake(scene, f0=1, f1=None, amplitude=0.14, rot_amp=0.008, seed=71):
     return cam
 
 
-def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0, vignette=0.0, grain=0.0):
+def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0, vignette=0.0, grain=0.0, saturation=1.0, contrast=0.0):
     """Attach a cross-version Blender Compositor node tree (Bloom/Glare + Lens)."""
     scene.use_nodes = True
     nt = scene.node_tree
@@ -1134,6 +1134,18 @@ def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, di
         nt.links.new(last, gmix.inputs[1])
         nt.links.new(tnode.outputs["Color"], gmix.inputs[2])
         last = gmix.outputs["Image"]
+
+    if abs(float(saturation) - 1.0) > 1e-3:
+        hsv = nt.nodes.new("CompositorNodeHueSat")
+        hsv.inputs["Saturation"].default_value = float(saturation)
+        nt.links.new(last, hsv.inputs["Image"])
+        last = hsv.outputs["Image"]
+
+    if abs(float(contrast)) > 1e-3:
+        bc = nt.nodes.new("CompositorNodeBrightContrast")
+        bc.inputs["Contrast"].default_value = float(contrast)
+        nt.links.new(last, bc.inputs["Image"])
+        last = bc.outputs["Image"]
 
     nt.links.new(last, comp.inputs["Image"])
     return nt
@@ -1255,6 +1267,120 @@ def planar_reflection(
         return empty_obj
 
 
+def physical_sky(
+    scene,
+    sun_elevation=28.0,
+    sun_rotation=42.0,
+    air_density=1.0,
+    dust_density=1.2,
+    ozone_density=1.0,
+    strength=0.65,
+    altitude=0.0,
+):
+    """Physically based Rayleigh & Mie atmospheric scattering sky (Nishita / Preetham)."""
+    world = scene.world or bpy.data.worlds.new("VE_PhysicalSky")
+    scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.inputs["Strength"].default_value = float(strength)
+    sky = nt.nodes.new("ShaderNodeTexSky")
+    try:
+        sky.sky_type = "NISHITA"
+        sky.sun_elevation = math.radians(float(sun_elevation))
+        sky.sun_rotation = math.radians(float(sun_rotation))
+        sky.air_density = float(air_density)
+        sky.dust_density = float(dust_density)
+        sky.ozone_density = float(ozone_density)
+        sky.altitude = float(altitude)
+    except Exception:
+        sky.sky_type = "PREETHAM"
+    nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    return world
+
+
+def flow_mist(
+    scene,
+    name="VE_FlowMist",
+    center=(0.0, 0.0, 1.5),
+    size=(12.0, 2.5, 3.0),
+    direction=(1.0, 0.0, -0.35),
+    speed=1.4,
+    foam=0.55,
+    mist_density=0.22,
+    color=(0.86, 0.94, 0.98, 1.0),
+    f0=1,
+    f1=None,
+):
+    """Directional flowing water/spillway sheet with animated foam streaks + spray mist."""
+    total = scene.frame_end
+    f1 = f1 or total
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=center)
+    sheet = bpy.context.active_object
+    sheet.name = name
+    sheet.scale = (float(size[0]), float(size[1]), 1.0)
+    _link(sheet)
+
+    mat = bpy.data.materials.new(f"{name}_FlowMat")
+    mat.use_nodes = True
+    _set_blend_transparent(mat)
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = 0.14
+    bsdf.inputs["IOR"].default_value = 1.333
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1.0, 6.0, 1.0)
+    mp.inputs["Location"].default_value = (0.0, 0.0, 0.0)
+    mp.inputs["Location"].keyframe_insert("default_value", frame=f0)
+    dx, dy, dz = direction
+    span = float(speed) * (f1 - f0) * 0.06
+    mp.inputs["Location"].default_value = (-dx * span, -dy * span, -dz * span)
+    mp.inputs["Location"].keyframe_insert("default_value", frame=f1)
+
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 6.5
+    noise.inputs["Detail"].default_value = 5.0
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.inputs["From Min"].default_value = 0.32
+    ramp.inputs["From Max"].default_value = 0.72
+    ramp.inputs["To Min"].default_value = 0.18
+    ramp.inputs["To Max"].default_value = min(0.95, 0.35 + float(foam) * 0.6)
+
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Value"])
+    nt.links.new(ramp.outputs["Result"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(bsdf.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    sheet.data.materials.append(mat)
+    _set_visible_window(sheet, f0, f1, total)
+
+    if mist_density > 0.0:
+        _volumetric_plume(
+            scene,
+            name=f"{name}_Mist",
+            center=(center[0], center[1], center[2] - float(size[2]) * 0.35),
+            size=(float(size[0]) * 1.05, float(size[1]) * 1.4, float(size[2]) * 0.75),
+            density=float(mist_density),
+            color=color,
+            rise_speed=0.25,
+            f0=f0,
+            f1=f1,
+        )
+    return sheet
+
+
 # ---------------------------------------------------------------------------
 # 6. DECLARATIVE DISPATCHER (film.json -> world.fx)
 # ---------------------------------------------------------------------------
@@ -1280,6 +1406,8 @@ BUILDERS = {
     "god_rays": god_rays,
     "height_fog": height_fog,
     "planar_reflection": planar_reflection,
+    "physical_sky": physical_sky,
+    "flow_mist": flow_mist,
 }
 
 

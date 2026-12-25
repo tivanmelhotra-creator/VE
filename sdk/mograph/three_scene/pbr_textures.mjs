@@ -578,3 +578,85 @@ export function makePhysicalMaterial(T, {
   }
   return mat;
 }
+
+
+// ------------------------------------------------------------------
+// GPU Instanced Scatter + Directional Flow Map Texture (Lookdev v2)
+// ------------------------------------------------------------------
+export function makeInstancedScatter(T, geometry, material, positions = [], {
+  scaleRange = [0.88, 1.14],
+  rotZRange = [0, Math.PI * 2],
+  tintJitter = 0.08,
+  seed = 17,
+} = {}) {
+  const count = positions.length;
+  const inst = new T.InstancedMesh(geometry, material, Math.max(1, count));
+  const dummy = new T.Object3D();
+  const baseCol = new T.Color('#ffffff');
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = positions[i];
+    const r1 = hash2(i, 1, seed);
+    const r2 = hash2(i, 2, seed);
+    const s = scaleRange[0] + r1 * (scaleRange[1] - scaleRange[0]);
+    const rz = rotZRange[0] + r2 * (rotZRange[1] - rotZRange[0]);
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, rz);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+    if (tintJitter > 0 && typeof inst.setColorAt === 'function') {
+      const jt = (k) => Math.max(0, Math.min(1, 1 + (hash2(i, 10 + k, seed) - 0.5) * 2 * tintJitter));
+      baseCol.setRGB(jt(0), jt(1), jt(2));
+      inst.setColorAt(i, baseCol);
+    }
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  return inst;
+}
+
+export function makeFlowMapTexture(T, { size = 128, dirX = 1.0, dirY = 0.0, turbulence = 0.25, seed = 61 } = {}) {
+  const len = Math.hypot(dirX, dirY) || 1.0;
+  const nx = dirX / len;
+  const ny = dirY / len;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const t1 = (fbmTile(u, v, 6, 3, seed) - 0.5) * 2.0 * turbulence;
+      const t2 = (fbmTile(u, v, 6, 3, seed + 13) - 0.5) * 2.0 * turbulence;
+      const fx = Math.max(-1, Math.min(1, nx + t1));
+      const fy = Math.max(-1, Math.min(1, ny + t2));
+      const foam = Math.max(0, Math.min(1, fbmTile(u * 1.5, v * 0.5, 8, 3, seed + 29)));
+      const idx = (y * size + x) * 4;
+      data[idx] = clampByte((fx * 0.5 + 0.5) * 255);
+      data[idx + 1] = clampByte((fy * 0.5 + 0.5) * 255);
+      data[idx + 2] = clampByte(foam * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  return makeDataTex(T, data, size, { srgb: false, repeat: [2, 2] });
+}
+
+export function makePOMBrickMaterial(T, {
+  color = '#9e503d',
+  mortar = '#cfc8bc',
+  repeat = [3, 3],
+  displacementScale = 0.045,
+  roughness = 0.78,
+  seed = 41,
+} = {}) {
+  const maps = makeBrickMaps(T, color, mortar, { repeat, seed });
+  const MatCtor = T.MeshPhysicalMaterial || T.MeshStandardMaterial;
+  return new MatCtor({
+    map: maps.map,
+    bumpMap: maps.bumpMap,
+    bumpScale: maps.bumpScale,
+    displacementMap: maps.bumpMap,
+    displacementScale,
+    roughnessMap: maps.roughnessMap,
+    roughness,
+    metalness: 0.02,
+  });
+}
