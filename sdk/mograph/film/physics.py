@@ -431,17 +431,20 @@ def solve_fracture_collapse(
             delay = int(idx_d * 2)
             locs, scales, ghosts = [], [], []
             for f in range(n_frames):
-                u = (f - (impact_frame + delay)) / max(1.0, float(fps) * 1.9)
+                start = impact_frame + delay
+                u = (f - start) / max(1.0, float(fps) * 1.9)
                 if u <= 0.0:
                     locs.append((0.0, 0.0, 0.0))
                     scales.append(0.001)
                     ghosts.append(0.0)
                 else:
                     eu = 1.0 - math.exp(-2.2 * u)
-                    locs.append((dx * 3.8 * eu, dy * 3.8 * eu, dz * 3.4 * eu))
-                    scales.append(0.25 + (3.4 + 0.4 * (idx_d % 3)) * eu)
-                    g = min(0.42, u * 1.6) * (1.0 - 0.42 * min(1.0, max(0.0, (u - 0.45) / 1.6)))
-                    ghosts.append(max(0.0, min(1.0, g)))
+                    # the second half of what is left of the cue clears the air: thin, sink, vanish
+                    k = min(1.0, max(0.0, ((f - start) / max(1, n_frames - 1 - start) - 0.45) / 0.55))
+                    fade = k * k * (3.0 - 2.0 * k)
+                    locs.append((dx * 3.8 * eu, dy * 3.8 * eu, dz * 3.4 * eu * (1.0 - 0.6 * fade)))
+                    scales.append(max(0.001, (0.25 + (3.4 + 0.4 * (idx_d % 3)) * eu) * (1.0 - fade)))
+                    ghosts.append(0.35 + 0.65 * fade)    # ghost is transparency; >= 0.3 = doctor sees through it
             dust_out[f'dust_{idx_d}'] = {'loc': locs, 'scale': scales, 'ghost': ghosts}
         return dust_out
 

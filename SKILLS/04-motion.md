@@ -41,6 +41,7 @@ Step 5: animate blocks and sub-parts (`<block_id>.<tag>`) in `film.json` → `cu
 4. `rotate`, `scale_to`, `extract` on a block id (`tower`) or storey (`tower.s2`) move it as **one body**
    (pivot: footprint centre, at ground / storey level). On a tag (`tower.col`) each part turns on its own.
 5. `collapse`, `assemble` read storey count and size from the block; do not repeat them.
+   Give `assemble` a `stagger` (storey by storey) and/or `offset` (drop height), or all parts just pop in at once.
 6. **Nothing still for 2.5 s**: ensure either a cue or camera move keeps every shot alive (`A01` / `R01`).
 7. Keep `pulse` frequency **`hz <= 3.0`** (`A02`) and avoid ultra-fast strobing in 12 fps Draft (`R03`).
 

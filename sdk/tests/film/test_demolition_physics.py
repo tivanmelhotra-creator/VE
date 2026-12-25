@@ -15,6 +15,15 @@ class FractureCollapse(unittest.TestCase):
         cls.out = P.solve_fracture_collapse(cls.n, fps=FPS)
         cls.pieces = {k: v for k, v in cls.out.items() if not k.startswith('dust')}
 
+    def test_dust_rises_then_clears_before_the_cue_ends(self):
+        dust = [v for k, v in self.out.items() if k.startswith('dust')]
+        self.assertTrue(dust)
+        for track in dust:
+            self.assertGreater(max(track['scale']), 1.0)
+            self.assertLessEqual(track['scale'][-1], 0.001)        # both engines hide it here
+            self.assertEqual(track['ghost'][-1], 1.0)
+            self.assertTrue(all(g >= 0.3 for g, s in zip(track['ghost'], track['scale']) if s > 0.02))
+
     def test_first_frame_is_the_intact_building(self):
         for key, track in self.pieces.items():
             self.assertLess(math.hypot(*track['loc'][0]), 0.02, key)
