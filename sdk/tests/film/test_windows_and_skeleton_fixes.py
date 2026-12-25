@@ -79,32 +79,15 @@ class WindowsAndSkeletonFixesTests(unittest.TestCase):
         # Blender 5.2 Scene: has compositing_node_group=None and NO node_tree attribute
         scene = types.SimpleNamespace(compositing_node_group=None)
         fake_mu = types.SimpleNamespace(Vector=tuple, Euler=tuple, Matrix=object)
-        import importlib
-        import sys
-        orig_compat = sys.modules.get('mograph.blender.compat')
-        orig_fx = sys.modules.get('mograph.blender.fx_bpy')
-        try:
-            with mock.patch.dict('sys.modules', {'bpy': fake_bpy, 'mathutils': fake_mu}):
-                sys.modules.pop('mograph.blender.compat', None)
-                sys.modules.pop('mograph.blender.fx_bpy', None)
-                from mograph.blender import compat as _c, fx_bpy as _fx
-                importlib.reload(_c)
-                importlib.reload(_fx)
-                nt = _fx.compositor_grade(scene, bloom=True)
-                self.assertIs(nt, created_tree)
-                self.assertIs(scene.compositing_node_group, created_tree)
-                self.assertGreaterEqual(len(nt.nodes), 3)
-                glare = next(n for n in nt.nodes if n.kind == 'CompositorNodeGlare')
-                self.assertEqual(glare.inputs['Type'].default_value, 'FOG_GLOW')
-        finally:
-            if orig_compat is not None:
-                sys.modules['mograph.blender.compat'] = orig_compat
-            else:
-                sys.modules.pop('mograph.blender.compat', None)
-            if orig_fx is not None:
-                sys.modules['mograph.blender.fx_bpy'] = orig_fx
-            else:
-                sys.modules.pop('mograph.blender.fx_bpy', None)
+        from mograph.blender import compat as _c
+        from mograph.blender import fx_bpy as _fx
+        with mock.patch.object(_c, 'bpy', fake_bpy), mock.patch.object(_fx, 'bpy', fake_bpy):
+            nt = _fx.compositor_grade(scene, bloom=True)
+            self.assertIs(nt, created_tree)
+            self.assertIs(scene.compositing_node_group, created_tree)
+            self.assertGreaterEqual(len(nt.nodes), 3)
+            glare = next(n for n in nt.nodes if n.kind == 'CompositorNodeGlare')
+            self.assertEqual(glare.inputs['Type'].default_value, 'FOG_GLOW')
 
     def test_skeleton_layers_accepts_axis_dataclass(self):
         with tempfile.TemporaryDirectory() as tmp:
