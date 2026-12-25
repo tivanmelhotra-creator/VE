@@ -46,9 +46,6 @@ class LookdevV2Tests(unittest.TestCase):
         self.assertIn('OK', res.stdout)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
     def test_compositor_color_grading_and_three_pom_brick(self):
         errs = fxspec.validate([
             {'type': 'compositor_grade', 'bloom': True, 'saturation': 1.08, 'contrast': 4.0},
@@ -66,3 +63,6 @@ if __name__ == '__main__':
             cwd=str(THREE_DIR), capture_output=True, text=True, check=True,
         )
         self.assertIn('OK', res.stdout)
+
+if __name__ == '__main__':
+    unittest.main()
