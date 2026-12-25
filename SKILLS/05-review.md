@@ -64,6 +64,9 @@ Matching notes: the fit also tries low-angle views (elevation down to -45°); hi
 For a close-up reference, give the shot a small target around that detail first. `rc_building.balcony_faces`
 limits balconies to the faces that have them in the reference.
 
+A `match` whose box scores under the shot's `region_bar` counts as `partial`: the bar is 45, up to 65 when other
+boxes of the shot score far higher. It catches only gross misses, so still compare every close-up yourself.
+
 The pixel score only locates differences: a render missing a whole pool can still score about 90.
 A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).
 

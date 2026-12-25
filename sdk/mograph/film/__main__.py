@@ -109,8 +109,8 @@ def main(argv=None):
             p.add_argument('--min-fidelity', type=float, default=90.0, help='required feature fidelity (default 90)')
             p.add_argument('--min-score', type=float, default=65.0, help='required pixel score floor (default 65)')
             p.add_argument('--max-excluded', type=float, default=0.10, help='largest share marked ref_error (default 0.10)')
-            p.add_argument('--min-region', type=float, default=45.0,
-                           help='box similarity a "match" verdict needs (default 45)')
+            p.add_argument('--min-region', type=float, default=None,
+                           help='box similarity a "match" verdict needs (default: 45-65, from the best box of the shot)')
             p.add_argument('--fit-budget', type=float, default=240.0,
                            help='seconds of camera search per run; the rest resumes on the next run')
         if name == 'preview':
