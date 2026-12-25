@@ -13,10 +13,10 @@ VERBS = {
     'extract': (('by',), 1.3), 'assemble': (('offset', 'stagger', 'count', 'start'), 0.7), 'draw': ((), 1.0),
     'deflect': (('to',), 1.0), 'twist': (('amp', 'bias', 'omega', 'cr', 'count'), 1.0), 'creep': (('by',), 1.0),
     'move': (('by', 'to'), 1.0), 'rotate': (('deg', 'by', 'axis'), 1.0), 'scale_to': (('to',), 0.6),
-    'follow_path': (('points',), 1.5), 'explode': (('radius', 'count', 'axis'), 1.0),
-    'implode': (('radius', 'count', 'axis'), 1.0), 'count_up': (('from', 'to'), 1.0),
-    'material_to': (('ghost', 'blink', 'color'), 0.6), 'flow': (('hz', 'cycles'), 1.5),
-    'play_clip': (('clip', 'speed'), 1.0),
+    'follow_path': (('points',), 1.5), 'explode': (('radius', 'count'), 1.0),
+    'implode': (('radius', 'count'), 1.0), 'count_up': ((), 1.0),
+    'material_to': (('ghost', 'blink'), 0.6), 'flow': (('hz', 'cycles'), 1.5),
+    'play_clip': ((), 1.0),
     'sway_tmd': (('building', 'storeys', 'amp', 'freq', 'mass_ratio', 'damping', 'pendulum_len', 'gust_dur', 'axis', 'max_angle_deg'), 3.2),
     'collapse': (('count', 'start', 'storey_h', 'footprint', 'base_z', 'lean_dir', 'fail_storey', 'impulse'), 2.4),
     'collapse_fracture': (('count', 'storey_h', 'footprint', 'base_z', 'lean_dir', 'fail_storey'), 3.6),
@@ -34,6 +34,10 @@ EASES = {
     'out_back': lambda u: (lambda x: 1.0 + 2.70158 * (x - 1.0) ** 3 + 1.70158 * (x - 1.0) ** 2)(_clamp01(u)),
     'spring': lambda u: 0.0 if _clamp01(u) <= 0.0 else (1.0 if _clamp01(u) >= 1.0 else 1.0 - math.exp(-6.0 * _clamp01(u)) * math.cos(12.0 * _clamp01(u))),
 }
+
+# verbs that read "ease"; on any other verb it would change nothing, so the schema refuses it
+EASED = ('ghost', 'assemble', 'draw', 'deflect', 'creep', 'move', 'rotate', 'scale_to', 'follow_path',
+         'explode', 'implode', 'count_up', 'material_to')
 
 def _sample_polyline(points, u):
     if not points:
@@ -92,7 +96,8 @@ def bake(cues, fps, total):
             put(node, 'visible', f0, f0, lambda u, p, v=int(verb == 'show'): v)
         elif verb == 'ghost':
             to = cue.get('to', 0.85)
-            put(node, 'ghost', f0, f1, lambda u, p, to=to: to if u >= 1 else p + (to - p) * u)
+            ef = EASES.get(cue.get('ease', 'linear'), EASES['linear'])
+            put(node, 'ghost', f0, f1, lambda u, p, to=to, ef=ef: to if u >= 1 else _clamp01(p + (to - p) * ef(u)))
         elif verb == 'pulse':
             hz, lo, hi = cue.get('hz', 1.0), cue.get('lo', 0.05), cue.get('hi', 0.8)
             data = track(node, 'blink')
@@ -113,6 +118,7 @@ def bake(cues, fps, total):
             offset, count = cue.get('offset', (0.0, 0.0, 0.0)), cue.get('count')
             start = int(cue.get('start', 0) or 0)
             names = [f'{node}.{i}' for i in range(start, start + count)] if count else [node]
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             for i, name in enumerate(names):
                 a = f0 + timing.frame_of(i * cue.get('stagger', 0.0), fps)
                 fresh = 'visible' not in out.get(name, {})
@@ -120,17 +126,19 @@ def bake(cues, fps, total):
                 if fresh:
                     data[:max(0, a)] = [0] * min(total, max(0, a))
                 data[max(0, a):] = [1] * (total - max(0, a))
-                put(name, 'loc', a, a + (f1 - f0), lambda u, p, o=offset: tuple(v * (1 - smooth(0, 1, u)) for v in o))
+                put(name, 'loc', a, a + (f1 - f0), lambda u, p, o=offset, ef=ef: tuple(v * (1 - ef(u)) for v in o))
         elif verb == 'draw':
             grow = track(node, 'grow')
             visible = track(node, 'visible')
             for f in range(0, min(total, f0)):
                 grow[f] = 0.0
-            put(node, 'grow', f0, f1, lambda u, p: u)
+            ef = EASES.get(cue.get('ease', 'linear'), EASES['linear'])
+            put(node, 'grow', f0, f1, lambda u, p, ef=ef: ef(u))
             visible[max(0, f0):] = [1] * (total - max(0, f0))
         elif verb == 'deflect':
             to = cue.get('to', 1.0)
-            put(node, 'sag', f0, f1, lambda u, p, to=to: p + (to - p) * smooth(0, 1, u) if u < 1 else to)
+            ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
+            put(node, 'sag', f0, f1, lambda u, p, to=to, ef=ef: p + (to - p) * ef(u) if u < 1 else to)
         elif verb == 'twist':
             amp, bias = math.radians(cue.get('amp', 3.5)), math.radians(cue.get('bias', 3.0))
             omega, count = cue.get('omega', 0.9), cue.get('count', 1)
@@ -142,7 +150,8 @@ def bake(cues, fps, total):
                     data[f] = r * (bias * smooth(8.4, 11.0, t) + amp * smooth(0.2, 2.0, t) * math.sin(t * omega))
         elif verb == 'creep':
             by = cue.get('by', 0.05)
-            put(node, 'loc', f0, f1, lambda u, p, by=by: (p[0], p[1], p[2] - by * u))
+            ef = EASES.get(cue.get('ease', 'linear'), EASES['linear'])
+            put(node, 'loc', f0, f1, lambda u, p, by=by, ef=ef: (p[0], p[1], p[2] - by * ef(u)))
         elif verb == 'move':
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             if 'to' in cue:
@@ -186,15 +195,18 @@ def bake(cues, fps, total):
                     put(node, 'loc', f0, f1, lambda u, p, ef=ef: tuple(p[k] * (1.0 - ef(u)) for k in range(3)))
         elif verb == 'count_up':
             ef = EASES.get(cue.get('ease', 'out_cubic'), EASES['out_cubic'])
+            fresh = 'grow' not in out.get(node, {})
             put(node, 'grow', f0, f1, lambda u, p, ef=ef: ef(u))
+            if fresh:
+                track(node, 'grow')[:max(0, f0)] = [0.0] * min(total, max(0, f0))
         elif verb == 'material_to':
             ef = EASES.get(cue.get('ease', 'smooth'), EASES['smooth'])
             if 'ghost' in cue:
                 gt = float(cue['ghost'])
-                put(node, 'ghost', f0, f1, lambda u, p, gt=gt, ef=ef: p + (gt - p) * ef(u))
+                put(node, 'ghost', f0, f1, lambda u, p, gt=gt, ef=ef: _clamp01(p + (gt - p) * ef(u)))
             if 'blink' in cue:
                 bk = float(cue['blink'])
-                put(node, 'blink', f0, f1, lambda u, p, bk=bk, ef=ef: p + (bk - p) * ef(u))
+                put(node, 'blink', f0, f1, lambda u, p, bk=bk, ef=ef: _clamp01(p + (bk - p) * ef(u)))
         elif verb == 'flow':
             cycles = max(0.5, float(cue.get('cycles', cue.get('hz', 1.0))))
             put(node, 'grow', f0, f1, lambda u, p, c=cycles: (u * c) % 1.0 if u < 1.0 else 1.0)

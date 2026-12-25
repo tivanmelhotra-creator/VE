@@ -247,14 +247,27 @@
           "verb": {
             "enum": [
               "assemble",
+              "collapse",
+              "collapse_fracture",
+              "count_up",
               "creep",
               "deflect",
               "draw",
+              "explode",
               "extract",
+              "flow",
+              "follow_path",
               "ghost",
               "hide",
+              "implode",
+              "material_to",
+              "move",
+              "play_clip",
               "pulse",
+              "rotate",
+              "scale_to",
               "show",
+              "sway_tmd",
               "twist"
             ]
           }

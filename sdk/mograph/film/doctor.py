@@ -216,7 +216,7 @@ def check_text(rep, solved):
 VERB_CHANNELS = {
     'show': 'visible', 'hide': 'visible', 'ghost': 'ghost', 'pulse': 'blink',
     'extract': 'loc', 'assemble': 'loc', 'draw': 'grow', 'deflect': 'sag',
-    'twist': 'rot_z', 'creep': 'loc',
+    'twist': 'rot_z', 'creep': 'loc', 'count_up': 'grow', 'flow': 'grow',
 }
 
 def check_activity(rep, solved):
@@ -237,9 +237,14 @@ def check_activity(rep, solved):
             node_ok = (node in valid_nodes) or (len(parts) >= 2 and parts[-1].isdigit() and '.'.join(parts[:-1]) in valid_nodes)
             if not node_ok or root not in blk_by_id:
                 continue
-            spec = blocks.REGISTRY.get(blk_by_id[root]['type'])
+            spec_name = blk_by_id[root]['type']
+            spec = blocks.REGISTRY.get(spec_name)
             need_ch = VERB_CHANNELS.get(verb)
             if spec and need_ch and need_ch not in spec.channels:
+                if need_ch in ('grow', 'sag'):
+                    rep.add('A01', f"cues @{c['at']:.2f}", f'{verb} has no part to animate on a {spec_name}',
+                            f'target a block that supports "{need_ch}" (SKILLS/04-motion.md) or pick another verb',
+                            level='warn')
                 continue
         f0 = solved.frame(c['at'])
         dur = c.get('dur', compiler.cues.VERBS[verb][1])

@@ -22,6 +22,11 @@ KEYS = {
 TONES = ('ink', 'red', 'teal', 'blue', 'amber')
 FORBIDDEN = ('keyframe_insert', 'cameras.new', 'bpy.app.version')
 
+# keys that look meaningful but that no engine draws
+NEVER_READ = {'count_up': ('from', 'to'), 'material_to': ('color',), 'play_clip': ('clip', 'speed'),
+              'explode': ('axis',), 'implode': ('axis',)}
+
+
 def problem(where, message, fix):
     return {'where': where, 'message': message, 'fix': fix}
 
@@ -144,8 +149,19 @@ def validate(film):
         allowed = cues.COMMON + cues.VERBS[verb][0]
         if verb == 'collapse_fracture' and not physics.has_mujoco():
             found.append(problem(f'{where}.verb', physics.NEEDS_MUJOCO, 'pip install mujoco, then compile again'))
+        if 'ease' in cue:
+            ease = cue['ease']
+            if verb not in cues.EASED:
+                found.append(problem(f'{where}.ease', f'{verb} has a fixed curve and ignores ease', 'remove "ease"'))
+            elif ease not in cues.EASES:
+                near = difflib.get_close_matches(str(ease), list(cues.EASES), 1, 0.0)
+                found.append(problem(f'{where}.ease', f'unknown ease {ease!r}', f'use "{near[0]}"'))
         for key in cue:
             if key not in allowed:
+                if key in NEVER_READ.get(verb, ()):
+                    found.append(problem(f'{where}.{key}', f'"{key}" is not implemented for {verb}: it changes nothing',
+                                         f'remove "{key}"'))
+                    continue
                 near = difflib.get_close_matches(key, allowed, 1, 0.0)
                 found.append(problem(f'{where}.{key}', f'unknown key "{key}" for {verb}', f'use "{near[0]}"'))
         for key in ('at', 'node'):

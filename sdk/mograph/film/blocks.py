@@ -504,7 +504,7 @@ REGISTRY: dict[str, Block] = {
             anchors=_map_pin_anchors,
             bounds=_map_pin_bounds,
             tags=('stem', 'ball'),
-            channels=('visible', 'ghost', 'blink', 'loc', 'scale'),
+            channels=('visible', 'ghost', 'blink', 'loc', 'scale', 'grow'),
         ),
         Block(
             name='plinth',
@@ -733,7 +733,7 @@ REGISTRY.update({
         anchors=_foundation_piles_anchors,
         bounds=_foundation_piles_bounds,
         tags=('mat', 'piles', 'soil', 'bedrock'),
-        channels=('visible', 'ghost', 'blink', 'loc'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
     ),
     'tuned_mass_damper': Block(
         name='tuned_mass_damper',
@@ -745,7 +745,7 @@ REGISTRY.update({
         anchors=_tmd_anchors,
         bounds=_tmd_bounds,
         tags=('frame', 'cables', 'mass', 'pistons'),
-        channels=('visible', 'ghost', 'blink', 'loc'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
     ),
     'fracture_tower': Block(
         name='fracture_tower',
@@ -777,7 +777,7 @@ REGISTRY.update({
         anchors=_mep_risers_anchors,
         bounds=_mep_risers_bounds,
         tags=('risers', 'tanks', 'shaft', 'cab'),
-        channels=('visible', 'ghost', 'blink', 'loc'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'grow'),
     ),
     'bridge_bearing': Block(
         name='bridge_bearing',
@@ -795,7 +795,7 @@ REGISTRY.update({
         },
         bounds=_box_bounds_from_size,
         tags=('base_plate', 'bolts', 'pad', 'slider', 'top_plate'),
-        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale'),
+        channels=('visible', 'ghost', 'blink', 'loc', 'rot_z', 'scale', 'grow'),
         summary='Detailed mechanical sliding bridge bearing with anchor plates, bolts, elastomer pad, and rocker pin',
     ),
 })
