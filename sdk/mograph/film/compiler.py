@@ -65,8 +65,8 @@ class Film:
                 if 'cr' in rc:
                     cr2 = [float(rc['cr'][0]), float(rc['cr'][1])]
                     for i in range(int(rc.get('count', 1))):
-                        self.pivots[f"{rc['node']}.{i}"] = cr2
-                        self.pivots[f"{rc['node']}.s{i}"] = cr2
+                        self.pivots[f"{rc['node']}.{i}"] = cr2 + self.pivots.get(f"{rc['node']}.{i}", [])[2:]   # keep a 3D pivot's z
+                        self.pivots[f"{rc['node']}.s{i}"] = cr2 + self.pivots.get(f"{rc['node']}.s{i}", [])[2:]   # keep a 3D pivot's z
             self._fit_storeys(rc, blk_by_id)
             resolved.append(rc)
         channels = cues.bake(resolved, self.fps, self.total)
