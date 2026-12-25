@@ -303,6 +303,7 @@ def _wedge_geoms(key, local_pts, thickness, attrs, assets_xml):
 
 
 _SIM_HZ = 24.0
+_REST_SPEED = 0.25      # m/s, about 1 cm per frame: slower than this reads as at rest
 
 
 def _settle(model, data, joints, start):
@@ -343,6 +344,17 @@ def _resample(samples, times, origin):
         for name, value in zip(('rot_x', 'rot_y', 'rot_z'), prev):
             track[name].append(value)
     return track
+
+
+def _still(path):
+    """True when the last step of a [(position, quaternion)] path is slow enough to freeze."""
+    return len(path) > 1 and math.dist(path[-1][0], path[-2][0]) * _SIM_HZ < _REST_SPEED
+
+
+def _rest_step(path, first=0):
+    """Last sample index at which the piece was still moving."""
+    return next((i for i in range(len(path) - 1, first, -1)
+                 if math.dist(path[i][0], path[i - 1][0]) * _SIM_HZ >= _REST_SPEED), first)
 
 
 def solve_fracture_collapse(
@@ -420,13 +432,8 @@ def solve_fracture_collapse(
     release = {s: 0.6 + (s - fail_storey - 1) * gap for s in range(fail_storey + 1, count)}
     last_release = max(release.values(), default=0.6)
     settle_at = last_release + 0.8
-    sim_end = last_release + 2.8
-    n_sim = int(round(sim_end * _SIM_HZ)) + 1
-    speed = max(1.0, sim_end / ((n_frames - 1) / float(fps)))
-    times = [min(sim_end, f / float(fps) * speed) for f in range(n_frames)]
-
-    def _frame_at(t):                           # first cue frame that shows sim time t
-        return next((f for f, ft in enumerate(times) if ft >= t - 1e-9), n_frames)
+    horizon = int(round((last_release + 7.0) * _SIM_HZ)) + 1     # upper bound; both sims stop at rest
+    min_steps = int(round((settle_at + 0.5) * _SIM_HZ))
 
     # ------------- stage 1: structure
     assets_xml, bodies_xml = [], []
@@ -518,10 +525,14 @@ def solve_fracture_collapse(
     prev_vz = {k: 0.0 for k in shard_meta}
     shatter_events = {}  # shard_key -> (t_break, world_pos, world_vel)
 
-    for i in range(n_sim):
+    quiet = 0
+    for i in range(horizon):
         for key in keys_order:
             samples[key].append((tuple(float(v) for v in data.xpos[bid[key]]),
                                  tuple(float(v) for v in data.xquat[bid[key]])))
+        quiet = quiet + 1 if all(_still(samples[k]) for k in keys_order if k not in shatter_events) else 0
+        if i >= min_steps and quiet >= 6:
+            break
         for key, (s_idx, *_) in shard_meta.items():
             if s_idx < fail_storey:
                 continue
@@ -541,16 +552,14 @@ def solve_fracture_collapse(
         for s in [s for s, t in release.items() if data.time >= t - 1e-6]:
             _release(s)
             del release[s]
-        if i < n_sim - 1:
+        if i < horizon - 1:
             for _ in range(substeps):
                 for key, (x, y, z, drop) in cut.items():
                     data.mocap_pos[mocap[key]] = (x, y, z - min(drop, 0.5 * 8.8 * data.time ** 2))
                 _mj.mj_step(model, data)
             _settle(model, data, joints, settle_at)
 
-    out = {key: _resample(samples[key], times, init_pos[key]) for key in keys_order}
-    impact_frame = _frame_at(0.55 if t_impact is None else t_impact)
-
+    out, recorded = {}, {}
     # ------------- stage 2: slabs that shattered become rubble, settled in a second simulation
     rubble_bodies_xml, rubble_keys, rubble_spawn, radius = [], [], {}, {}
     intact_h = fail_storey * storey_h
@@ -567,8 +576,6 @@ def solve_fracture_collapse(
                 }
             continue
         t_brk, (ix, iy, iz), (ivx, ivy, ivz) = shatter_events[key]
-        f_brk = _frame_at(t_brk)
-        out[key]['visible'] = [1 if f < f_brk else 0 for f in range(n_frames)]
         for r in range(3):
             rkey = f'{key}_r{r}'
             rubble_keys.append(rkey)
@@ -590,7 +597,7 @@ def solve_fracture_collapse(
             vel = (max(-1.6, min(1.6, ivx * 0.25 + math.cos(ang) * 0.85)),
                    max(-1.6, min(1.6, ivy * 0.25 + math.sin(ang) * 0.85)),
                    max(-3.5, min(0.8, ivz * 0.20 + 0.3)))
-            rubble_spawn[rkey] = (t_brk, f_brk, (cx, cy, z_slab), (sx, sy, sz), vel)
+            rubble_spawn[rkey] = (t_brk, (cx, cy, z_slab), (sx, sy, sz), vel)
             radius[rkey] = rad
             rubble_bodies_xml.append(
                 f'    <body name="rb_{rkey}" pos="{sx:.4f} {sy:.4f} {sz:.4f}"><freejoint name="rj_{rkey}"/>'
@@ -619,9 +626,11 @@ def solve_fracture_collapse(
         recorded = {k: [] for k in rubble_keys}
         active = set()
         r_substeps = max(1, int(round((1.0 / _SIM_HZ) / rmodel.opt.timestep)))
-        for i in range(n_sim):
+        last_spawn = max(int(round(v[0] * _SIM_HZ)) for v in rubble_spawn.values())
+        quiet = 0
+        for i in range(horizon):
             for rkey in rubble_keys:
-                t_brk, _, _, (sx, sy, sz), (svx, svy, svz) = rubble_spawn[rkey]
+                t_brk, _, (sx, sy, sz), (svx, svy, svz) = rubble_spawn[rkey]
                 if i != int(round(t_brk * _SIM_HZ)):
                     continue
                 for _ in range(6):                  # lift it clear of rubble already lying there
@@ -638,21 +647,41 @@ def solve_fracture_collapse(
             for rkey in rubble_keys:
                 recorded[rkey].append((tuple(float(v) for v in rdata.xpos[body[rkey]]),
                                        tuple(float(v) for v in rdata.xquat[body[rkey]])))
-            if i < n_sim - 1:
+            quiet = quiet + 1 if all(_still(recorded[k]) for k in active) else 0
+            if i >= max(min_steps, last_spawn + 6) and quiet >= 6:
+                break
+            if i < horizon - 1:
                 for _ in range(r_substeps):
                     _mj.mj_step(rmodel, rdata)
                 _settle(rmodel, rdata, [joint[k] for k in active], settle_at)
 
-        for rkey in rubble_keys:
-            t_brk, f_brk, origin, _, _ = rubble_spawn[rkey]
-            first = int(round(t_brk * _SIM_HZ))
-            path = [recorded[rkey][max(i, first)] for i in range(n_sim)]
-            track = _resample(path, times, origin)
-            for f in range(min(f_brk, n_frames)):
-                track['loc'][f] = (0.0, 0.0, 0.0)
-                track['rot_x'][f] = track['rot_y'][f] = track['rot_z'][f] = 0.0
-            track['visible'] = [0 if f < f_brk else 1 for f in range(n_frames)]
-            out[rkey] = track
+    # ------------- cue clock: the whole fall, up to the moment the last piece comes to rest
+    spawn_step = {k: int(round(v[0] * _SIM_HZ)) for k, v in rubble_spawn.items()}
+    rest = max([_rest_step(samples[k]) for k in keys_order if k not in shatter_events]
+               + [_rest_step(recorded[k], spawn_step[k]) for k in rubble_keys] + [int(round(settle_at * _SIM_HZ))])
+    sim_end = (rest + 6) / _SIM_HZ                   # a few still samples, so the cue ends on a resting pile
+    speed = max(1.0, sim_end / ((n_frames - 1) / float(fps)))
+    times = [min(sim_end, f / float(fps) * speed) for f in range(n_frames)]
 
+    def _frame_at(t):                           # first cue frame that shows sim time t
+        return next((f for f, ft in enumerate(times) if ft >= t - 1e-9), n_frames)
+
+    for key in keys_order:
+        out[key] = _resample(samples[key], times, init_pos[key])
+        if key in shatter_events:
+            f_brk = _frame_at(shatter_events[key][0])
+            out[key]['visible'] = [1 if f < f_brk else 0 for f in range(n_frames)]
+    for rkey in rubble_keys:
+        t_brk, origin, _, _ = rubble_spawn[rkey]
+        first, f_brk = spawn_step[rkey], _frame_at(t_brk)
+        path = [recorded[rkey][max(i, first)] for i in range(len(recorded[rkey]))]
+        track = _resample(path, times, origin)
+        for f in range(min(f_brk, n_frames)):
+            track['loc'][f] = (0.0, 0.0, 0.0)
+            track['rot_x'][f] = track['rot_y'][f] = track['rot_z'][f] = 0.0
+        track['visible'] = [0 if f < f_brk else 1 for f in range(n_frames)]
+        out[rkey] = track
+
+    impact_frame = _frame_at(0.55 if t_impact is None else t_impact)
     out.update(_build_dust(impact_frame))
     return out
