@@ -67,8 +67,61 @@ class Film:
                     for i in range(int(rc.get('count', 1))):
                         self.pivots[f"{rc['node']}.{i}"] = cr2
                         self.pivots[f"{rc['node']}.s{i}"] = cr2
+            self._fit_storeys(rc, blk_by_id)
             resolved.append(rc)
-        self.channels = cues.hide_in_shots(cues.bake(resolved, self.fps, self.total), self.shots, self.total)
+        channels = cues.bake(resolved, self.fps, self.total)
+        self._carry_riders(channels)
+        self.channels = cues.hide_in_shots(channels, self.shots, self.total)
+
+    def _fit_storeys(self, rc, blk_by_id):
+        """Storey cues take count / height / footprint from their block unless the cue says otherwise."""
+        verb = rc.get('verb')
+        if verb == 'sway_tmd':
+            blk = blk_by_id.get(rc.get('building'))
+            stack = blk and blocks.storey_stack(blk['type'], blk['params'])
+            if stack:
+                rc.setdefault('storeys', stack[0])
+                rc['roof_on_top'] = blk['type'] == 'rc_building'     # its roof already follows the top storey
+            return
+        if verb not in ('collapse', 'collapse_fracture', 'assemble'):
+            return
+        blk = blk_by_id.get(rc.get('node'))
+        stack = blk and blocks.storey_stack(blk['type'], blk['params'])
+        if not stack:
+            return
+        storeys, storey_h, footprint = stack
+        start = int(rc.get('start', 0) or 0)
+        if verb == 'assemble':
+            if 'count' not in rc and rc.get('stagger'):
+                rc['count'] = storeys - start                        # staggered = storey by storey
+            return
+        rc.setdefault('count', storeys - start)
+        rc.setdefault('storey_h', storey_h)
+        rc.setdefault('footprint', list(footprint))
+        if verb == 'collapse':                                      # storeys yaw as rigid bodies
+            centre = [(blk['bounds'][0][k] + blk['bounds'][1][k]) / 2 for k in (0, 1)]
+            for i in range(int(rc['count'])):
+                self.pivots[f"{rc['node']}.{start + i}"] = centre
+                self.pivots[f"{rc['node']}.s{start + i}"] = centre
+
+    def _carry_riders(self, channels):
+        """Penthouses, rooftop pools... follow the top storey of the building they stand on."""
+        by_id = {b['id']: b for b in self.blocks}
+        for bid, riders in blocks.roof_riders(self.blocks).items():
+            top = int(by_id[bid]['params']['storeys']) - 1
+            sources = [channels[n] for n in (f'{bid}.{top}', f'{bid}.s{top}') if n in channels]
+            if bid in channels:                                      # whole-building moves carry them too
+                sources.append({ch: d for ch, d in channels[bid].items() if ch in ('loc', 'rot_x', 'rot_y', 'rot_z')})
+            if not any(sources):
+                continue
+            for rider in riders:
+                own = channels.setdefault(rider, {})
+                for src in sources:
+                    for ch, data in src.items():
+                        own[ch] = cues.combine(ch, own[ch], data) if ch in own else list(data)
+                pivot = self.pivots.get(f'{bid}.{top}')
+                if pivot:
+                    self.pivots[rider] = pivot
 
     def frame(self, t):
         if t >= self.film['meta']['duration'] - 1e-6:      # the film's end is ceil(duration * fps), not rounded

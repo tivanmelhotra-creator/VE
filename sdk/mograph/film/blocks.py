@@ -930,6 +930,38 @@ def validate_blocks(film: dict) -> list[dict]:
     return problems
 
 
+def storey_stack(kind: str, p: dict):
+    """(storeys, mean storey height, (W, D)) of a block that storey cues act on, else None."""
+    if kind == 'rc_building':
+        gx, gy = p['grid_x'], p['grid_y']
+        return (int(p['storeys']), round(rc_height(p) / int(p['storeys']), 4),
+                (max(gx) - min(gx) + 0.5, max(gy) - min(gy) + 0.5))
+    if kind == 'fracture_tower':
+        return int(p['storeys']), float(p['storey_h']), (float(p['footprint'][0]), float(p['footprint'][1]))
+    return None
+
+
+# physical things that can stand on a roof (arrows, pins and labels are annotations and stay put)
+ROOF_RIDERS = ('penthouse', 'acrylic_pool', 'primitive', 'glb_model', 'lathe', 'instances')
+
+
+def roof_riders(blocks_: list) -> dict:
+    """{rc_building id: [ids of blocks standing on its roof]} - they travel with the top storey."""
+    riders = {}
+    for b in blocks_:
+        if b['type'] != 'rc_building':
+            continue
+        roof = b['at'][2] + rc_height(b['params'])
+        (x0, y0, _), (x1, y1, _) = b['bounds']
+        for o in blocks_:
+            if o['type'] not in ROOF_RIDERS:
+                continue
+            (ax, ay, az), (bx, by, _) = o['bounds']
+            if roof - 0.3 <= az <= roof + 0.6 and x0 <= (ax + bx) / 2 <= x1 and y0 <= (ay + by) / 2 <= y1:
+                riders.setdefault(b['id'], []).append(o['id'])
+    return riders
+
+
 def solid_box(kind: str, p: dict) -> Box:
     """The visible volume of a block (local metres): what corner names such as front_left_top refer to.
 

@@ -850,6 +850,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     ctx.add(intObj, bid, `${bid}.interior`, ...sTags);
   }
 
+  const top = [`${bid}.s${storeys - 1}`, `${bid}.${storeys - 1}`]; // the roof rides on the top storey
   if (p.pitched_roof) {
     const roofTop = height;
     const pitch = Number(p.roof_pitch || 0.36);
@@ -874,7 +875,7 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
     gable.name = `${bid}_gable_wall`;
     gable.position.set(at[0] + cx, at[1] + cy, at[2] + roofTop + 0.04);
     gable.castShadow = true; gable.receiveShadow = true;
-    ctx.add(gable, bid, `${bid}.roof`);
+    ctx.add(gable, bid, `${bid}.roof`, ...top);
     // Two sloped roof panels overhanging front & back
     const slopeLen = Math.hypot(spanY / 2, rise + 0.18);
     const tilt = Math.atan2(rise, sd / 2);
@@ -882,9 +883,9 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
       const panel = makeBox(T, `${bid}_roof_slope_${tag}`, [0, 0, 0], [spanX, slopeLen, 0.16], roofMat);
       panel.rotation.x = sy * (-tilt);
       panel.position.set(at[0] + cx, at[1] + cy + sy * (spanY / 4), at[2] + roofTop + rise / 2 + 0.12);
-      ctx.add(panel, bid, `${bid}.roof`);
+      ctx.add(panel, bid, `${bid}.roof`, ...top);
     }
-    ctx.add(makeBox(T, `${bid}_roof_ridge`, vadd(at, [cx, cy, roofTop + rise + 0.22]), [spanX + 0.06, 0.26, 0.18], roofMat), bid, `${bid}.roof`);
+    ctx.add(makeBox(T, `${bid}_roof_ridge`, vadd(at, [cx, cy, roofTop + rise + 0.22]), [spanX + 0.06, 0.26, 0.18], roofMat), bid, `${bid}.roof`, ...top);
   } else if (p.roof) {
     const roofTop = height;
     const rz = roofTop + 0.20;
@@ -905,13 +906,13 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
         const len = s1 - s0;
         const pos = axis === 'x' ? [mid, fixed, rz] : [fixed, mid, rz];
         const sz = axis === 'x' ? [len, pt, ph] : [pt, len, ph];
-        ctx.add(makeBox(T, `${bid}_parapet_${nm}_${idx}`, vadd(at, pos), sz, mats.concrete), bid, `${bid}.roof`);
+        ctx.add(makeBox(T, `${bid}_parapet_${nm}_${idx}`, vadd(at, pos), sz, mats.concrete), bid, `${bid}.roof`, ...top);
       });
     }
     if (p.roof_deck && p.roof_deck !== 'none') {
       const deckMat = p.roof_deck === 'wood' ? mats.wood : mats.slab;
       const deckObj = makeBox(T, `${bid}_roof_deck`, vadd(at, [cx, cy, roofTop + 0.045]), [sw - pt * 2 - 0.06, sd - pt * 2 - 0.06, 0.07], deckMat);
-      ctx.add(deckObj, bid, `${bid}.roof`, `${bid}.deck`);
+      ctx.add(deckObj, bid, `${bid}.roof`, `${bid}.deck`, ...top);
     }
     if (p.roof_railing) {
       const rBase = roofTop + ph + 0.02;
@@ -939,21 +940,21 @@ function buildRcBuilding(T, ctx, bid, at, p, mats, allBlocks = []) {
           const metal = glass ? mats.steel : mats.frame;
           const topSz = axis === 'x' ? [len, rT, rT] : [rT, len, rT];
           const midSz = axis === 'x' ? [len, rT * 0.7, rT * 0.7] : [rT * 0.7, len, rT * 0.7];
-          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+          ctx.add(makeBox(T, `${bid}_rrail_${nm}_${si}`, vadd(at, topPos), topSz, metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           if (glass) {
             const gPos = axis === 'x' ? [mid, fixed, rBase + rH * 0.48] : [fixed, mid, rBase + rH * 0.48];
             const gSz = axis === 'x' ? [len, 0.016, rH * 0.86] : [0.016, len, rH * 0.86];
             const pane = makeBox(T, `${bid}_rglass_${nm}_${si}`, vadd(at, gPos), gSz, mats.balcony_glass);
             pane.castShadow = false;
-            ctx.add(pane, bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(pane, bid, `${bid}.roof`, `${bid}.railing`, ...top);
           } else {
-            ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, metal), bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(makeBox(T, `${bid}_rrail_${nm}m_${si}`, vadd(at, midPos), midSz, metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           }
           const nPosts = Math.max(2, Math.round(len / 1.35) + 1);
           for (let i = 0; i < nPosts; i++) {
             const c = s0 + len * (i / (nPosts - 1));
             const pPos = axis === 'x' ? [c, fixed, rBase + rH / 2] : [fixed, c, rBase + rH / 2];
-            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], metal), bid, `${bid}.roof`, `${bid}.railing`);
+            ctx.add(makeBox(T, `${bid}_rpost_${nm}_${si}_${i}`, vadd(at, pPos), [rT, rT, rH], metal), bid, `${bid}.roof`, `${bid}.railing`, ...top);
           }
         });
       }

@@ -597,6 +597,7 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
         )
         ctx.add(int_obj, bid, f'{bid}.interior', f'{bid}.s{s}', f'{bid}.{s}')
 
+    top = (f'{bid}.s{storeys - 1}', f'{bid}.{storeys - 1}')     # the roof rides on the top storey
     if p.get('pitched_roof'):
         roof_top = height
         pitch = float(p.get('roof_pitch', 0.36))
@@ -610,14 +611,14 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
             frac = (k + 0.5) / steps
             gw = sd * (1.0 - frac)
             gh = rise / steps + 0.04
-            ctx.add(L.box(f'{bid}_gable_{k}', _vadd(at, (cx, cy, roof_top + rise * frac)), (sw - 0.08, max(0.2, gw), gh), mats['concrete'], bevel=0.005), bid, f'{bid}.roof')
+            ctx.add(L.box(f'{bid}_gable_{k}', _vadd(at, (cx, cy, roof_top + rise * frac)), (sw - 0.08, max(0.2, gw), gh), mats['concrete'], bevel=0.005), bid, f'{bid}.roof', *top)
         slope_len = math.hypot(span_y / 2.0, rise + 0.18)
         tilt = math.atan2(rise, sd / 2.0)
         for tag, sy in (('s', -1), ('n', 1)):
             ro = L.box(f'{bid}_roof_slope_{tag}', _vadd(at, (cx, cy + sy * (span_y / 4.0), roof_top + rise / 2.0 + 0.12)), (span_x, slope_len, 0.16), r_mat, bevel=0.01)
             ro.rotation_euler[0] = sy * (-tilt)
-            ctx.add(ro, bid, f'{bid}.roof')
-        ctx.add(L.box(f'{bid}_roof_ridge', _vadd(at, (cx, cy, roof_top + rise + 0.22)), (span_x + 0.06, 0.26, 0.18), r_mat, bevel=0.01), bid, f'{bid}.roof')
+            ctx.add(ro, bid, f'{bid}.roof', *top)
+        ctx.add(L.box(f'{bid}_roof_ridge', _vadd(at, (cx, cy, roof_top + rise + 0.22)), (span_x + 0.06, 0.26, 0.18), r_mat, bevel=0.01), bid, f'{bid}.roof', *top)
     elif p['roof']:
         roof_top = height
         rz = roof_top + 0.20
@@ -629,13 +630,13 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
             ('w', (x0 + parapet_t / 2 + 0.01, cy, rz), (parapet_t, sd - 2 * parapet_t - 0.04, parapet_h)),
         ):
             po = L.box(f'{bid}_parapet_{name}', _vadd(at, pos), size, mats['concrete'], bevel=0.01)
-            ctx.add(po, bid, f'{bid}.roof')
+            ctx.add(po, bid, f'{bid}.roof', *top)
         roof_deck = p.get('roof_deck', 'none')
         if roof_deck and roof_deck != 'none':
             d_mat = mats['wood'] if roof_deck == 'wood' else mats['slab']
             ctx.add(L.box(f'{bid}_roof_deck', _vadd(at, (cx, cy, roof_top + 0.045)),
                           (sw - parapet_t * 2 - 0.06, sd - parapet_t * 2 - 0.06, 0.07), d_mat, bevel=0.006),
-                    bid, f'{bid}.roof', f'{bid}.deck')
+                    bid, f'{bid}.roof', f'{bid}.deck', *top)
         if p.get('roof_railing', False):
             r_base = roof_top + parapet_h + 0.02
             r_h, r_t = 0.92, 0.035
@@ -661,21 +662,21 @@ def _build_rc_building(ctx, bid, at, p, mats, all_blocks=()):
                     glass = p.get('railing_style', 'glass') != 'metal'
                     metal = mats['steel'] if glass else mats['frame']
                     ctx.add(L.box(f'{bid}_rrail_{nm}_{si}', _vadd(at, top_pos), top_sz, metal, bevel=0.003),
-                            bid, f'{bid}.roof', f'{bid}.railing')
+                            bid, f'{bid}.roof', f'{bid}.railing', *top)
                     if glass:
                         g_pos = (mid, fixed, r_base + r_h * 0.48) if axis == 'x' else (fixed, mid, r_base + r_h * 0.48)
                         g_sz = (length, 0.016, r_h * 0.86) if axis == 'x' else (0.016, length, r_h * 0.86)
                         ctx.add(L.box(f'{bid}_rglass_{nm}_{si}', _vadd(at, g_pos), g_sz, mats['balcony_glass'], bevel=0.0),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
                     else:
                         ctx.add(L.box(f'{bid}_rrail_{nm}m_{si}', _vadd(at, mid_pos), mid_sz, metal, bevel=0.002),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
                     n_posts = max(2, int(round(length / 1.35)) + 1)
                     for pi in range(n_posts):
                         c = s0 + length * (pi / (n_posts - 1))
                         p_pos = (c, fixed, r_base + r_h / 2) if axis == 'x' else (fixed, c, r_base + r_h / 2)
                         ctx.add(L.box(f'{bid}_rpost_{nm}_{si}_{pi}', _vadd(at, p_pos), (r_t, r_t, r_h), metal, bevel=0.002),
-                                bid, f'{bid}.roof', f'{bid}.railing')
+                                bid, f'{bid}.roof', f'{bid}.railing', *top)
 
 
 def _build_wall_opening(ctx, bid, at, p, mats, name_prefix=None, extra_tags=()):

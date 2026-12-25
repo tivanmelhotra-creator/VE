@@ -195,8 +195,8 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
 
   // 4 & 5. loc + rot_z (with optional 2D pivot rotation around cr)
   const bp = ud.veBasePos || obj.position;
-  let px = bp.x + loc[0];
-  let py = bp.y + loc[1];
+  let px = bp.x;
+  let py = bp.y;
   const pz = bp.z + loc[2];
   if (Math.abs(rad) > 1e-6 && pivots) {
     let pivot = null;
@@ -213,7 +213,7 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
       py = pivot[1] + dx * sa + dy * ca;
     }
   }
-  obj.position.set(px, py, pz);
+  obj.position.set(px + loc[0], py + loc[1], pz);
   obj.rotation.set((ud.veBaseRotX ?? 0) + rx, (ud.veBaseRotY ?? 0) + ry, (ud.veBaseRotZ ?? 0) + rad);
 
   // 6 & 7. scale + grow

@@ -247,7 +247,7 @@ def bake(cues, fps, total):
                             d = bdisp[k] * frac
                             sloc[f] = (p0[0] + d, p0[1], p0[2]) if axis == 'x' else (p0[0], p0[1] + d, p0[2])
                 rloc = track(f'{bldg}.roof', 'loc')
-                for k in range(n_frames):
+                for k in range(0 if cue.get('roof_on_top') else n_frames):
                     f = f0 + k
                     if 0 <= f < total:
                         p0 = rloc[f]
@@ -355,6 +355,13 @@ def hide_in_shots(channels, shots, total):
             data[shot['f0']:shot['f1']] = [0] * (shot['f1'] - shot['f0'])
     return channels
 
+RULES = {'visible': min, 'ghost': max, 'blink': max, 'grow': min, 'sag': max,
+         'scale': math.prod, 'rot_x': sum, 'rot_y': sum, 'rot_z': sum, 'loc': lambda v: tuple(map(sum, zip(*v)))}
+
+def combine(channel, a, b):
+    """Two dense tracks of one channel applied to the same object."""
+    return [RULES[channel]([x, y]) for x, y in zip(a, b)]
+
 def merged(channels, nodes, total):
     """Combined channels of an object registered under `nodes` (only those that ever leave the default)."""
     sources = []
@@ -363,14 +370,12 @@ def merged(channels, nodes, total):
             for key in (name, f'!{name}'):
                 if key in channels and channels[key] not in sources:
                     sources.append(channels[key])
-    rules = {'visible': min, 'ghost': max, 'blink': max, 'grow': min, 'sag': max,
-             'scale': math.prod, 'rot_x': sum, 'rot_y': sum, 'rot_z': sum, 'loc': lambda v: tuple(map(sum, zip(*v)))}
     out = {}
     for channel in CHANNELS:
         tracks = [s[channel] for s in sources if channel in s]
         if not tracks:
             continue
-        data = tracks[0] if len(tracks) == 1 else [rules[channel]([t[f] for t in tracks]) for f in range(total)]
+        data = tracks[0] if len(tracks) == 1 else [RULES[channel]([t[f] for t in tracks]) for f in range(total)]
         out[channel] = data
     return out
 
