@@ -65,13 +65,51 @@ def _blob_columns(img: np.ndarray) -> list[tuple[int, int]]:
             merged.append((a, b))
     return merged
 
-def split(img: np.ndarray, names: list[str] | None = None) -> list[Panel]:
+def _split_grid_2x2(img: np.ndarray, names: list[str] | None = None) -> list[Panel] | None:
+    """Split a 2x2 orthographic sheet (e.g. Nano Banana 3 4-view sheet) into 4 named panels."""
+    h, w = img.shape[:2]
+    if h < 120 or w < 120:
+        return None
+    # Border median gives a robust background reference for both white-studio AI sheets and synthetic test sheets
+    border = np.concatenate([img[0, :], img[-1, :], img[:, 0], img[:, -1]], axis=0).astype(np.float32)
+    bg = np.median(border, axis=0)
+    dist = np.abs(img.astype(np.float32) - bg).max(axis=2)
+    fg = dist > 14.0
+    mid_y0, mid_y1 = int(h * 0.30), int(h * 0.70)
+    mid_x0, mid_x1 = int(w * 0.30), int(w * 0.70)
+    row_dens = fg[mid_y0:mid_y1, :].mean(axis=1)
+    col_dens = fg[:, mid_x0:mid_x1].mean(axis=0)
+    if float(row_dens.min()) > 0.015 or float(col_dens.min()) > 0.015:
+        return None
+    # Pick the middle of the widest clean whitespace band around center
+    zero_r = np.where(row_dens <= 0.015)[0]
+    zero_c = np.where(col_dens <= 0.015)[0]
+    cy = mid_y0 + int(zero_r[len(zero_r) // 2])
+    cx = mid_x0 + int(zero_c[len(zero_c) // 2])
+    quads = [(0, 0, cx, cy), (cx, 0, w, cy), (0, cy, cx, h), (cx, cy, w, h)]
+    non_empty = sum(1 for x0, y0, x1, y1 in quads if fg[y0:y1, x0:x1].mean() > 0.0015)
+    if non_empty < 3:
+        return None
+    labels = list(names) if names else ['FRONT', 'RIGHT', 'BACK', 'TOP']
+    return [Panel(labels[i], img[y0:y1, x0:x1], x0, y0)
+            for i, (x0, y0, x1, y1) in enumerate(quads) if i < len(labels)]
+
+
+def split(img: np.ndarray, names: list[str] | None = None, grid: str = 'auto') -> list[Panel]:
     """Return view panels left to right. `names` overrides the FRONT,RIGHT,BACK,LEFT,TOP order."""
+    if grid == '2x2':
+        g = _split_grid_2x2(img, names)
+        if g:
+            return g
     h, w = img.shape[:2]
     cuts = divider_columns(img)
     edges = [0] + [v for c in cuts for v in c] + [w]
     spans = [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
     spans = [(a, b) for a, b in spans if b - a > max(32, 0.06 * w)]
+    if len(spans) < 2 and grid == 'auto':
+        g = _split_grid_2x2(img, names)
+        if g:
+            return g
     if len(spans) < 2 and w / max(h, 1) > 1.45:
         blobs = _blob_columns(img)
         if len(blobs) >= 3 or (len(blobs) == 2 and names and len(names) == 2):

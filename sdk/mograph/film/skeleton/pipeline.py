@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import elevation, export, facade, fuse, overlay, panels, plan, view
+from . import elevation, export, facade, fuse, layers as L, overlay, panels, plan, view
 from . import segment as S
 
 ELEVATIONS = ('FRONT', 'RIGHT', 'BACK', 'LEFT')
@@ -137,13 +137,22 @@ def _synthesize_tower_grids(elements: list[dict]) -> list[dict]:
     return out
 
 
-def extract(ref_path: str | Path, out_dir: str | Path, height_m: float = 0.0,
-            view_names: list[str] | None = None, force: bool = False) -> dict:
-    ref, out = Path(ref_path), Path(out_dir)
-    img = cv2.imread(str(ref), cv2.IMREAD_COLOR)
-    if img is None:
-        raise FileNotFoundError(f'could not read reference image: {ref}')
-    sheet = panels.split(img, view_names)
+def extract(ref_path: str | Path | None, out_dir: str | Path, height_m: float = 0.0,
+            view_names: list[str] | None = None, force: bool = False,
+            layers_path: str | Path | None = None, grid: str = 'auto') -> dict:
+    out = Path(out_dir)
+    if ref_path:
+        ref = Path(ref_path)
+        img = cv2.imread(str(ref), cv2.IMREAD_COLOR)
+        if img is None:
+            raise FileNotFoundError(f'could not read reference image: {ref}')
+    elif layers_path:
+        ref = Path(layers_path)
+        raw_layers = L.load_rgba_layers(layers_path)
+        img = L.composite_layers(raw_layers)
+    else:
+        raise ValueError('either ref_path or layers_path must be provided')
+    sheet = panels.split(img, view_names, grid=grid)
     views = {p.name: view.prepare(p) for p in sheet}
     if 'FRONT' not in views:
         raise ValueError('a FRONT view is required (name the panels with --views)')
@@ -209,5 +218,13 @@ def extract(ref_path: str | Path, out_dir: str | Path, height_m: float = 0.0,
         'warnings': model.warnings,
         'files': {k: str(v) for k, v in files.items()},
     }
+    if layers_path:
+        front_axis = model.axes.get('FRONT') if hasattr(model, 'axes') else None
+        fk = views['FRONT'].k if 'FRONT' in views else 1
+        layer_info = L.extract_layer_masks(layers_path, front_axis=front_axis, img_scale=fk)
+        manifest_path = out / 'layers_manifest.json'
+        manifest_path.write_text(json.dumps(layer_info, indent=1), encoding='utf-8')
+        blueprint['layers'] = layer_info
+        blueprint['files']['layers_manifest'] = str(manifest_path)
     files['blueprint'].write_text(json.dumps(blueprint, indent=1), encoding='utf-8')
     return blueprint

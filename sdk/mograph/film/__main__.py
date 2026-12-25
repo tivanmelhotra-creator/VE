@@ -85,7 +85,10 @@ def main(argv=None):
             p.add_argument('--frame', type=int, default=0, help='0-based frame index to inspect (default 0)')
             p.add_argument('--ref', help='optional AI orthographic reference sheet to stack above renders')
         if name == 'skeleton':
-            p.add_argument('--ref', required=True, help='5-panel ortho sheet or front elevation reference image')
+            p.add_argument('--ref', help='5-panel ortho sheet, 2x2 4-view sheet, or front elevation reference image')
+            p.add_argument('--layers', help='Nano Banana 3 RGBA layers (.zip or directory of transparent PNGs)')
+            p.add_argument('--grid', default='auto', choices=('auto', 'strip', '2x2'),
+                           help='panel layout: auto, strip (1xN), or 2x2 (4-view sheet)')
             p.add_argument('--out', help='output folder (default <project>/build/skeleton)')
             p.add_argument('--height', type=float, default=0.0, help='known total building height in metres (0 = auto)')
             p.add_argument('--views', help='panel names left to right, e.g. FRONT,RIGHT,TOP (default: by panel count)')
@@ -267,9 +270,12 @@ def main(argv=None):
             )
             print(f"ortho-sheet: {res['sheet']} (span={res['span_m']}m, views={len(res['views'])})")
         elif args.command == 'skeleton':
+            if not args.ref and not args.layers:
+                raise SystemExit('skeleton requires --ref and/or --layers')
             res = ortho_skeleton.extract_skeleton(
                 project, ref_path=args.ref, out_dir=args.out, height_m=args.height,
                 views=args.views.split(',') if args.views else None, force=args.force,
+                layers_path=args.layers, grid=args.grid,
             )
             dims = res['dimensions_m']
             print(f"skeleton: {res['files']['obj']} (storeys={res['storeys']}, elements={len(res['elements'])}, "

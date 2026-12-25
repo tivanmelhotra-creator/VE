@@ -15,11 +15,13 @@ from pathlib import Path
 
 def extract_skeleton(
     project_dir: str | Path,
-    ref_path: str | Path,
+    ref_path: str | Path | None = None,
     out_dir: str | Path | None = None,
     height_m: float = 0.0,
     views: list[str] | None = None,
     force: bool = False,
+    layers_path: str | Path | None = None,
+    grid: str = 'auto',
 ) -> dict:
     """Run the pipeline; output goes to <project>/build/skeleton unless `out_dir` is given."""
     try:
@@ -27,4 +29,4 @@ def extract_skeleton(
     except ImportError as exc:  # pragma: no cover - depends on the environment
         raise RuntimeError(f'skeleton needs numpy and OpenCV (pip install -e ".[edit]"): {exc}') from exc
     out = Path(out_dir) if out_dir else Path(project_dir) / 'build' / 'skeleton'
-    return pipeline.extract(ref_path, out, height_m=height_m, view_names=views, force=force)
+    return pipeline.extract(ref_path, out, height_m=height_m, view_names=views, force=force, layers_path=layers_path, grid=grid)
