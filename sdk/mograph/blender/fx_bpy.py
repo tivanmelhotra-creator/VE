@@ -1084,6 +1084,24 @@ def camera_shake(scene, f0=1, f1=None, amplitude=0.14, rot_amp=0.008, seed=71):
     return cam
 
 
+def _set_comp_param(node, attr, sock_names, value):
+    """Set a Blender compositor parameter across 4.x (node attribute) and 5.x (input socket)."""
+    if hasattr(node, attr):
+        try:
+            setattr(node, attr, value)
+            return
+        except Exception:
+            pass
+    inputs = getattr(node, "inputs", None) or {}
+    for sname in sock_names:
+        if sname in inputs:
+            try:
+                inputs[sname].default_value = value
+                return
+            except Exception:
+                pass
+
+
 def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, dispersion=0.0, vignette=0.0, grain=0.0, saturation=1.0, contrast=0.0):
     """Attach a cross-version Blender Compositor node tree (Blender 4.x scene.node_tree & 5.0+ compositing_node_group)."""
     try:
@@ -1103,14 +1121,19 @@ def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, di
         comp = nt.nodes.new("CompositorNodeComposite")
     except Exception:
         comp = nt.nodes.new("NodeGroupOutput")
+        if "Image" not in getattr(comp, "inputs", {}) and hasattr(nt, "interface"):
+            try:
+                nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            except Exception:
+                pass
     last = rl.outputs["Image"]
 
     if bloom:
         glare = nt.nodes.new("CompositorNodeGlare")
-        glare.glare_type = "FOG_GLOW"
-        glare.quality = "HIGH"
-        glare.threshold = float(bloom_threshold)
-        glare.mix = float(glare_mix)
+        _set_comp_param(glare, "glare_type", ("Type", "Glare Type"), "FOG_GLOW")
+        _set_comp_param(glare, "quality", ("Quality",), "HIGH")
+        _set_comp_param(glare, "threshold", ("Threshold",), float(bloom_threshold))
+        _set_comp_param(glare, "mix", ("Mix", "Strength"), float(glare_mix))
         nt.links.new(last, glare.inputs["Image"])
         last = glare.outputs["Image"]
 
@@ -1159,7 +1182,10 @@ def compositor_grade(scene, bloom=True, bloom_threshold=1.1, glare_mix=-0.35, di
         nt.links.new(last, bc.inputs["Image"])
         last = bc.outputs["Image"]
 
-    nt.links.new(last, comp.inputs["Image"])
+    if "Image" in comp.inputs:
+        nt.links.new(last, comp.inputs["Image"])
+    elif len(comp.inputs) > 0:
+        nt.links.new(last, comp.inputs[0])
     return nt
 
 

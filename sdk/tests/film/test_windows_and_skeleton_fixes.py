@@ -42,15 +42,21 @@ class WindowsAndSkeletonFixesTests(unittest.TestCase):
         class _FakeNode:
             def __init__(self, kind):
                 self.kind = kind
-                self.inputs = {'Image': object(), 'Dispersion': types.SimpleNamespace(default_value=0.0)}
+                # Blender 5.2 CompositorNodeGlare: no .glare_type/.quality attrs; uses input sockets
+                self.inputs = {
+                    'Image': object(),
+                    'Type': types.SimpleNamespace(default_value=''),
+                    'Quality': types.SimpleNamespace(default_value=''),
+                    'Threshold': types.SimpleNamespace(default_value=0.0),
+                    'Mix': types.SimpleNamespace(default_value=0.0),
+                    'Dispersion': types.SimpleNamespace(default_value=0.0),
+                }
                 self.outputs = {'Image': object()}
-                self.glare_type = ''
-                self.quality = ''
-                self.threshold = 0.0
-                self.mix = 0.0
 
         class _FakeNodes(list):
             def new(self, kind):
+                if kind == 'CompositorNodeComposite':
+                    raise RuntimeError('Blender 5.2 removed CompositorNodeComposite')
                 n = _FakeNode(kind)
                 self.append(n)
                 return n
@@ -73,14 +79,32 @@ class WindowsAndSkeletonFixesTests(unittest.TestCase):
         # Blender 5.2 Scene: has compositing_node_group=None and NO node_tree attribute
         scene = types.SimpleNamespace(compositing_node_group=None)
         fake_mu = types.SimpleNamespace(Vector=tuple, Euler=tuple, Matrix=object)
-        with mock.patch.dict('sys.modules', {'bpy': fake_bpy, 'mathutils': fake_mu}):
-            import importlib
-            from mograph.blender import fx_bpy
-            importlib.reload(fx_bpy)
-            nt = fx_bpy.compositor_grade(scene, bloom=True)
-            self.assertIs(nt, created_tree)
-            self.assertIs(scene.compositing_node_group, created_tree)
-            self.assertGreaterEqual(len(nt.nodes), 3)
+        import importlib
+        import sys
+        orig_compat = sys.modules.get('mograph.blender.compat')
+        orig_fx = sys.modules.get('mograph.blender.fx_bpy')
+        try:
+            with mock.patch.dict('sys.modules', {'bpy': fake_bpy, 'mathutils': fake_mu}):
+                sys.modules.pop('mograph.blender.compat', None)
+                sys.modules.pop('mograph.blender.fx_bpy', None)
+                from mograph.blender import compat as _c, fx_bpy as _fx
+                importlib.reload(_c)
+                importlib.reload(_fx)
+                nt = _fx.compositor_grade(scene, bloom=True)
+                self.assertIs(nt, created_tree)
+                self.assertIs(scene.compositing_node_group, created_tree)
+                self.assertGreaterEqual(len(nt.nodes), 3)
+                glare = next(n for n in nt.nodes if n.kind == 'CompositorNodeGlare')
+                self.assertEqual(glare.inputs['Type'].default_value, 'FOG_GLOW')
+        finally:
+            if orig_compat is not None:
+                sys.modules['mograph.blender.compat'] = orig_compat
+            else:
+                sys.modules.pop('mograph.blender.compat', None)
+            if orig_fx is not None:
+                sys.modules['mograph.blender.fx_bpy'] = orig_fx
+            else:
+                sys.modules.pop('mograph.blender.fx_bpy', None)
 
     def test_skeleton_layers_accepts_axis_dataclass(self):
         with tempfile.TemporaryDirectory() as tmp:
