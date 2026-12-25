@@ -46,6 +46,22 @@ def _keys(obj, path, keys, value=lambda v: v, index=-1):
         setattr(obj, path, value(v))
         obj.keyframe_insert(path, frame=f + 1, index=index)
 
+def _rigid_keys(obj, tracks, pivot, total):
+    """Turn position and orientation about a 3D point, then translate: many objects move as one body."""
+    from mathutils import Euler, Vector
+    rx, ry, rz = (cues.dense(tracks[k], total) if k in tracks else [0.0] * total for k in ('rot_x', 'rot_y', 'rot_z'))
+    loc = cues.dense(tracks['loc'], total) if 'loc' in tracks else [(0.0, 0.0, 0.0)] * total
+    centre, base, previous = Vector(pivot), obj.location.copy(), obj.rotation_euler.copy()
+    orientation = previous.to_matrix()
+    places, angles = [], []
+    for f in range(total):
+        turn = Euler((rx[f], ry[f], rz[f]), 'XYZ').to_matrix()
+        places.append(tuple(centre + turn @ (base - centre) + Vector(loc[f])))
+        previous = (turn @ orientation).to_euler('XYZ', previous)
+        angles.append(tuple(previous))
+    _keys(obj, 'location', cues.sparse(places))
+    _keys(obj, 'rotation_euler', cues.sparse(angles))
+
 def apply_channels(ctx, channels, total, pivots=None):
     cache = {}
     for obj, nodes in ctx.entries.values():
@@ -70,12 +86,16 @@ def apply_channels(ctx, channels, total, pivots=None):
                     obj.keyframe_insert(f'["{name}"]', frame=f + 1)
         base_loc, base_rot, base_scale = obj.location.copy(), obj.rotation_euler.copy(), obj.scale.copy()
         pivot = None
-        if pivots and 'rot_z' in tracks and obj.parent is None:
+        turns = any(k in tracks for k in ('rot_x', 'rot_y', 'rot_z'))
+        if pivots and turns and obj.parent is None:
             for n in nodes:
                 if n in pivots:
                     pivot = pivots[n]
                     break
-        if 'rot_z' in tracks and pivot is not None:
+        rigid = pivot is not None and len(pivot) == 3
+        if rigid:
+            _rigid_keys(obj, tracks, pivot, total)
+        elif 'rot_z' in tracks and pivot is not None:
             cx, cy = pivot[0], pivot[1]
             dx, dy = base_loc.x - cx, base_loc.y - cy
             if abs(dx) > 1e-5 or abs(dy) > 1e-5:
@@ -92,7 +112,7 @@ def apply_channels(ctx, channels, total, pivots=None):
                 _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
         elif 'loc' in tracks:
             _keys(obj, 'location', tracks['loc'], lambda v: [a + b for a, b in zip(base_loc, v)])
-        if any(k in tracks for k in ('rot_x', 'rot_y', 'rot_z')):
+        if turns and not rigid:
             rx_d = cues.dense(tracks['rot_x'], total) if 'rot_x' in tracks else [0.0] * total
             ry_d = cues.dense(tracks['rot_y'], total) if 'rot_y' in tracks else [0.0] * total
             rz_d = cues.dense(tracks['rot_z'], total) if 'rot_z' in tracks else [0.0] * total

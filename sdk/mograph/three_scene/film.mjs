@@ -193,28 +193,38 @@ export function applyChannelsToObject(T, obj, vals, pivots = {}) {
     }
   }
 
-  // 4 & 5. loc + rot_z (with optional 2D pivot rotation around cr)
+  // 4 & 5. loc + rotation. A pivot [x, y] yaws the position about a vertical axis (twist);
+  // a pivot [x, y, z] turns position and orientation together about a point (rigid storey bodies).
   const bp = ud.veBasePos || obj.position;
   let px = bp.x;
   let py = bp.y;
-  const pz = bp.z + loc[2];
-  if (Math.abs(rad) > 1e-6 && pivots) {
-    let pivot = null;
+  let pz = bp.z;
+  let pivot = null;
+  if (pivots && Math.abs(rx) + Math.abs(ry) + Math.abs(rad) > 1e-6) {
     for (const tag of ud.veTags || []) {
       for (const name of chain(tag)) {
         if (pivots[name]) { pivot = pivots[name]; break; }
       }
       if (pivot) break;
     }
-    if (pivot) {
-      const dx = px - pivot[0], dy = py - pivot[1];
-      const ca = Math.cos(rad), sa = Math.sin(rad);
-      px = pivot[0] + dx * ca - dy * sa;
-      py = pivot[1] + dx * sa + dy * ca;
-    }
   }
-  obj.position.set(px + loc[0], py + loc[1], pz);
-  obj.rotation.set((ud.veBaseRotX ?? 0) + rx, (ud.veBaseRotY ?? 0) + ry, (ud.veBaseRotZ ?? 0) + rad);
+  let rigid = null;
+  if (pivot && pivot.length === 3) {
+    rigid = new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rad, 'ZYX'));
+    const v = new T.Vector3(px - pivot[0], py - pivot[1], pz - pivot[2]).applyQuaternion(rigid);
+    px = pivot[0] + v.x;
+    py = pivot[1] + v.y;
+    pz = pivot[2] + v.z;
+  } else if (pivot && Math.abs(rad) > 1e-6) {
+    const dx = px - pivot[0], dy = py - pivot[1];
+    const ca = Math.cos(rad), sa = Math.sin(rad);
+    px = pivot[0] + dx * ca - dy * sa;
+    py = pivot[1] + dx * sa + dy * ca;
+  }
+  obj.position.set(px + loc[0], py + loc[1], pz + loc[2]);
+  const bx = ud.veBaseRotX ?? 0, by = ud.veBaseRotY ?? 0, bz = ud.veBaseRotZ ?? 0;
+  if (rigid) obj.quaternion.setFromEuler(new T.Euler(bx, by, bz, 'ZYX')).premultiply(rigid);
+  else obj.rotation.set(bx + rx, by + ry, bz + rad);
 
   // 6 & 7. scale + grow
   const bs = ud.veBaseScale || { x: 1, y: 1, z: 1 };

@@ -266,7 +266,7 @@ def bake(cues, fps, total):
                 base_z=float(cue.get('base_z', 0.0)),
                 lean_dir=tuple(cue.get('lean_dir', (1.0, 0.25))),
                 fail_storey=int(cue.get('fail_storey', 1)),
-                impulse=float(cue.get('impulse', 6.5)),
+                impulse=float(cue.get('impulse', 1.2)),
             )
             for i in range(count):
                 sname = f'{node}.{start + i}'

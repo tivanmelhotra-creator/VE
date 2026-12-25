@@ -931,13 +931,13 @@ def validate_blocks(film: dict) -> list[dict]:
 
 
 def storey_stack(kind: str, p: dict):
-    """(storeys, mean storey height, (W, D)) of a block that storey cues act on, else None."""
+    """(storeys, storey height, (W, D), extra ground-floor height) of a block that storey cues act on, else None."""
     if kind == 'rc_building':
         gx, gy = p['grid_x'], p['grid_y']
-        return (int(p['storeys']), round(rc_height(p) / int(p['storeys']), 4),
-                (max(gx) - min(gx) + 0.5, max(gy) - min(gy) + 0.5))
+        return (int(p['storeys']), float(p['storey_h']), (max(gx) - min(gx) + 0.5, max(gy) - min(gy) + 0.5),
+                max(0.0, float(p.get('ground_h') or p['storey_h']) - float(p['storey_h'])))
     if kind == 'fracture_tower':
-        return int(p['storeys']), float(p['storey_h']), (float(p['footprint'][0]), float(p['footprint'][1]))
+        return int(p['storeys']), float(p['storey_h']), (float(p['footprint'][0]), float(p['footprint'][1])), 0.0
     return None
 
 

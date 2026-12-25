@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import blocks, camera, cues, layout, plates, schema, timing
+from . import blocks, camera, cues, layout, physics, plates, schema, timing
 
 VERSION = 1
 HERE = Path(__file__).resolve().parent
@@ -89,7 +89,7 @@ class Film:
         stack = blk and blocks.storey_stack(blk['type'], blk['params'])
         if not stack:
             return
-        storeys, storey_h, footprint = stack
+        storeys, storey_h, footprint, lift = stack
         start = int(rc.get('start', 0) or 0)
         if verb == 'assemble':
             if 'count' not in rc and rc.get('stagger'):
@@ -98,11 +98,15 @@ class Film:
         rc.setdefault('count', storeys - start)
         rc.setdefault('storey_h', storey_h)
         rc.setdefault('footprint', list(footprint))
-        if verb == 'collapse':                                      # storeys yaw as rigid bodies
+        rc.setdefault('base_z', blk['at'][2] + start * rc['storey_h'] + lift)
+        if verb == 'collapse':                                      # each storey turns as one rigid body
+            count = int(rc['count'])
+            fail = max(0, min(count - 1, int(rc.get('fail_storey', 1))))
             centre = [(blk['bounds'][0][k] + blk['bounds'][1][k]) / 2 for k in (0, 1)]
-            for i in range(int(rc['count'])):
-                self.pivots[f"{rc['node']}.{start + i}"] = centre
-                self.pivots[f"{rc['node']}.s{start + i}"] = centre
+            for i in range(count):
+                z = physics.collapse_pivot_z(i, fail, rc['storey_h'], rc['base_z'])
+                for name in (f"{rc['node']}.{start + i}", f"{rc['node']}.s{start + i}"):
+                    self.pivots[name] = [*self.pivots.get(name, centre)[:2], z]
 
     def _carry_riders(self, channels):
         """Penthouses, rooftop pools... follow the top storey of the building they stand on."""

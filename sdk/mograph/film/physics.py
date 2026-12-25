@@ -154,6 +154,19 @@ def _solve_collapse_fallback(n_frames, fps, count, storey_h, lean_dir, fail_stor
     return out
 
 
+def collapse_slab(storey_h):
+    """Height of the crushed remains of one storey (its slab plus what is left of the columns)."""
+    return max(0.25, 0.3 * float(storey_h))
+
+
+def collapse_pivot_z(i, fail_storey, storey_h, base_z=0.0):
+    """Height about which storey body `i` turns: its slab once it can fail, else its middle."""
+    h = float(storey_h)
+    if i >= fail_storey:
+        return float(base_z) + (i + 1) * h - collapse_slab(h) / 2
+    return float(base_z) + (i + 0.5) * h
+
+
 def solve_collapse(
     n_frames,
     fps=24,
@@ -163,40 +176,42 @@ def solve_collapse(
     base_z=0.0,
     lean_dir=(1.0, 0.25),
     fail_storey=1,
-    impulse=6.5,
+    impulse=1.2,
 ):
-    """Simulate 3D rigid-body structural buckling & collapse of stacked storeys."""
+    """Progressive (pancake) collapse of stacked storeys.
+
+    Storeys below `fail_storey` stay intact.  From it upwards a storey keeps only its crushed remains as a
+    collision body under its own slab, so everything above drops under gravity and lands storey by storey.
+    `impulse` leans the stack towards `lean_dir`.  Returns the displacement from the intact pose.
+    """
     n_frames = max(2, int(n_frames))
     count = max(1, int(count))
     fail_storey = max(0, min(count - 1, int(fail_storey)))
     if _mj is None:
         return _solve_collapse_fallback(n_frames, fps, count, storey_h, lean_dir, fail_storey)
 
-    w, d = float(footprint[0]), float(footprint[1])
-    hx, hy, hz = w * 0.5, d * 0.5, float(storey_h) * 0.5
+    hx, hy, h = float(footprint[0]) * 0.5, float(footprint[1]) * 0.5, float(storey_h)
     lx, ly = float(lean_dir[0]), float(lean_dir[1])
     norm = math.hypot(lx, ly) or 1.0
     lx, ly = lx / norm, ly / norm
+    contact = 'friction="0.9 0.05 0.02" solref="0.03 1.3"'
+    start = {i: collapse_pivot_z(i, fail_storey, h, base_z) for i in range(fail_storey, count)}
 
     bodies_xml = []
-    init_z = []
-    for i in range(count):
-        zc = float(base_z) + (i + 0.5) * float(storey_h)
-        init_z.append(zc)
-        ex = lx * 0.14 * max(0, i - fail_storey) if i >= fail_storey else 0.0
-        ey = ly * 0.14 * max(0, i - fail_storey) if i >= fail_storey else 0.0
+    if fail_storey:                                            # the intact part is immovable
+        half = fail_storey * h / 2
+        bodies_xml.append(f'    <geom type="box" pos="0 0 {float(base_z) + half:.4f}" '
+                          f'size="{hx:.4f} {hy:.4f} {half:.4f}" {contact}/>')
+    for i, zc in start.items():
         bodies_xml.append(
-            f'    <body name="s_{i}" pos="{ex:.4f} {ey:.4f} {zc:.4f}">'
-            f'<freejoint name="j_{i}"/>'
-            f'<geom type="box" size="{hx:.4f} {hy:.4f} {hz * 0.985:.4f}" density="450" '
-            f'friction="0.65 0.02 0.01" solref="0.02 0.85"/>'
-            f'</body>'
+            f'    <body name="s_{i}" pos="0 0 {zc:.4f}"><freejoint name="j_{i}"/>'
+            f'<geom type="box" size="{hx:.4f} {hy:.4f} {collapse_slab(h) / 2:.4f}" density="1200" {contact}/></body>'
         )
 
     xml = f"""<mujoco model="ve_collapse">
   <option gravity="0 0 -9.81" timestep="0.00416667" integrator="implicitfast" iterations="40"/>
   <worldbody>
-    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="120 120 1" friction="0.85 0.02 0.01"/>
+    <geom name="ground" type="plane" pos="0 0 {float(base_z):.4f}" size="120 120 1" {contact}/>
 {chr(10).join(bodies_xml)}
   </worldbody>
 </mujoco>"""
@@ -205,29 +220,29 @@ def solve_collapse(
     data = _mj.MjData(model)
     _mj.mj_forward(model, data)
 
-    for i in range(fail_storey, count):
-        j_id = _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_{i}')
-        dof = model.jnt_dofadr[j_id]
-        frac = (i - fail_storey + 1) / float(max(1, count - fail_storey))
-        data.qvel[dof + 0] = lx * float(impulse) * (0.35 + 0.9 * frac)
-        data.qvel[dof + 1] = ly * float(impulse) * (0.35 + 0.9 * frac)
-        data.qvel[dof + 3] = -ly * 0.42 * frac
-        data.qvel[dof + 4] = lx * 0.42 * frac
-        data.qvel[dof + 5] = 0.18 * ((i % 2) * 2 - 1) * frac
+    for i in start:
+        dof = model.jnt_dofadr[_mj.mj_name2id(model, _mj.mjtObj.mjOBJ_JOINT, f'j_{i}')]
+        frac = (i - fail_storey + 1) / float(count - fail_storey)
+        data.qvel[dof + 0] = lx * float(impulse) * frac
+        data.qvel[dof + 1] = ly * float(impulse) * frac
+        data.qvel[dof + 3] = -ly * 0.15 * float(impulse) * frac
+        data.qvel[dof + 4] = lx * 0.15 * float(impulse) * frac
+        data.qvel[dof + 5] = 0.05 * ((i % 2) * 2 - 1) * frac
 
     substeps = max(1, int(round((1.0 / float(fps)) / model.opt.timestep)))
     out = {i: {'loc': [], 'rot_x': [], 'rot_y': [], 'rot_z': []} for i in range(count)}
-    body_ids = [_mj.mj_name2id(model, _mj.mjtObj.mjOBJ_BODY, f's_{i}') for i in range(count)]
-
+    body_ids = {i: _mj.mj_name2id(model, _mj.mjtObj.mjOBJ_BODY, f's_{i}') for i in start}
     for f in range(n_frames):
-        for i, bid in enumerate(body_ids):
-            pos = data.xpos[bid]
-            quat = data.xquat[bid]
-            rx, ry, rz = _quat_to_euler_xyz(quat[0], quat[1], quat[2], quat[3])
-            out[i]['loc'].append((float(pos[0]), float(pos[1]), float(pos[2] - init_z[i])))
-            out[i]['rot_x'].append(rx)
-            out[i]['rot_y'].append(ry)
-            out[i]['rot_z'].append(rz)
+        for i in range(count):
+            if i < fail_storey:
+                loc, rot = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+            else:
+                pos = data.xpos[body_ids[i]]
+                loc = (float(pos[0]), float(pos[1]), float(pos[2]) - start[i])
+                rot = _quat_to_euler_xyz(*data.xquat[body_ids[i]])
+            out[i]['loc'].append(loc)
+            for key, value in zip(('rot_x', 'rot_y', 'rot_z'), rot):
+                out[i][key].append(float(value))
         if f < n_frames - 1:
             for _ in range(substeps):
                 _mj.mj_step(model, data)
