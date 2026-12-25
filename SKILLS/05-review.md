@@ -29,7 +29,8 @@ PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 
 ## Measure an orthographic reference first (front elevation or 5-view sheet)
 `PYTHONPATH=sdk python3 -m mograph.film skeleton projects/<id> --ref sheet.png` (needs numpy + OpenCV)
-- Panels default to `FRONT|RIGHT|BACK|LEFT|TOP` (else `--views`). Give `--height` (m); else 3.2 m per storey is assumed.
+- Panels default to `FRONT|RIGHT|BACK|LEFT|TOP` (else `--views`, or `--grid 2x2` for 4-view sub-assembly sheets). Give `--height` (m); else 3.2 m/storey.
+- For Nano Banana 3 mutually-exclusive RGBA layers, pass `--layers layers.zip` (or PNG folder) to extract masks & `exclusivity_score` into `layers_manifest.json`.
 - Read `build/skeleton/skeleton_overlay.png` against the reference, then every `warning:` line: a view disagrees or a value is assumed.
 - Size `world.blocks` from `skeleton_blueprint.json`; `load_skeleton_blender.py` shows the wireframe in Blender.
 - Perspective, isometric and close-up pictures are refused: use the loop below for those.
