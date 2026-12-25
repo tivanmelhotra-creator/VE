@@ -202,21 +202,26 @@ def bake(cues, fps, total):
             put(node, 'visible', f0, f0, lambda u, p: 1)
             put(node, 'grow', f0, f1, lambda u, p: _clamp01(u))
         elif verb == 'sway_tmd':
-            n_frames = max(2, f1 - f0)
             axis = str(cue.get('axis', 'x')).lower()
+            mu = float(cue.get('mass_ratio', 0.06))
+            freq, length = physics.tmd_tuning(cue.get('freq'), cue.get('pendulum_len'), mu)
+            # after the cue the structure keeps swinging and dies down over one period: no snap back to rest
+            body, tail = max(2, f1 - f0), timing.frame_of(1.0 / max(0.15, freq), fps)
+            n_frames = body + tail
+            fade = [1.0] * body + [0.5 + 0.5 * math.cos(math.pi * (k + 1) / tail) for k in range(tail)]
             sol = physics.solve_tmd_system(
                 n_frames,
                 fps=fps,
                 amp=float(cue.get('amp', 1.25)),
-                freq=float(cue.get('freq', 0.58)),
-                mass_ratio=float(cue.get('mass_ratio', 0.06)),
+                freq=freq,
+                mass_ratio=mu,
                 damping=float(cue.get('damping', 0.14)),
-                pendulum_len=float(cue.get('pendulum_len', 4.8)),
+                pendulum_len=length,
                 gust_dur=float(cue.get('gust_dur', 1.4)),
                 max_angle_deg=float(cue.get('max_angle_deg', 22.0)),
             )
-            bdisp = sol['building_disp']
-            pang = sol['pendulum_angle']
+            bdisp = [v * e for v, e in zip(sol['building_disp'], fade)]
+            pang = [v * e for v, e in zip(sol['pendulum_angle'], fade)]
             # 1. TMD frame rides with the swaying top of the building
             tmd_loc = track(node, 'loc')
             for k in range(n_frames):

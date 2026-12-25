@@ -82,6 +82,9 @@ class Film:
             if stack:
                 rc.setdefault('storeys', stack[0])
                 rc['roof_on_top'] = blk['type'] == 'rc_building'     # its roof already follows the top storey
+            tmd = blk_by_id.get(rc.get('node'))
+            if tmd and tmd['type'] == 'tuned_mass_damper' and 'freq' not in rc:
+                rc.setdefault('pendulum_len', blocks.tmd_pendulum_len(tmd['params']))   # swing as long as drawn
             return
         if verb not in ('collapse', 'collapse_fracture', 'assemble'):
             return

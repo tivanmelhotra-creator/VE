@@ -270,6 +270,12 @@ def _foundation_piles_bounds(p: dict) -> Box:
             (w / 2 + pad, d / 2 + pad, 0.0))
 
 
+def tmd_pendulum_len(p: dict) -> float:
+    """Pivot-to-mass distance of the pendulum the engines draw (buildTunedMassDamper and its Blender twin)."""
+    w, d, h = p['size']
+    return h * 0.58 - max(0.24, min(w, d) * 0.045)
+
+
 def _tmd_anchors(p: dict) -> dict[str, Vec3]:
     _, _, h = p['size']
     return {'center': (0.0, 0.0, h * 0.46), 'pivot': (0.0, 0.0, h - 0.3), 'mass': (0.0, 0.0, h * 0.44)}

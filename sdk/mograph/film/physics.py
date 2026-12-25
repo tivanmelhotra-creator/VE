@@ -35,6 +35,17 @@ def _quat_to_euler_xyz(qw, qx, qy, qz):
     return (rx, ry, rz)
 
 
+def tmd_tuning(freq, pendulum_len, mass_ratio):
+    """(structure frequency Hz, pendulum length m) of a tuned mass damper.  Whichever is not given follows
+    from the other by Den Hartog's rule f_damper = f_structure / (1 + mu); a detuned damper does nothing."""
+    ratio = 1.0 + max(0.01, min(0.25, float(mass_ratio)))
+    if freq is None:
+        length = float(pendulum_len or 4.8)
+        return ratio * math.sqrt(9.81 / length) / (2.0 * math.pi), length
+    length = pendulum_len if pendulum_len is not None else 9.81 / (2.0 * math.pi * float(freq) / ratio) ** 2
+    return float(freq), float(length)
+
+
 def solve_tmd_system(
     n_frames,
     fps=24,
