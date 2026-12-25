@@ -2,7 +2,7 @@
 import difflib
 import re
 
-from . import blocks, camera, cues, physics, timing
+from . import blocks, camera, cues, fxspec, physics, timing
 
 KEYS = {
     '': ('schema', 'meta', 'style', 'world', 'targets', 'beats', 'shots', 'cues', 'subs', 'chips', 'titles',
@@ -96,6 +96,8 @@ def validate(film):
                     found.append(problem(where, f'"{key}" is missing', f'add {where}.{key}'))
             if item.get('tone', 'ink') not in TONES:
                 found.append(problem(f'{where}.tone', 'unknown tone', f'use one of {", ".join(TONES)}'))
+    if 'fx' in (film.get('world') or {}):
+        found.extend(problem(*p) for p in fxspec.validate(film['world']['fx'], meta.get('engine')))
     block_problems = blocks.validate_blocks(film)
     found.extend(block_problems)
     derived_targets = blocks.expand_world_blocks(film)[0] if not block_problems else {}
@@ -155,6 +157,16 @@ def validate(film):
                 found.append(problem(f'{where}.dur', f'dur must be >= 0, got {dv!r}', 'set dur to a non-negative duration in seconds'))
         # ANI-01: validate cue.node against declared blocks/tags when project is block-only
         world = film.get('world') or {}
+        kinds = {b.get('id'): b.get('type') for b in world.get('blocks') or [] if isinstance(b, dict)}
+        # these verbs move named parts that only some blocks have: on anything else nothing would happen
+        target = kinds.get(str(cue.get('node', '')).split('.')[0])
+        if verb == 'collapse_fracture' and target and target != 'fracture_tower':
+            found.append(problem(f'{where}.node', f'collapse_fracture breaks a fracture_tower, not a {target}',
+                                 'use verb "collapse", or make the block a fracture_tower'))
+        if verb == 'sway_tmd' and 'building' in cue and kinds and not world.get('module') \
+                and kinds.get(cue['building']) not in ('rc_building', 'fracture_tower'):
+            found.append(problem(f'{where}.building', f'no building block "{cue["building"]}"',
+                                 'use the id of an rc_building or fracture_tower block'))
         if 'node' in cue and world.get('blocks') and not world.get('module') and not block_problems:
             valid_nodes = blocks.valid_cue_nodes(film)
             node_val = str(cue['node'])

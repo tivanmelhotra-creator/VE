@@ -125,7 +125,33 @@
         "fx": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "blowing_dust",
+                  "camera_dof",
+                  "camera_shake",
+                  "cloth_flag",
+                  "clouds",
+                  "compositor_grade",
+                  "fire",
+                  "fog",
+                  "force_field",
+                  "lightning",
+                  "rain",
+                  "smoke",
+                  "snow",
+                  "steam",
+                  "water",
+                  "wind_debris",
+                  "wind_streamlines"
+                ]
+              }
+            }
           }
         }
       }
