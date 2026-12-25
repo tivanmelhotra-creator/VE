@@ -26,7 +26,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 libxi6 libxxf86vm1 \
             libxfixes3 libxrender1 libsm6 libxkbcommon0 ffmpeg libcairo2-dev pkg-config
-      - run: pip install "bpy==${{ matrix.bpy }}" pillow numpy "opencv-python-headless<5" pycairo
+      - run: pip install "bpy==${{ matrix.bpy }}" pillow numpy "opencv-python-headless<5" pycairo mujoco
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
