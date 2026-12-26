@@ -193,12 +193,11 @@ print("BLENDER_V7_SMOKE_OK")
             Path(script_path).unlink(missing_ok=True)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestMetaballRadiusCompensation(unittest.TestCase):
     def test_metaball_influence_radius_compensation(self):
         r_inf = organic_sculpt.metaball_influence_radius(0.10, threshold=0.6, stiffness=2.0)
         self.assertGreater(r_inf, 0.165)
         self.assertLess(r_inf, 0.185)
+
+if __name__ == "__main__":
+    unittest.main()
