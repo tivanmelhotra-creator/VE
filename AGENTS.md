@@ -16,7 +16,7 @@ When `meta.engine == "blender"`, you have **100% access to native Blender capabi
 - **Real Animations Unlocked:** Use `keyframe_insert`, **Shape Keys** (e.g. Euler-Bernoulli beam deflection), **Modifiers** (Array, Boolean, Displace, Bevel, Solidify), **Drivers**, **Armatures**, **Geometry Nodes**, **Rigid Body Physics**, and procedural `bmesh` micro-geometry freely. Never fake physics or motion with static boxes or 2D hacks.
 - **Cross-Version Safety:** Keep `bpy.app.version` checks strictly inside `sdk/mograph/blender/compat.py` (never in `world.py`), so projects run identically on headless Linux Blender 3.4 and Windows Blender 5.2+ LTS (with automatic OptiX / OpenImageDenoiser on Blender 4.0+).
 
-## Mandatory 2-Phase Photorealism Craft Loop (Read `SKILLS/09-blender-photorealism-craft.md`!)
+## Mandatory 2-Phase Photorealism Craft Loop (Read `SKILLS/09-blender-photorealism-craft.md`, `SKILLS/10-rigging-deform-cinema.md`!)
 Never rush or dump an entire complex scene in one blind pass. Build **one hero asset at a time** (Foundation/Structure → Envelope/Walls → Openings → Roof/Details) using this exact 2-phase discipline:
 1. **Phase A — Vision-to-Parametric-Blueprint (`projects/<id>/blueprints/blueprint_<asset>.md`):**
    - Before writing a single line of 3D code, inspect the reference image and all 4-view orthographic layers.
@@ -29,7 +29,7 @@ Never rush or dump an entire complex scene in one blind pass. Build **one hero a
 ## The workflow for 3D explainers
 1. `PYTHONPATH=sdk python3 -m mograph.film new <id> --engine blender` (or `--engine three`)
 2. Fill `beats` and `subs` from narration.         `SKILLS/01-story.md`
-3. Author `blueprints/blueprint_<asset>.md` & build assets step-by-step. `SKILLS/09-blender-photorealism-craft.md`, `SKILLS/02-blocks.md`
+3. Author `blueprints/blueprint_<asset>.md` & build assets step-by-step. `SKILLS/09-blender-photorealism-craft.md`, `SKILLS/10-rigging-deform-cinema.md`, `SKILLS/02-blocks.md`
 4. Give each beat clean, calm shot choreography.   `SKILLS/03-shots.md`
 5. Add real Blender keyframes, Shape Keys, or `cues` so something always moves purposefully. `SKILLS/04-motion.md`
 6. `PYTHONPATH=sdk python3 -m mograph.film doctor projects/<id>` — fix every error using its `fix` text.
@@ -42,7 +42,7 @@ Never rush or dump an entire complex scene in one blind pass. Build **one hero a
 ## Finding tools & visual taste
 - Never open `sdk/TOOLS_INDEX.md` in full. Search it via: `PYTHONPATH=sdk python3 -m mograph.tools find "<query>"`
 - Visual DNA & taste laws: `docs/TASTE.md`
-- Broadcast Blender Photorealism Playbook: `SKILLS/09-blender-photorealism-craft.md`
+- Broadcast Blender Photorealism Playbook: `SKILLS/09-blender-photorealism-craft.md`, `SKILLS/10-rigging-deform-cinema.md`
 - Talking-head / 2D footage editing: see `AGENT_INDEX.md`
 
 ## Editable vs locked paths

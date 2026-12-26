@@ -60,3 +60,6 @@ Step 5: animate blocks and sub-parts (`<block_id>.<tag>`) in `film.json` → `cu
 ```bash
 PYTHONPATH=sdk python3 -m mograph.film doctor projects/<id> --level 1
 ```
+
+## Organic Deformation, Rigging & Mechanical Kinematics
+- For swaying towers, bending beams, pits/terrain, and telescoping pistons/cables, use Armatures, Lattice/SimpleDeform, Shape Keys, and `STRETCH_TO`/`DAMPED_TRACK` constraints — see `SKILLS/10-rigging-deform-cinema.md`.

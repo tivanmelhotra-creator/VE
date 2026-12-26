@@ -60,3 +60,5 @@ Follow `SKILLS/09-blender-photorealism-craft.md` (never rush after one distant r
 
 ## Mandatory pre-package visual check (even for `engine: blender`)
 Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Blender 2×2 composites or Three.js (`ortho-sheet`, `match-refs`, `sheet`) so zero shots are blocked by columns or misoriented. (`ortho-sheet` renders frame 0; cues at `t > 0` stay hidden unless visible at `t=0`.)
+
+- **Multi-Frame Transition Check:** Always inspect `start`, `mid`, and `end` frames of every animated beat (preserve rest `obj.location`, keep plinths grounded at `Z=0`, zero detached rigs or floating rubble — see `SKILLS/10-rigging-deform-cinema.md`).
