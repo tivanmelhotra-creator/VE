@@ -1,4 +1,4 @@
-"""Pure-Python camera solver for a 9:16 frame (no bpy, no NumPy).
+"""Pure-Python multi-aspect camera solver (16:9, 9:16, 1:1, custom; no bpy, no NumPy).
 
 World: Z up, metres, street side at -Y.  Azimuth 0 looks at the -Y face, positive turns towards +X."""
 import math
@@ -88,12 +88,13 @@ def corners(box):
     lo, hi = box
     return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
 
-def solve(points, az, el, lens):
+def solve(points, az, el, lens, aspect=None):
     """Closest camera at (az, el) that keeps every point inside SAFE (vertical lens shift applied)."""
     el = min(el, MAX_ELEVATION)
     right, up, fwd = basis(az, el)
     tan_v = SENSOR_H / 2 / lens
-    kx = tan_v * ASPECT * (SAFE['right'] - SAFE['left'])
+    asp = ASPECT if aspect is None else float(aspect)
+    kx = tan_v * asp * (SAFE['right'] - SAFE['left'])
     ky = tan_v * (SAFE['bottom'] - SAFE['top'])
     centre = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
     # coordinates in the camera basis, relative to the first centroid; only the centre offset changes
@@ -111,7 +112,7 @@ def solve(points, az, el, lens):
     loc = add(add(add(centre, right, cx), up, cy), fwd, -dist)
     return Pose(loc, quaternion(right, up, fwd), float(lens), right, up, fwd)
 
-def reframe(pose, points, frame):
+def reframe(pose, points, frame, aspect=None):
     """Deliberate composition on top of the solved framing, e.g. to copy a reference image.
 
     frame = [zoom, x, y].  zoom crops like a longer lens (the viewpoint does not move); x / y shift
@@ -122,18 +123,21 @@ def reframe(pose, points, frame):
     depth = dot(sub(centre, pose.loc), pose.fwd)
     lens = pose.lens * zoom
     height = depth * SENSOR_H / lens
-    loc = add(add(pose.loc, pose.right, -x * height * ASPECT), pose.up, y * height)
+    asp = ASPECT if aspect is None else float(aspect)
+    loc = add(add(pose.loc, pose.right, -x * height * asp), pose.up, y * height)
     return Pose(loc, pose.quat, lens, pose.right, pose.up, pose.fwd)
 
-def project(pose, p):
+def project(pose, p, size=None):
     """(x, y, depth) in 1080x1920 pixels from the top-left; matches world_to_camera_view."""
     d = sub(p, pose.loc)
     depth = dot(d, pose.fwd)
     tan_v = SENSOR_H / 2 / pose.lens
     z = depth if abs(depth) > 1e-9 else 1e-9
-    nx = 0.5 + dot(d, pose.right) / z / (2 * tan_v * ASPECT)
+    w, h = (WIDTH, HEIGHT) if size is None else (int(size[0]), int(size[1]))
+    asp = w / h
+    nx = 0.5 + dot(d, pose.right) / z / (2 * tan_v * asp)
     ny = 0.5 + dot(d, pose.up) / z / (2 * tan_v) - SHIFT_Y     # from the bottom
-    return (nx * WIDTH, (1 - ny) * HEIGHT, depth)
+    return (nx * w, (1 - ny) * h, depth)
 
 def focal_px(lens):
     return HEIGHT * lens / SENSOR_H
@@ -157,15 +161,18 @@ def shot_view(shot, u):
         return az, el, corners(box)
     return az, el, shot['points']
 
-def shot_pose(shot, frame):
+def shot_pose(shot, frame, aspect=None):
     u = (frame - shot['f0']) / max(1, shot['f1'] - 1 - shot['f0'])
     az, el, points = shot_view(shot, u)
-    pose = solve(points, az, el, shot['lens'])
-    return reframe(pose, points, shot['frame']) if shot.get('frame') else pose
+    asp = shot.get('aspect', ASPECT) if aspect is None else float(aspect)
+    pose = solve(points, az, el, shot['lens'], aspect=asp)
+    return reframe(pose, points, shot['frame'], aspect=asp) if shot.get('frame') else pose
 
 def resolve_shots(film):
     """Shots with grammar defaults, frames and the points to frame."""
     fps, total = film['meta']['fps'], timing.frame_count(film['meta']['duration'], film['meta']['fps'])
+    sz = film['meta'].get('size') or [WIDTH, HEIGHT]
+    film_aspect = float(sz[0]) / float(sz[1])
     targets = film.get('targets', {})
     out = []
     for raw in film['shots']:
@@ -173,7 +180,7 @@ def resolve_shots(film):
         shot = {'id': raw['id'], 't0': float(raw['t0']), 't1': float(raw['t1']), 'grammar': raw['grammar'],
                 'class': cls, 'az': list(raw.get('az', az)), 'el': list(raw.get('el', el)),
                 'lens': raw.get('lens', lens), 'hide': list(raw.get('hide', [])), 'slide': raw.get('slide'),
-                'frame': raw.get('frame'), 'ref_at': raw.get('ref_at', 0.5),
+                'frame': raw.get('frame'), 'ref_at': raw.get('ref_at', 0.5), 'aspect': film_aspect,
                 'f0': timing.frame_of(raw['t0'], fps), 'f1': total if raw['t1'] >= film['meta']['duration'] - 1e-6   # ceil, not rounded
                 else min(total, timing.frame_of(raw['t1'], fps))}
         points = []

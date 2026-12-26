@@ -201,19 +201,21 @@ class ANI06ExactDraftFps(unittest.TestCase):
 
 
 class ANI07MetaSizeValidation(unittest.TestCase):
-    def test_schema_rejects_non_1080x1920_size(self):
+    def test_schema_rejects_invalid_size(self):
         film = load_template()
-        film['meta']['size'] = [1920, 1080]
-        probs = schema.validate(film)
-        self.assertTrue(
-            any(p['where'] == 'meta.size' for p in probs),
-            f'Expected meta.size error for [1920, 1080], got: {probs}',
-        )
+        for bad in ([0, 1080], [1920, -10], [1081, 1920], [100, 100]):
+            film['meta']['size'] = bad
+            probs = schema.validate(film)
+            self.assertTrue(
+                any(p['where'] == 'meta.size' for p in probs),
+                f'Expected meta.size error for {bad}, got: {probs}',
+            )
 
-    def test_schema_accepts_1080x1920_or_omitted_size(self):
+    def test_schema_accepts_multi_aspect_or_omitted_size(self):
         film = load_template()
-        film['meta']['size'] = [1080, 1920]
-        self.assertEqual(schema.validate(film), [])
+        for ok in ([1080, 1920], [1920, 1080], [1280, 720], [1080, 1080]):
+            film['meta']['size'] = ok
+            self.assertEqual(schema.validate(film), [])
         del film['meta']['size']
         self.assertEqual(schema.validate(film), [])
 

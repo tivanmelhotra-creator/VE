@@ -37,43 +37,26 @@ PYTHONPATH=sdk python3 -m mograph.film sheet projects/<id> --modes draft,turbo
 
 ## Reference matching loop (required when the user gave reference images)
 **Unsure what to do? Run `python3 -m mograph.film next projects/<id>` and do the one line it prints. Repeat.**
-
-First get the camera and sizes from the picture — never guess them:
 1. `python3 -m mograph.film ref-points projects/<id>` writes `build/ref_points/grid_<shot>.jpg` and `assets/refs/points.json`.
-2. Mark 8+ block corners you can see (`"at": "tower.front_left_top"`, `"ref": [u, v]`), top and base, two depths.
-   In a close-up use floor lines: `tower.front_right_down0` (roof deck), `..._down1`, `..._down2`, on two corners.
-3. `ref-points projects/<id> --sizes <best shot> --apply` solves block sizes, camera, light and backdrop.
-   Exit 2 = a point is wrong; it names which. `--unwrap tower.right` gives a flat facade to read bays and floors.
+2. Mark 8+ visible block corners (`"at": "tower.front_left_top"`, `"ref": [u, v]`), top/base & two depths (in close-ups use `..._down0`/`_down1`/`_down2`).
+3. `ref-points projects/<id> --sizes <best shot> --apply` solves block sizes, camera, light & backdrop (exit 2 = wrong point; `--unwrap tower.right` flattens a facade).
+4. `PYTHONPATH=sdk python3 -m mograph.film match-refs projects/<id> --fit-camera --apply` (first run), then without flags. Exit: 0 PASS, 2 REVISE, 3 STALLED.
+5. Open every `build/ref_diff/pair_<shot>.jpg` (reference, render, overlay with numbered hotspots).
+6. In `assets/refs/checklist.json` list 8+ features **seen in the reference** (massing, openings, structure, edges, materials, textures):
+   `{"name": "deck access door", "weight": 2, "critical": true, "status": "missing", "note": "...", "render_sha": "<sha>"}`
+7. `status`: `match`, `partial`, `missing`, or `ref_error` (physically illogical ref only, ≤10% weight). Fix `world.blocks`, re-run, re-judge (new render expires verdicts).
+8. PASS = fidelity ≥ 90, every critical feature `match`, 0 ARCH errors, pixel score ≥ 65, and all strong reference colour families present. STALLED = stop and show the user.
+9. The feature list locks at 8 entries (`assets/refs/inventory.lock.json`): add freely, never remove or lower weight.
+Notes: low-angle fit goes down to -45° (hide plinth); `rc_building.balcony_faces` limits balconies; a `match` under `region_bar` (45–65) counts as `partial`; mask busy backgrounds with `<ref>.mask.png`.
 
-Then judge the render:
-`PYTHONPATH=sdk python3 -m mograph.film match-refs projects/<id> --fit-camera --apply` (first run), then without the two flags.
-`--fit-camera` rewrites `az`/`el`/`lens` of the matched shots. Exit code: 0 PASS, 2 REVISE, 3 STALLED.
-
-1. Open every `build/ref_diff/pair_<shot>.jpg`: reference, render, overlay with numbered hotspots.
-2. In `assets/refs/checklist.json` list at least 8 features **seen in the reference** (massing, openings, structure,
-   edges, materials, textures). Inventory the reference first, not your render.
-   `{"name": "deck access door", "weight": 2, "critical": true, "status": "missing", "note": "...", "render_sha": "<sha from report>"}`
-3. `status`: `match`, `partial`, `missing`, or `ref_error`. `ref_error` is only for parts of the reference that are
-   physically or architecturally illogical; say why in `note` and build the correct version. Limit: 10% of weight.
-4. Fix `world.blocks`, run again, re-judge. A changed render expires all verdicts.
-5. PASS = fidelity ≥ 90, every critical feature `match`, no ARCH errors, pixel score ≥ 65, and every strong colour
-   family of the reference (red, warm, cool) found in the render. STALLED = stop and show the user.
-6. The feature list locks once it has 8 entries (`assets/refs/inventory.lock.json`): you may add features, never
-   remove them or lower their weight. Only the user may delete the lock.
-
-Matching notes: the fit also tries low-angle views (elevation down to -45°); hide the plinth in such a shot.
-For a close-up reference, give the shot a small target around that detail first. `rc_building.balcony_faces`
-limits balconies to the faces that have them in the reference.
-
-A `match` whose box scores under the shot's `region_bar` counts as `partial`: the bar is 45, up to 65 when other
-boxes of the shot score far higher. It catches only gross misses, so still compare every close-up yourself.
-
-The pixel score only locates differences: a render missing a whole pool can still score about 90.
-A busy photo background can be masked by hand with `<ref name>.mask.png` (white = subject).
+## Blueprint-First & 2×2 Wide + Macro Self-Critique Loop (Mandatory)
+Follow `SKILLS/09-blender-photorealism-craft.md` (never rush after one distant render):
+- **Phase A (Blueprint `.md`):** Measure the reference into `blueprints/blueprint_<asset>.md` (dimensions, bays, quoins/cornices, rebar, rubble, palette) before coding.
+- **Phase B (2×2 Wide + Macro Audit & 2K PBR):** Render a `2×2` sheet (`Wide Ref`, `Wide Render`, `Macro 1`, `Macro 2` on corners/cracks/rubble/rebar), inspect it yourself, and loop until zero visible flaws remain. Autonomously upgrade any low-res (`512px`) or mismatched texture to `2K` seamless reference-matched 4-map PBR via `L.pbr_material_4map(...)`.
 
 ## Orthographic 5-view blueprint & structural safety gate (BLOCKING)
 - Run `PYTHONPATH=sdk python3 -m mograph.film ortho-sheet projects/<id> --ref ortho_ref.png` and verify ALL 5 panels (`FRONT/RIGHT/BACK/LEFT/TOP`) match floor count, bays, symmetry, continuous safety railings, and underneath load-bearing supports before perspective shots.
 - Reject any scene where a heavy span lacks credible underneath support, accessible roof/deck edges lack safety railings, or materials look smooth/soapy instead of full-scale architectural textures.
+
 ## Mandatory pre-package visual check (even for `engine: blender`)
-Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Three.js (`ortho-sheet`, `match-refs`, and `sheet`) so zero shots are blocked by columns or misoriented.
-- Note: `ortho-sheet` renders frame 0; blocks with `assemble`/`draw` cues at `t > 0` are hidden at frame 0 unless shown at `t=0`.
+Never package a Blender Windows ZIP blind. Before `film package`, visually verify framing, close-ups, and arrows via Blender 2×2 composites or Three.js (`ortho-sheet`, `match-refs`, `sheet`) so zero shots are blocked by columns or misoriented. (`ortho-sheet` renders frame 0; cues at `t > 0` stay hidden unless visible at `t=0`.)

@@ -327,7 +327,7 @@ def export_studio(job, module, scene, force=False):
 
 
 def prepare_render(job, scene):
-    L.configure(scene, job.args.mode, job.args.cpu_ok)
+    L.configure(scene, job.args.mode, job.args.cpu_ok, target_size=job.meta.get('size'))
     if job.args.size:
         scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in job.args.size.split('x'))
     print(f'[VE] render objects: {speed.batch_static(scene)}', flush=True)
