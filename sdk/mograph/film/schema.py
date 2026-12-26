@@ -232,7 +232,7 @@ def times(film, words=None):
     return out, found
 
 def lint_world(source):
-    """world.module has full native Blender modeling & animation freedom (keyframes, shape keys, modifiers); keep bpy.app.version in compat.py."""
+    """world.module has full native Blender modeling & animation freedom (keyframes, shape keys, modifiers); keep Blender version checks in compat.py."""
     found = []
     for number, line in enumerate(source.splitlines(), 1):
         code = line.split('#')[0]
