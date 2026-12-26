@@ -6,13 +6,21 @@ urllib/json + bpy when inside Blender).
 
 Capabilities:
 - Search & cache CC0 textures, HDRIs, and photogrammetry 3D models from Poly Haven
+- Resumable HTTP Range downloads with automatic retry & `curl -C -` fallback for large HDRIs/maps
 - Build World-Box Triplanar PBR shaders (zero UV stretching, real-world meter scale, img.pack())
+  including `albedo_mode="normal_roughness_only"` to prevent plaid/color leakage on solid fabrics
+  and Blender 3.4/4.x/5.2+ compatible Subsurface Scattering controls
 - Configure studio/outdoor HDRI worlds with rotation, strength, saturation & Is-Camera-Ray split
 """
 from __future__ import annotations
 
+import http.client
 import json
 import math
+import shutil
+import subprocess
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -28,16 +36,92 @@ def _get_json(url: str, timeout: float = 20.0) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _download_file(url: str, dest: Path, timeout: float = 45.0) -> Path:
+def _download_with_curl(url: str, part_path: Path, timeout: float = 90.0) -> bool:
+    """Fallback resumable download using system `curl -C -` when urllib streams are truncated."""
+    curl_bin = shutil.which("curl")
+    if not curl_bin:
+        return False
+    cmd = [
+        curl_bin,
+        "-fsSL",
+        "-C", "-",
+        "--retry", "3",
+        "--retry-delay", "1",
+        "-A", USER_AGENT,
+        "-o", str(part_path),
+        url,
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
+    return res.returncode == 0 and part_path.is_file() and part_path.stat().st_size > 256
+
+
+def _download_file(
+    url: str,
+    dest: Path,
+    timeout: float = 45.0,
+    max_retries: int = 4,
+    chunk_size: int = 262_144,
+    min_valid_bytes: int = 256,
+) -> Path:
+    """Download a file with HTTP Range resume retries and automatic `curl -C -` fallback."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.is_file() and dest.stat().st_size > 256:
+    if dest.is_file() and dest.stat().st_size > min_valid_bytes:
         return dest
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        tmp.write_bytes(resp.read())
-    tmp.replace(dest)
-    return dest
+    expected_total: int | None = None
+    last_err: Exception | None = None
+
+    for attempt in range(max(1, int(max_retries))):
+        existing = tmp.stat().st_size if tmp.is_file() else 0
+        headers = {"User-Agent": USER_AGENT}
+        if existing > 0:
+            headers["Range"] = f"bytes={existing}-"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = getattr(resp, "status", 200)
+                cl_header = resp.headers.get("Content-Length")
+                content_len = int(cl_header) if cl_header and cl_header.isdigit() else None
+
+                if status == 206 and existing > 0:
+                    mode = "ab"
+                    if content_len is not None:
+                        expected_total = existing + content_len
+                else:
+                    mode = "wb"
+                    existing = 0
+                    if content_len is not None:
+                        expected_total = content_len
+
+                with tmp.open(mode) as fh:
+                    while True:
+                        chunk = resp.read(chunk_size)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+
+            got = tmp.stat().st_size if tmp.is_file() else 0
+            if got > min_valid_bytes and (expected_total is None or got >= expected_total):
+                tmp.replace(dest)
+                return dest
+            last_err = IOError(f"Truncated download ({got}/{expected_total} bytes) for {url}")
+        except (
+            http.client.IncompleteRead,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+        ) as exc:
+            last_err = exc
+            if attempt < max_retries - 1:
+                time.sleep(0.4 * (attempt + 1))
+
+    # Final resumable fallback via system curl -C -
+    if _download_with_curl(url, tmp, timeout=max(60.0, float(timeout) * 2.0)):
+        tmp.replace(dest)
+        return dest
+
+    raise RuntimeError(f"Failed to download {url} after {max_retries} attempts: {last_err}")
 
 
 def search_polyhaven(
@@ -92,8 +176,17 @@ def _pick_url(map_entry: dict, res: str, preferred_exts: tuple[str, ...] = ("png
     return None
 
 
-def fetch_polyhaven_texture(asset_id: str, out_dir: str | Path, res: str = "2k") -> dict[str, Path]:
-    """Download CC0 PBR texture maps (albedo, normal, roughness, height/disp) from Poly Haven."""
+def fetch_polyhaven_texture(
+    asset_id: str,
+    out_dir: str | Path,
+    res: str = "2k",
+    include_albedo: bool = True,
+) -> dict[str, Path]:
+    """Download CC0 PBR texture maps (albedo, normal, roughness, height/disp, ao) from Poly Haven.
+
+    Set `include_albedo=False` when pairing with `albedo_mode="normal_roughness_only"` to skip
+    downloading unneeded color maps.
+    """
     files_meta = _get_json(f"{API_BASE}/files/{urllib.parse.quote(asset_id)}")
     dest_dir = Path(out_dir) / asset_id
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -105,6 +198,9 @@ def fetch_polyhaven_texture(asset_id: str, out_dir: str | Path, res: str = "2k")
         "height": ("Displacement", "disp", "bump"),
         "ao": ("AO", "ao"),
     }
+    if not include_albedo:
+        channel_candidates.pop("albedo", None)
+
     downloaded: dict[str, Path] = {}
     for canonical, keys in channel_candidates.items():
         for k in keys:
@@ -164,9 +260,27 @@ def build_world_box_material(
     tint_fac: float = 0.0,
     ao_fac: float = 0.35,
     metallic: float = 0.0,
+    albedo_mode: str = "texture",
+    base_color_rgba: tuple[float, float, float, float] | None = None,
+    color_variation: float = 0.0,
+    subsurface_weight: float = 0.0,
+    subsurface_scale: float = 0.008,
+    subsurface_color_rgba: tuple[float, float, float, float] | None = None,
 ):
-    """Create a World-Box Triplanar PBR Blender shader (zero UV stretching, real-world meter scale)."""
+    """Create a World-Box Triplanar PBR Blender shader (zero UV stretching, real-world meter scale).
+
+    `albedo_mode` options:
+    - `"texture"` (default): uses Poly Haven albedo map + optional `tint_rgba`/`tint_fac`.
+    - `"desaturated_tint"`: strips color cast from Poly Haven albedo via HSV (Sat=0) before tinting.
+    - `"normal_roughness_only"` (or `"procedural"`): ignores Poly Haven albedo completely (preventing
+      plaid/stripe leakage on solid fabrics/clay) and drives Base Color from `base_color_rgba`
+      (or `tint_rgba`) while preserving 100% of Poly Haven's real CC0 Normal/Roughness/Height maps.
+    """
     import bpy
+
+    mode = str(albedo_mode).strip().lower()
+    if mode not in {"texture", "desaturated_tint", "normal_roughness_only", "procedural"}:
+        raise ValueError(f"Unsupported albedo_mode: {albedo_mode!r}")
 
     mat = bpy.data.materials.new(name)
     if hasattr(mat, "use_nodes"):
@@ -202,16 +316,54 @@ def build_world_box_material(
         nt.links.new(mp.outputs["Vector"], node.inputs["Vector"])
         return node
 
-    tex_a = _box_tex("albedo", "sRGB")
-    if tex_a is not None:
-        col_sock = tex_a.outputs["Color"]
-        if tint_rgba is not None and tint_fac > 0.0:
-            mix = nt.nodes.new("ShaderNodeMixRGB")
-            mix.blend_type = "MULTIPLY"
-            mix.inputs["Fac"].default_value = float(tint_fac)
-            mix.inputs["Color2"].default_value = tint_rgba
-            nt.links.new(col_sock, mix.inputs["Color1"])
-            col_sock = mix.outputs["Color"]
+    col_sock = None
+    solid_col = base_color_rgba or tint_rgba or (0.8, 0.8, 0.8, 1.0)
+
+    if mode in {"normal_roughness_only", "procedural"}:
+        rgb_node = nt.nodes.new("ShaderNodeRGB")
+        rgb_node.outputs["Color"].default_value = solid_col
+        col_sock = rgb_node.outputs["Color"]
+
+        if color_variation > 0.0:
+            noise = nt.nodes.new("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value = 12.0
+            noise.inputs["Detail"].default_value = 4.0
+            nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+
+            mr_v = nt.nodes.new("ShaderNodeMapRange")
+            mr_v.clamp = True
+            v_delta = min(0.35, float(color_variation))
+            mr_v.inputs["To Min"].default_value = 1.0 - v_delta
+            mr_v.inputs["To Max"].default_value = 1.0 + v_delta
+            nt.links.new(noise.outputs["Fac"], mr_v.inputs["Value"])
+
+            hsv_v = nt.nodes.new("ShaderNodeHueSaturation")
+            nt.links.new(col_sock, hsv_v.inputs["Color"])
+            nt.links.new(mr_v.outputs["Result"], hsv_v.inputs["Value"])
+            col_sock = hsv_v.outputs["Color"]
+    else:
+        tex_a = _box_tex("albedo", "sRGB")
+        if tex_a is not None:
+            col_sock = tex_a.outputs["Color"]
+            if mode == "desaturated_tint":
+                hsv_d = nt.nodes.new("ShaderNodeHueSaturation")
+                hsv_d.inputs["Saturation"].default_value = 0.0
+                hsv_d.inputs["Value"].default_value = 1.0
+                nt.links.new(col_sock, hsv_d.inputs["Color"])
+                col_sock = hsv_d.outputs["Color"]
+            if tint_rgba is not None and (tint_fac > 0.0 or mode == "desaturated_tint"):
+                mix = nt.nodes.new("ShaderNodeMixRGB")
+                mix.blend_type = "MULTIPLY"
+                mix.inputs["Fac"].default_value = float(tint_fac if tint_fac > 0.0 else 1.0)
+                mix.inputs["Color2"].default_value = tint_rgba
+                nt.links.new(col_sock, mix.inputs["Color1"])
+                col_sock = mix.outputs["Color"]
+        elif base_color_rgba is not None:
+            rgb_node = nt.nodes.new("ShaderNodeRGB")
+            rgb_node.outputs["Color"].default_value = base_color_rgba
+            col_sock = rgb_node.outputs["Color"]
+
+    if col_sock is not None:
         if ao_fac > 0.0:
             ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
             ao.samples = 8
@@ -224,6 +376,18 @@ def build_world_box_material(
             nt.links.new(ao.outputs["AO"], aomix.inputs["Color2"])
             col_sock = aomix.outputs["Color"]
         nt.links.new(col_sock, bsdf.inputs["Base Color"])
+
+    # Blender 3.4 / 4.x / 5.2+ compatible Subsurface Scattering setup
+    if subsurface_weight > 0.0:
+        sss_col = subsurface_color_rgba or solid_col
+        if "Subsurface Weight" in bsdf.inputs:
+            bsdf.inputs["Subsurface Weight"].default_value = float(subsurface_weight)
+        elif "Subsurface" in bsdf.inputs:
+            bsdf.inputs["Subsurface"].default_value = float(subsurface_weight)
+        if "Subsurface Scale" in bsdf.inputs:
+            bsdf.inputs["Subsurface Scale"].default_value = float(subsurface_scale)
+        if "Subsurface Color" in bsdf.inputs:
+            bsdf.inputs["Subsurface Color"].default_value = sss_col
 
     tex_r = _box_tex("roughness", "Non-Color")
     if tex_r is not None:
@@ -259,6 +423,24 @@ def build_world_box_material(
         nt.links.new(norm_sock, bsdf.inputs["Normal"])
 
     return mat
+
+
+def build_normal_only_world_box_material(
+    name: str,
+    map_paths: dict[str, str | Path],
+    base_color_rgba: tuple[float, float, float, float],
+    **kwargs,
+):
+    """Convenience wrapper building a clean solid-color shader with Poly Haven Normal/Roughness/Height maps."""
+    kwargs.pop("albedo_mode", None)
+    kwargs.pop("base_color_rgba", None)
+    return build_world_box_material(
+        name=name,
+        map_paths=map_paths,
+        albedo_mode="normal_roughness_only",
+        base_color_rgba=base_color_rgba,
+        **kwargs,
+    )
 
 
 def setup_polyhaven_hdri_world(
