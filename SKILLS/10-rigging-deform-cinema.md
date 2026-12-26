@@ -23,3 +23,9 @@ Never limit 3D explainers to rigid boxes or static camera orbits. Use Blender's 
 - **Zero external pip/CLI dependencies:** Use native `bpy.data.images` + `numpy` for contact sheets (never import `PIL` inside Blender) and **Blender's built-in VSE FFmpeg H.264/AAC encoder** to mux PNG frames + audio MP3 automatically (never depend on external `ffmpeg.exe`).
 - **Live Terminal Progress + ETA:** Suppress noisy per-sample stdout and print `[Frame X/N | XX.X% | X.XXs/f | Elapsed | ETA]` after every frame.
 - **Single Interactive `RUN_RENDER.bat`:** Deliver ONE pure 7-bit ASCII, strict Windows `CRLF` (`\r\n`) launcher (no UTF-8 em-dashes, no unescaped `&`) prompting step-by-step: Mode (Preview / Draft / Final / `.blend` / Encode Existing PNGs→MP4) → Engine (Cycles GPU OPTIX/CUDA+OIDN vs EEVEE Raytraced) → Resolution (`720p`/`1080p`/`4K`), with resume-safe frame skipping.
+
+## 6. Built-In Reusable SDK Modules (Use Instead of Reinventing)
+- **`mograph.blender.rig_deform`**: `create_organic_terrain_or_pit`, `apply_lattice_deform`, `rig_flexural_sway_armature`, `animate_flexural_sway`, `add_flexural_bend_modifier`, `rig_tension_cable`, `rig_telescoping_damper`, `setup_shadow_catcher_studio`, `make_thin_arch_glass`, `make_animated_load_arrow`, `make_wind_streamline`.
+- **`mograph.blender.pbr_synth`**: `derive_pbr_maps` (2K Albedo → Watermark Patch + Seamless Tile + Multi-Scale/DeepBump Normal + Calibrated Matte Roughness + Height + AO, or direct pass-through of image-gen Normal/Roughness/Height maps).
+- **`mograph.film.fidelity_audit`**: `audit_render_vs_ref` (Gaussian Color SSIM + Worst-Window Localizer + Silhouette IoU + Edge/Color Parity + 3-panel Visual Defect Heatmap PNG) & `audit_multiframe_sequence` (Start/Mid/End blank/flicker/freeze check).
+- **`mograph.blender.render_progress`**: `configure_cycles_gpu`, `render_animation_with_eta`, `mux_frames_to_mp4_vse`, `write_ascii_crlf_bat`.
