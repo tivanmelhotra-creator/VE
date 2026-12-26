@@ -917,7 +917,7 @@ def studio(backdrop='#f3f0e9', floor_z=-0.46, look=None):
             try:
                 scene.view_settings.view_transform = vt
                 break
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RuntimeError):
                 continue
     else:
         scene.view_settings.view_transform = 'Standard'
@@ -939,7 +939,7 @@ def pick_device(scene, cpu_ok=False):
             try:
                 prefs.compute_device_type = kind
                 devices = list(prefs.get_devices_for_type(kind))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RuntimeError):
                 continue
             if not devices:
                 continue
@@ -962,7 +962,7 @@ def set_denoiser(scene, device):
             scene.cycles.denoiser = name
             scene.cycles.use_denoising = True
             return name
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RuntimeError):
             continue
     scene.cycles.use_denoising = False
     return 'none'
@@ -970,7 +970,7 @@ def set_denoiser(scene, device):
 
 MODES = {
     'draft': {'engine': 'WORKBENCH', 'w': 360, 'h': 640, 'out': (540, 960), 'step': 2, 'samples': 0},
-    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 12},
+    'turbo': {'engine': 'EEVEE', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24, 'raytracing': True, 'fill_shadows': True},
     'eevee_hd': {'engine': 'EEVEE', 'w': 1080, 'h': 1920, 'out': (1080, 1920), 'step': 1, 'samples': 48,
                  'raytracing': True, 'fill_shadows': True, 'transparent_shadows': True},
     'fast': {'engine': 'CYCLES', 'w': 720, 'h': 1280, 'out': (720, 1280), 'step': 1, 'samples': 24},
@@ -1003,10 +1003,25 @@ def eevee_settings(scene, samples, raytracing=False, fill_shadows=False, transpa
             compat.set_if(mat, blend_method='HASHED', shadow_method='NONE')
 
 
-def configure(scene, mode, cpu_ok=False):
+def _scaled_size(mode, target_size):
+    cfg = MODES[mode]
+    if not target_size or len(target_size) != 2:
+        return cfg['w'], cfg['h']
+    tw, th = int(target_size[0]), int(target_size[1])
+    if mode in ('final', 'eevee_hd'):
+        return tw, th
+    short_target = {'draft': 360, 'smoke': 180, 'turbo': 720, 'fast': 720}.get(mode, min(tw, th))
+    scale = min(1.0, short_target / max(1, min(tw, th)))
+    w = max(2, int(round(tw * scale / 2.0)) * 2)
+    h = max(2, int(round(th * scale / 2.0)) * 2)
+    return w, h
+
+
+def configure(scene, mode, cpu_ok=False, target_size=None):
     cfg = MODES[mode]
     r = scene.render
-    r.resolution_x, r.resolution_y, r.resolution_percentage = cfg['w'], cfg['h'], 100
+    rw, rh = _scaled_size(mode, target_size)
+    r.resolution_x, r.resolution_y, r.resolution_percentage = rw, rh, 100
     compat.output_format(r, 'PNG')
     r.use_sequencer = False
     device = 'GPU-raster'
@@ -1029,7 +1044,7 @@ def configure(scene, mode, cpu_ok=False):
         scene.cycles.transparent_max_bounces = 24
         r.use_persistent_data = True
         print(f'[VE] denoiser: {set_denoiser(scene, device)}')
-    print(f"[VE] mode={mode} engine={r.engine} device={device} {cfg['w']}x{cfg['h']}", flush=True)
+    print(f"[VE] mode={mode} engine={r.engine} device={device} {rw}x{rh}", flush=True)
     return device
 
 
@@ -1060,3 +1075,135 @@ def editorial_highlight_material(name, role='neutral', ao=0.25):
     """90% neutral architectural concrete + 10% saturated accent hierarchy (gold/cyan/red/green)."""
     col, rough, metal, emit = EDITORIAL_ACCENTS.get(role, EDITORIAL_ACCENTS['neutral'])
     return material(name, col, rough=rough, metal=metal, noise=0.06 if role == 'neutral' else 0.02, ao=ao, emit=emit)
+
+
+def pbr_material_4map(name, tex_dir, stem, r_min=0.78, r_max=0.94, spec=0.10, metallic=0.0,
+                      normal_strength=0.85, bump_strength=0.30, bump_dist=0.025,
+                      tint=None, tint_fac=0.35, ao_fac=0.45, ao_dist=1.25, weather_fac=0.14):
+    """Broadcast 4-Map PBR shader: Albedo + Clamped Matte Roughness + Normal + Height/Bump
+    + Macro Weathering Noise + Physical AO Crevice Darkening + automatic img.pack()."""
+    from pathlib import Path
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    bsdf.inputs['Metallic'].default_value = metallic
+    if 'Specular IOR Level' in bsdf.inputs:
+        bsdf.inputs['Specular IOR Level'].default_value = spec
+    elif 'Specular' in bsdf.inputs:
+        bsdf.inputs['Specular'].default_value = spec
+    nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    tdir = Path(tex_dir)
+
+    def _load(suffix, colorspace):
+        fp = tdir / f'{stem}_{suffix}.png'
+        if not fp.is_file():
+            return None
+        img = bpy.data.images.load(str(fp), check_existing=True)
+        try:
+            img.colorspace_settings.name = colorspace
+        except Exception:
+            pass
+        try:
+            img.pack()
+        except Exception:
+            pass
+        return img
+
+    col_sock = None
+    alb_img = _load('albedo', 'sRGB')
+    if alb_img:
+        tex_a = nt.nodes.new('ShaderNodeTexImage')
+        tex_a.image = alb_img
+        nt.links.new(tc.outputs['UV'], tex_a.inputs['Vector'])
+        col_sock = tex_a.outputs['Color']
+        if tint is not None and tint_fac > 0.0:
+            mix = nt.nodes.new('ShaderNodeMixRGB')
+            mix.blend_type = 'MULTIPLY'
+            mix.inputs['Fac'].default_value = tint_fac
+            mix.inputs['Color2'].default_value = tint
+            nt.links.new(col_sock, mix.inputs['Color1'])
+            col_sock = mix.outputs['Color']
+
+        # Macro weathering noise (kills clean maquette/toy uniformity)
+        if weather_fac > 0.0:
+            noise = nt.nodes.new('ShaderNodeTexNoise')
+            noise.inputs['Scale'].default_value = 0.24
+            noise.inputs['Detail'].default_value = 7.0
+            noise.inputs['Roughness'].default_value = 0.65
+            nt.links.new(tc.outputs['Object'], noise.inputs['Vector'])
+            ramp = nt.nodes.new('ShaderNodeValToRGB')
+            ramp.color_ramp.elements[0].position = 0.28
+            ramp.color_ramp.elements[0].color = (0.76, 0.74, 0.71, 1.0)
+            ramp.color_ramp.elements[1].position = 0.76
+            ramp.color_ramp.elements[1].color = (1.03, 1.02, 1.00, 1.0)
+            nt.links.new(noise.outputs['Fac'], ramp.inputs['Fac'])
+            wmix = nt.nodes.new('ShaderNodeMixRGB')
+            wmix.blend_type = 'MULTIPLY'
+            wmix.inputs['Fac'].default_value = weather_fac
+            nt.links.new(col_sock, wmix.inputs['Color1'])
+            nt.links.new(ramp.outputs['Color'], wmix.inputs['Color2'])
+            col_sock = wmix.outputs['Color']
+
+        # Physical Ambient Occlusion crevice darkening
+        if ao_fac > 0.0:
+            ao = nt.nodes.new('ShaderNodeAmbientOcclusion')
+            ao.samples = 8
+            ao.inputs['Distance'].default_value = ao_dist
+            nt.links.new(col_sock, ao.inputs['Color'])
+            aomix = nt.nodes.new('ShaderNodeMixRGB')
+            aomix.blend_type = 'MULTIPLY'
+            aomix.inputs['Fac'].default_value = ao_fac
+            nt.links.new(col_sock, aomix.inputs['Color1'])
+            nt.links.new(ao.outputs['AO'], aomix.inputs['Color2'])
+            col_sock = aomix.outputs['Color']
+
+        nt.links.new(col_sock, bsdf.inputs['Base Color'])
+
+    # Clamped Roughness MapRange (prevents glossy plastic shine)
+    r_img = _load('roughness', 'Non-Color')
+    if r_img:
+        tex_r = nt.nodes.new('ShaderNodeTexImage')
+        tex_r.image = r_img
+        nt.links.new(tc.outputs['UV'], tex_r.inputs['Vector'])
+        mr = nt.nodes.new('ShaderNodeMapRange')
+        mr.clamp = True
+        mr.inputs['To Min'].default_value = r_min
+        mr.inputs['To Max'].default_value = r_max
+        nt.links.new(tex_r.outputs['Color'], mr.inputs['Value'])
+        nt.links.new(mr.outputs['Result'], bsdf.inputs['Roughness'])
+    else:
+        bsdf.inputs['Roughness'].default_value = 0.5 * (r_min + r_max)
+
+    # Normal + Height/Bump chain
+    norm_sock = None
+    n_img = _load('normal', 'Non-Color')
+    if n_img:
+        tex_n = nt.nodes.new('ShaderNodeTexImage')
+        tex_n.image = n_img
+        nt.links.new(tc.outputs['UV'], tex_n.inputs['Vector'])
+        nm = nt.nodes.new('ShaderNodeNormalMap')
+        nm.inputs['Strength'].default_value = normal_strength
+        nt.links.new(tex_n.outputs['Color'], nm.inputs['Color'])
+        norm_sock = nm.outputs['Normal']
+
+    h_img = _load('height', 'Non-Color')
+    if h_img and bump_strength > 0.0:
+        tex_h = nt.nodes.new('ShaderNodeTexImage')
+        tex_h.image = h_img
+        nt.links.new(tc.outputs['UV'], tex_h.inputs['Vector'])
+        bmp = nt.nodes.new('ShaderNodeBump')
+        bmp.inputs['Strength'].default_value = bump_strength
+        bmp.inputs['Distance'].default_value = bump_dist
+        nt.links.new(tex_h.outputs['Color'], bmp.inputs['Height'])
+        if norm_sock is not None:
+            nt.links.new(norm_sock, bmp.inputs['Normal'])
+        norm_sock = bmp.outputs['Normal']
+
+    if norm_sock is not None:
+        nt.links.new(norm_sock, bsdf.inputs['Normal'])
+    return mat

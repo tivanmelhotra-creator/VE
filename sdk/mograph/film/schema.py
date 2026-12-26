@@ -20,7 +20,7 @@ KEYS = {
     'annotations': ('lines', 'radius', 't'),
 }
 TONES = ('ink', 'red', 'teal', 'blue', 'amber')
-FORBIDDEN = ('keyframe_insert', 'cameras.new', 'bpy.app.version')
+FORBIDDEN = ('bpy.app.version',)
 
 # keys that look meaningful but that no engine draws
 NEVER_READ = {'count_up': ('from', 'to'), 'material_to': ('color',), 'play_clip': ('clip', 'speed'),
@@ -61,9 +61,13 @@ def validate(film):
         found.append(problem('meta.fps', f'unsupported fps {meta.get("fps")!r}', 'set meta.fps to 24, 30, or 60'))
     if 'size' in meta:
         sz = meta.get('size')
-        if not (isinstance(sz, list) and len(sz) == 2 and sz == [1080, 1920]):
-            found.append(problem('meta.size', f'unsupported size {sz!r} (only [1080, 1920] vertical is supported)',
-                                 'set meta.size to [1080, 1920]'))
+        valid_sz = (
+            isinstance(sz, list) and len(sz) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) and 320 <= v <= 7680 and v % 2 == 0 for v in sz)
+        )
+        if not valid_sz:
+            found.append(problem('meta.size', f'unsupported size {sz!r} (expected even [width, height] between 320 and 7680)',
+                                 'set meta.size to [1920, 1080], [1080, 1920], or [1080, 1080]'))
     for section in ('style', 'world'):
         if section in film:
             unknown(found, film[section], section, section)
@@ -228,7 +232,7 @@ def times(film, words=None):
     return out, found
 
 def lint_world(source):
-    """world.module may build geometry and register tags; it must not film, animate or branch on versions."""
+    """world.module has full native Blender modeling & animation freedom (keyframes, shape keys, modifiers); keep Blender version checks in compat.py."""
     found = []
     for number, line in enumerate(source.splitlines(), 1):
         code = line.split('#')[0]
