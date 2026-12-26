@@ -1,5 +1,11 @@
 # 09 — Broadcast Blender Photorealism & Craft Playbook
 
+
+## 0. Universal Reference Intelligence & 90/10 Fidelity Rule (Any 3D Subject)
+- Applies to **any** 3D subject (human, animal, vehicle/car, product, watch, furniture, or architecture). The agent itself decides whether the given image(s) suffice — never guess hidden sides or internal mechanics.
+- **Autonomous Multi-Tool Decomposition:** Use **web search** to verify real anatomy or internal parts, and **image generation** anchored to the input image to create **orthographic turnarounds**, **exploded-view part breakdowns**, and **close-up part sheets** whenever needed.
+- **90–100% Fidelity + 10% Scientific Discretion:** Replicate the reference 90–100% faithfully; use up to 10% discretion solely to correct anatomical, physical, or architectural impossibilities in the reference.
+
 This playbook captures every hard-won engineering & lookdev discipline required so a fresh agent with zero prior session context immediately produces photographic, reference-faithful 3D architectural and structural explainers in Blender 5.2 LTS.
 
 ## 1. Zero-Rush Asset-by-Asset Discipline
