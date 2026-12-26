@@ -49,3 +49,6 @@ Enabling `god_rays`, `heat_haze`, `motion_blur`, `grain`, and `caustics` on a cl
 PYTHONPATH=sdk python3 -m mograph.film render projects/<id> --mode draft --out out
 ```
 - Schema rule: `world.fx` options must be flat keys on each entry (never nested under `"params": {...}`), and `bloom` is a boolean (`true`/`false`).
+
+## Turnkey Zero-Dependency Windows Delivery
+- Use native Blender VSE FFmpeg (H.264+AAC) for MP4 muxing, `bpy`+`numpy` (no `PIL`), clean `[frame/total | % | s/f | ETA]` progress logging, and ONE pure-ASCII CRLF interactive `RUN_RENDER.bat` (`SKILLS/10-rigging-deform-cinema.md`).
