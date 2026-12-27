@@ -1326,7 +1326,8 @@ def physical_sky(
     bg.inputs["Strength"].default_value = float(strength)
     sky = nt.nodes.new("ShaderNodeTexSky")
     try:
-        sky.sky_type = "NISHITA"
+        _sky_enums = [it.identifier for it in sky.bl_rna.properties["sky_type"].enum_items]
+        sky.sky_type = next((k for k in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING", "PREETHAM") if k in _sky_enums), _sky_enums[0])
         sky.sun_elevation = math.radians(float(sun_elevation))
         sky.sun_rotation = math.radians(float(sun_rotation))
         sky.air_density = float(air_density)

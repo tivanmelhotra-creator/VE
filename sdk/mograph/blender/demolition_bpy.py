@@ -246,7 +246,8 @@ def _configure_render_and_lighting(scene, engine_family, res, samples):
 
         bg.inputs["Strength"].default_value = 0.13
         sky = wnt.nodes.new("ShaderNodeTexSky")
-        sky.sky_type = "NISHITA"
+        _sky_enums = [it.identifier for it in sky.bl_rna.properties["sky_type"].enum_items]
+        sky.sky_type = next((k for k in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING", "PREETHAM") if k in _sky_enums), _sky_enums[0])
         sky.sun_elevation = math.radians(34.0)
         sky.sun_rotation = math.radians(52.0)
         sky.air_density = 1.2

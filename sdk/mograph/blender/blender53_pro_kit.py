@@ -365,3 +365,309 @@ def audit_asset_qa(objs: Iterable) -> Dict[str, object]:
         "missing_materials": missing_materials,
         "unpacked_or_missing_images": unpacked_or_missing_images,
     }
+
+
+def audit_animation_collisions_and_smoothness(
+    scene,
+    target_objs: Iterable,
+    frames: Sequence[int],
+    *,
+    penetration_eps: float = 0.005,
+    ignore_pairs: Optional[Sequence[Tuple[str, str]]] = None,
+    clearance_objs: Optional[Iterable] = None,
+    min_clearance: float = 0.05,
+    jerk_ratio_threshold: float = 6.0,
+    min_motion_eps: float = 0.01,
+) -> Dict[str, object]:
+    """
+    Deterministic multi-frame Motion & Collision Auditor (Blender 5.3+):
+      1. Exact 3D mesh-to-mesh interpenetration check via AABB broad-phase + world-space BVHTree
+         across all sampled frames (catching solid-into-solid clipping like concrete slabs sliding
+         into tower walls during wind sway). Flush contact (gap >= -penetration_eps) is allowed.
+      2. Pairwise clearance check on `clearance_objs` (e.g., Flat-3D arrows, rings, dimension bars)
+         ensuring arrows never intersect or crowd each other or solid structures closer than `min_clearance`.
+      3. Animation smoothness check detecting sudden unintended velocity/jerk spikes on moving meshes.
+    Restores `scene.frame_current` on exit.
+    """
+    import bpy
+    import bmesh
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    orig_frame = scene.frame_current
+    targets = [o for o in target_objs if getattr(o, "type", None) == "MESH"]
+    clearance_set = {o.name for o in (clearance_objs or []) if getattr(o, "type", None) == "MESH"}
+    ignored = {tuple(sorted((a, b))) for a, b in (ignore_pairs or [])}
+
+    collisions: List[Dict[str, object]] = []
+    clearance_violations: List[Dict[str, object]] = []
+    smoothness_issues: List[Dict[str, object]] = []
+    pos_history: Dict[str, List[Tuple[int, Vector]]] = {o.name: [] for o in targets}
+
+    def _world_aabb(obj) -> Tuple[Vector, Vector]:
+        pts = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        return mn, mx
+
+    def _aabb_penetration(mn_a, mx_a, mn_b, mx_b) -> float:
+        ox = min(mx_a.x, mx_b.x) - max(mn_a.x, mn_b.x)
+        oy = min(mx_a.y, mx_b.y) - max(mn_a.y, mn_b.y)
+        oz = min(mx_a.z, mx_b.z) - max(mn_a.z, mn_b.z)
+        return min(ox, oy, oz)
+
+    def _aabb_gap(mn_a, mx_a, mn_b, mx_b) -> float:
+        dx = max(0.0, max(mn_a.x - mx_b.x, mn_b.x - mx_a.x))
+        dy = max(0.0, max(mn_a.y - mx_b.y, mn_b.y - mx_a.y))
+        dz = max(0.0, max(mn_a.z - mx_b.z, mn_b.z - mx_a.z))
+        return (dx * dx + dy * dy + dz * dz) ** 0.5
+
+    def _build_world_bvh(obj, depsgraph):
+        eval_obj = obj.evaluated_get(depsgraph)
+        mesh = eval_obj.to_mesh()
+        bm = bmesh.new()
+        try:
+            bm.from_mesh(mesh)
+            bmesh.ops.transform(bm, matrix=eval_obj.matrix_world, verts=bm.verts)
+            bmesh.ops.triangulate(bm, faces=bm.faces)
+            bvh = BVHTree.FromBMesh(bm)
+        finally:
+            bm.free()
+            eval_obj.to_mesh_clear()
+        return bvh
+
+    try:
+        for f in frames:
+            scene.frame_set(f)
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            visible = [o for o in targets if not o.hide_render and not o.hide_viewport]
+            aabbs = {}
+            for o in visible:
+                mn, mx = _world_aabb(o)
+                aabbs[o.name] = (mn, mx)
+                pos_history[o.name].append((f, (mn + mx) * 0.5))
+
+            bvh_cache: Dict[str, object] = {}
+            n = len(visible)
+            for i in range(n):
+                oa = visible[i]
+                mn_a, mx_a = aabbs[oa.name]
+                for j in range(i + 1, n):
+                    ob = visible[j]
+                    pair_key = tuple(sorted((oa.name, ob.name)))
+                    if pair_key in ignored:
+                        continue
+                    mn_b, mx_b = aabbs[ob.name]
+                    pen = _aabb_penetration(mn_a, mx_a, mn_b, mx_b)
+
+                    if pen > penetration_eps:
+                        if oa.name not in bvh_cache:
+                            bvh_cache[oa.name] = _build_world_bvh(oa, depsgraph)
+                        if ob.name not in bvh_cache:
+                            bvh_cache[ob.name] = _build_world_bvh(ob, depsgraph)
+                        overlap = bvh_cache[oa.name].overlap(bvh_cache[ob.name])
+                        if overlap:
+                            collisions.append({
+                                "frame": f,
+                                "obj_a": oa.name,
+                                "obj_b": ob.name,
+                                "overlap_tris": len(overlap),
+                                "aabb_penetration_m": round(pen, 4),
+                            })
+                            continue
+
+                    if clearance_set and (oa.name in clearance_set or ob.name in clearance_set):
+                        gap = _aabb_gap(mn_a, mx_a, mn_b, mx_b)
+                        if gap < min_clearance:
+                            clearance_violations.append({
+                                "frame": f,
+                                "obj_a": oa.name,
+                                "obj_b": ob.name,
+                                "gap_m": round(gap, 4),
+                                "required_gap_m": round(min_clearance, 4),
+                            })
+
+        for name, hist in pos_history.items():
+            if len(hist) < 3:
+                continue
+            deltas = [(hist[k][0], (hist[k][1] - hist[k - 1][1]).length) for k in range(1, len(hist))]
+            for k in range(1, len(deltas)):
+                f_cur, d_cur = deltas[k]
+                _, d_prev = deltas[k - 1]
+                if d_prev >= min_motion_eps and d_cur > d_prev * jerk_ratio_threshold:
+                    smoothness_issues.append({
+                        "frame": f_cur,
+                        "object": name,
+                        "delta_m": round(d_cur, 4),
+                        "prev_delta_m": round(d_prev, 4),
+                        "reason": "sudden_velocity_spike",
+                    })
+    finally:
+        scene.frame_set(orig_frame)
+
+    ok = not (collisions or clearance_violations or smoothness_issues)
+    return {
+        "pass": ok,
+        "frames_checked": len(frames),
+        "collision_count": len(collisions),
+        "collisions": collisions[:25],
+        "clearance_violation_count": len(clearance_violations),
+        "clearance_violations": clearance_violations[:25],
+        "smoothness_issue_count": len(smoothness_issues),
+        "smoothness_issues": smoothness_issues[:25],
+    }
+
+
+def enforce_vse_single_tonemap(vse_scene) -> None:
+    """
+    Prevent Double Tone-Mapping foggy washout on VSE edit scenes.
+    When the 3D Scene already renders through AgX/Filmic, the VSE Master_Edit scene MUST use 'Standard'.
+    """
+    vse_scene.view_settings.view_transform = "Standard"
+    vse_scene.view_settings.look = "None"
+    vse_scene.view_settings.exposure = 0.0
+    vse_scene.view_settings.gamma = 1.0
+
+
+def apply_camera_facing_flat_arrow(
+    arrow_obj,
+    cam_obj,
+    shaft_axis: str = "X",
+    face_axis: str = "NEGATIVE_Y",
+) -> object:
+    """
+    Attach a LOCKED_TRACK constraint to a Flat-3D extruded arrow so its pointing shaft stays
+    100% locked along its true 3D force vector while its broad flat face continuously rotates
+    around the shaft to face the moving camera (never turning edge-on or skewed during orbits).
+    """
+    for c in list(arrow_obj.constraints):
+        if c.type == "LOCKED_TRACK" and c.name == "VE_FlatArrow_CamFace":
+            arrow_obj.constraints.remove(c)
+    con = arrow_obj.constraints.new(type="LOCKED_TRACK")
+    con.name = "VE_FlatArrow_CamFace"
+    con.target = cam_obj
+    con.track_axis = f"TRACK_{face_axis}"
+    con.lock_axis = f"LOCK_{shaft_axis}"
+    return con
+
+
+def setup_real_nishita_sky_backdrop(
+    scene,
+    *,
+    sun_elevation_deg: float = 26.0,
+    sun_rotation_deg: float = 40.0,
+    air_density: float = 1.15,
+    dust_density: float = 1.0,
+    cloud_opacity: float = 0.42,
+    sky_strength: float = 0.045,
+    camera_only: bool = True,
+) -> None:
+    """
+    Replace flat fog or synthetic 3-stop gradients with a real physical Blender 5.3 Nishita Sky
+    blended with soft procedural wispy clouds. When `camera_only=True`, routes via Light Path
+    `Is Camera Ray` so existing studio/sun lighting stays untouched while the camera sees a
+    photorealistic sunlit sky with natural clouds.
+    """
+    import math
+
+    world = scene.world
+    if world is None:
+        world = bpy.data.worlds.new("World")
+        scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nodes = nt.nodes
+    links = nt.links
+
+    wout = next((n for n in nodes if n.type == "OUTPUT_WORLD"), None)
+    if wout is None:
+        wout = nodes.new("ShaderNodeOutputMaterial") if False else nodes.new("ShaderNodeOutputWorld")
+
+    # Preserve existing lighting shader (first Background node not named VE_RealSky_BG)
+    old_bg = next((n for n in nodes if n.type == "BACKGROUND" and n.name != "VE_RealSky_BG"), None)
+    if old_bg is None:
+        old_bg = nodes.new("ShaderNodeBackground")
+        old_bg.inputs["Color"].default_value = (0.85, 0.90, 0.96, 1.0)
+        old_bg.inputs["Strength"].default_value = 0.8
+
+    # Remove previous VE_RealSky nodes if re-running
+    for n in list(nodes):
+        if n.name.startswith("VE_RealSky_"):
+            nodes.remove(n)
+
+    def _add(bl_id, name):
+        n = nodes.new(bl_id)
+        n.name = f"VE_RealSky_{name}"
+        return n
+
+    sky_tex = _add("ShaderNodeTexSky", "Nishita")
+    sky_enums = [it.identifier for it in sky_tex.bl_rna.properties["sky_type"].enum_items]
+    for _pref in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING", "HOSEK_WILKIE"):
+        if _pref in sky_enums:
+            sky_tex.sky_type = _pref
+            break
+    sky_tex.sun_disc = False
+    sky_tex.sun_elevation = math.radians(sun_elevation_deg)
+    sky_tex.sun_rotation = math.radians(sun_rotation_deg)
+    if hasattr(sky_tex, "air_density"):
+        sky_tex.air_density = air_density
+    if hasattr(sky_tex, "dust_density"):
+        sky_tex.dust_density = dust_density
+    elif hasattr(sky_tex, "aerosol_density"):
+        sky_tex.aerosol_density = dust_density
+    if hasattr(sky_tex, "ozone_density"):
+        sky_tex.ozone_density = 1.4
+
+    # Procedural wispy clouds projected onto upper sky hemisphere
+    tc = _add("ShaderNodeTexCoord", "TexCoord")
+    mapping = _add("ShaderNodeMapping", "CloudMap")
+    mapping.inputs["Scale"].default_value = (1.6, 1.6, 6.5)
+
+    noise = _add("ShaderNodeTexNoise", "CloudNoise")
+    noise.inputs["Scale"].default_value = 3.2
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.58
+
+    ramp = _add("ShaderNodeValToRGB", "CloudRamp")
+    ramp.color_ramp.elements[0].position = 0.48
+    ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    ramp.color_ramp.elements[1].position = 0.78
+    ramp.color_ramp.elements[1].color = (cloud_opacity, cloud_opacity, cloud_opacity, 1.0)
+
+    # Mask clouds so they only appear above horizon (Z > 0.02)
+    sep = _add("ShaderNodeSeparateXYZ", "SepZ")
+    hmask = _add("ShaderNodeMapRange", "HorizonMask")
+    hmask.clamp = True
+    hmask.inputs["From Min"].default_value = 0.02
+    hmask.inputs["From Max"].default_value = 0.22
+
+    mult = _add("ShaderNodeMath", "CloudMask")
+    mult.operation = "MULTIPLY"
+
+    mix_col = _add("ShaderNodeMix", "SkyCloudMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs["B"].default_value = (9.5, 10.0, 10.8, 1.0)  # sunlit warm-white clouds in linear space
+
+    bg_sky = _add("ShaderNodeBackground", "BG")
+    bg_sky.inputs["Strength"].default_value = sky_strength
+
+    links.new(tc.outputs["Generated"], mapping.inputs["Vector"])
+    links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+    links.new(sep.outputs["Z"], hmask.inputs["Value"])
+    links.new(ramp.outputs["Color"], mult.inputs[0])
+    links.new(hmask.outputs["Result"], mult.inputs[1])
+    links.new(mult.outputs["Value"], mix_col.inputs["Factor"])
+    links.new(sky_tex.outputs["Color"], mix_col.inputs["A"])
+    links.new(mix_col.outputs["Result"], bg_sky.inputs["Color"])
+
+    if camera_only:
+        lp = _add("ShaderNodeLightPath", "LightPath")
+        mix_sh = _add("ShaderNodeMixShader", "CamMix")
+        links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
+        links.new(old_bg.outputs["Background"], mix_sh.inputs[1])
+        links.new(bg_sky.outputs["Background"], mix_sh.inputs[2])
+        links.new(mix_sh.outputs["Shader"], wout.inputs["Surface"])
+    else:
+        links.new(bg_sky.outputs["Background"], wout.inputs["Surface"])
