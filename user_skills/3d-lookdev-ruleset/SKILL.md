@@ -1,15 +1,24 @@
 ---
 name: 3d-lookdev-ruleset
-description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.0.0) for ANY subject in Blender 5.2+, Three.js, and WebGL. Enforces zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows (>45 deg camera-facing + zero-reverse CONSTANT loops), Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer skill sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
+description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.1.0) for ANY subject in Blender 5.x, Three.js, and WebGL. Enforces Pre-Flight latest Blender (bpy via uv + Python 3.13) auto-bootstrap, zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
 ---
 # Universal Non-Generative 3D Modeling, Lookdev, Rigging & Cinema Ruleset
-**Skill Version:** `2.0.0`
+**Skill Version:** `2.1.0`
 
-## Pre-Flight: Bidirectional SemVer Sync with `VE` Repo (`VE/user_skills/`)
-Whenever working with the `VE` repo (`tivanmelhotra-creator/VE`), check `VE/user_skills/manifest.json` (and `VE/user_skills/3d-lookdev-ruleset/SKILL.md`) against this skill's `Skill Version` (`2.0.0`):
-- **If `repo_version > installed_version`:** Update the installed skill from `VE/user_skills/3d-lookdev-ruleset/SKILL.md` before starting so older users automatically receive the latest rules.
-- **If `installed_version > repo_version`:** **NEVER downgrade** the installed skill! Keep the newer installed skill active and flag/sync the newer version back into `VE/user_skills/` when updating the repo.
-- **If `installed_version == repo_version`:** In sync — proceed directly.
+## Pre-Flight 1: Bidirectional SemVer Sync (`VE/user_skills/manifest.json`)
+When working with the `VE` repository, compare this version (`2.1.0`) against `VE/user_skills/manifest.json`:
+- If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/3d-lookdev-ruleset/SKILL.md`.
+- If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
+- If equal: proceed directly.
+
+## Pre-Flight 2: Latest Blender (`bpy` 5.x via `uv` + Python 3.13) Auto-Bootstrap
+NEVER settle for missing or outdated Blender (e.g., 3.x) in a workspace. Before modeling:
+1. Check if a modern `bpy` 5.x virtual environment (e.g., `bl_env/bin/python -c "import bpy; print(bpy.app.version_string)"`) already exists in the workspace.
+2. If missing or older than 5.x, automatically provision the latest official PyPI `bpy` wheel using `uv` + Python 3.13:
+   - Install `uv` if absent (Linux/macOS or Windows PowerShell official installer).
+   - Run `uv venv -p 3.13 bl_env && uv pip install -p bl_env bpy` (no compiling, takes ~25s, gives latest Blender 5.3+ with AgX, Principled BSDF v2, and OIDN).
+   - Verify with `bl_env/bin/python -c "import bpy; print(bpy.app.version_string)"`.
+3. Only fall back to system `blender` if network/install is completely unavailable; if neither exists, inform the user immediately. (Note: For end-users who only open and render delivered `.blend` files on their own PC, standard GUI Blender from blender.org is all they need.)
 
 Build ANY 3D subject — **humans, animals, cars, phones, watches, furniture, machinery, or architecture** — to **90–100% visual fidelity** and **cinematic, physically grounded realism** using **100% non-generative 3D modeling** (strictly ZERO generative 3D mesh models like Hunyuan3D, TRELLIS, TripoSR, Meshy, or Rodin) and **zero character/asset hardcoding**. Local PC is strictly for final rendering — execute all modeling, cleanup, and lookdev autonomously.
 

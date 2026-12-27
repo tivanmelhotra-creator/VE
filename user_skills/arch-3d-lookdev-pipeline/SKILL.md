@@ -1,15 +1,20 @@
 ---
 name: arch-3d-lookdev-pipeline
-description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.0.0) for Blender 5.2+ and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer skill sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
+description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.1.0) for Blender 5.x and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, versioned SemVer sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
 ---
-# Arch 3D Lookdev & Production Pipeline (Broadcast Edition — Unrestricted Non-Generative Blender 5.2+)
-**Skill Version:** `2.0.0`
+# Arch 3D Lookdev & Production Pipeline (Broadcast Edition — Unrestricted Non-Generative Blender 5.x)
+**Skill Version:** `2.1.0`
 
-## Pre-Flight: Bidirectional SemVer Sync with `VE` Repo (`VE/user_skills/`)
-Whenever working with the `VE` repo (`tivanmelhotra-creator/VE`), check `VE/user_skills/manifest.json` (and `VE/user_skills/arch-3d-lookdev-pipeline/SKILL.md`) against this skill's `Skill Version` (`2.0.0`):
-- **If `repo_version > installed_version`:** Update the installed skill from `VE/user_skills/arch-3d-lookdev-pipeline/SKILL.md` before starting so older users automatically receive the latest rules.
-- **If `installed_version > repo_version`:** **NEVER downgrade** the installed skill! Keep the newer installed skill active and flag/sync the newer version back into `VE/user_skills/` when updating the repo.
-- **If `installed_version == repo_version`:** In sync — proceed directly.
+## Pre-Flight 1: Bidirectional Version Sync (`VE/user_skills/manifest.json`)
+When working with the `VE` repository, compare this version (`2.1.0`) against `VE/user_skills/manifest.json`:
+- If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/arch-3d-lookdev-pipeline/SKILL.md`.
+- If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
+- If equal: proceed directly.
+
+## Pre-Flight 2: Latest Blender 5.x (`bpy` via `uv` + Python 3.13)
+Before modeling, verify that Blender 5.x (`bpy`) is available in a Python 3.13 virtual environment (`bl_env`):
+- If missing or older than 5.x, install the latest PyPI `bpy` package in a Python 3.13 environment using `uv` (`bl_env`) so Blender 5.3+ features (AgX, Principled BSDF v2, OIDN) are active.
+- Fall back to system Blender only if installing `bpy` is unavailable; if neither is available, inform the user. End-users who only open and render delivered `.blend` files on their own PC only need standard GUI Blender.
 
 Turn an architectural or structural narration, script, or client brief into a **photorealistic, broadcast-grade, organically animated** 3D engineering explainer video using **100% non-generative 3D modeling** (strictly ZERO generative 3D mesh models like Hunyuan3D, TRELLIS, TripoSR, Meshy, or Rodin). Local PC is strictly for final rendering — execute all modeling, cleanup, and lookdev autonomously.
 
@@ -32,7 +37,7 @@ Turn an architectural or structural narration, script, or client brief into a **
    - **Flat-3D Extruded Slab Arrows ONLY:** Build force/engineering arrows as **beveled Flat-3D extruded architectural slabs** (satin-matte painted/anodized PBR casting subtle real shadows — NEVER cylindrical/conical neon darts).
    - **>45° Camera-Angle Legibility:** Whenever camera angle exceeds 45° off a flat arrow's broad face, orient/animate the arrow toward the camera so it never flattens into a thin line.
    - **Zero-Reverse Teleport Loops:** Use `LINEAR` forward travel + `CONSTANT` interpolation off-screen reset so wind/load arrows NEVER fly backwards.
-   - **Full-Span Framing:** Confirm BOTH endpoints of any dimension bar or force span sit cleanly inside the active aspect frame.
+   - **Full-Span Framing:** Confirm BOTH endpoints of any dimension bar or force span sit cleanly inside the active camera aspect frame.
 
 5. **Dual-Track Modeling, Semantic Layering & Collision-Free Structural Rigging:**
    - Organize geometry into clean semantic collections matching `blueprint_<asset>.md`.
