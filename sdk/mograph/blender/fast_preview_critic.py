@@ -1,18 +1,10 @@
 """
-Spatial Eyes (Math-Coordinate .md Blueprint + 1-Second Rapid Viewport Screenshots) +
+Spatial Eyes (Math-Coordinate .md Blueprint + Sub-1s Rapid Viewport Stills +
+5-Second Motion Preview MP4 Clip Audit) +
+Tactile Flat-3D Architectural Arrows (>45 deg camera legibility + zero-reverse CONSTANT loops) +
+Mandatory Zero-Interpenetration / No-Clipping Rule +
 Mandatory Layer-by-Layer Audit + Blind 6-Zone Vision-Diff Critic +
 Mandatory Architectural Safety & Realism Auditor (10% Scientific Correction).
-
-Eliminates:
-1. Blind modeling: enforces a Mathematical & Coordinate .md Blueprint BEFORE coding AND
-   1-second headless viewport preview screenshots (~1.0-1.5s/shot; 10 multi-angle or
-   isolated-layer shots in ~11s inside a single Blender session, no full render needed).
-2. Hidden clutter defects: enforces isolated Layer-by-Layer Audit (isolation, exact count
-   inventory, X/Y/Z placement & alignment) before full-scene approval.
-3. Confirmation bias in Critic subagents: NEVER sends "verify X was fixed" hint lists;
-   enforces an unbiased Blind 6-Zone Grid Sweep across every face & elevation.
-4. Unnoticed architectural/safety impossibilities: separate Safety Auditor walks every
-   walkable roof, terrace, pool edge, staircase, and ground return as a real human.
 """
 
 from dataclasses import dataclass
@@ -22,7 +14,7 @@ SIX_ZONES: List[Tuple[str, str]] = [
     ("Zone 1 - Roof & All 4 Perimeter Edges / Safety",
      "Check ALL 4 roof edges, parapets, glass guardrails, pool-facing drop-offs, stairs/access steps, and penthouse doors."),
     ("Zone 2 - Bridges, Pools & Structural Junctions",
-     "Check L-brackets, seismic bearings, acrylic wall thickness, water surface, and flush seating with zero gaps or Z-fighting."),
+     "Check L-brackets, seismic bearings, acrylic wall thickness, water surface, and flush seating with zero gaps, clipping, or Z-fighting."),
     ("Zone 3 - Main Front Facade & Open Corners",
      "Check corner columns vs solid walls, balcony railing returns, window mullion geometry ('+'), and louver slat counts."),
     ("Zone 4 - Outer Side & Inner Canyon Walls",
@@ -34,10 +26,10 @@ SIX_ZONES: List[Tuple[str, str]] = [
 ]
 
 SAFETY_AUDIT_CHECKLIST: List[str] = [
-    "Walk every roof terrace and pool perimeter: is ANY walkable edge an unguarded drop-off lacking a guardrail/parapet?",
+    "Walk every roof terrace and pool perimeter: is ANY walkable edge an unguarded drop-off lacking a guardrail/parapet or blocked pool entry opening?",
     "Check vertical & horizontal circulation: how does a human physically reach the roof, pool deck, or bridge (stairs, doors, landings)?",
     "Check structural load path: do all cantilevers, bridges, and slabs rest on real columns, shear walls, brackets, or bearings (zero floating geometry)?",
-    "Check openings & clearances: do ground-floor entrances, penthouse doors, and balconies have realistic human scale and unobstructed swings?",
+    "Check zero interpenetration: at rest AND at peak animation frames, do any two solid structural meshes pass through or clip into each other (unless explicitly intended)?",
 ]
 
 MATH_BLUEPRINT_REQUIRED_SECTIONS: Tuple[str, ...] = (
@@ -61,22 +53,35 @@ LAYER_BY_LAYER_AUDIT_CHECKS: Tuple[str, ...] = (
     "3. Placement & Alignment Check: Confirm correct semantic layer assignment and exact X/Y/Z axis, grid, elevation, and adjacent-layer contact.",
 )
 
+TACTILE_FLAT_ARROW_RULES: Tuple[str, ...] = (
+    "1. Flat-3D Extruded Slab Arrows ONLY: Beveled rectangular shaft + flat triangular head in satin-matte PBR (NEVER cylindrical/conical neon darts).",
+    "2. >45-Degree Camera-Facing Legibility: Orient/animate flat arrow broad face toward active camera whenever view angle exceeds 45 deg.",
+    "3. Zero-Reverse CONSTANT Teleport Loops: Use LINEAR forward travel + CONSTANT off-screen reset so looping arrows NEVER fly backwards.",
+    "4. Full-Span Framing: Both endpoints of any dimension bar or force span must stay 100% inside the active camera frame.",
+)
+
+ZERO_INTERPENETRATION_RULE: str = (
+    "MANDATORY ZERO-INTERPENETRATION RULE: Two solid structural meshes must NEVER pass through or clip into each other "
+    "(at rest OR at peak animation frames) unless explicitly required as part of the design. Keep bearings bolted to moving "
+    "ledges and clamp bend/sway amplitude strictly within physical clearance."
+)
+
 
 @dataclass
 class RapidViewportConfig:
-    """Empirically benchmarked ~1.0-1.2s/shot headless Blender viewport preview settings."""
-    resolution_x: int = 640
-    resolution_y: int = 360
-    samples: int = 2
+    """Empirically benchmarked ~0.8-1.2s/shot headless Blender viewport preview settings."""
+    resolution_x: int = 360
+    resolution_y: int = 640
+    samples: int = 1
     max_bounces: int = 1
     diffuse_bounces: int = 1
     glossy_bounces: int = 0
     transmission_bounces: int = 2
     transparent_max_bounces: int = 4
     volume_bounces: int = 0
-    jpeg_quality: int = 85
-    world_rgb: Tuple[float, float, float] = (0.94, 0.94, 0.94)
-    world_strength: float = 0.85
+    jpeg_quality: int = 82
+    world_rgb: Tuple[float, float, float] = (0.90, 0.90, 0.90)
+    world_strength: float = 0.80
 
 
 # Backwards-compatible alias
@@ -84,7 +89,7 @@ FastPreviewConfig = RapidViewportConfig
 
 
 def apply_rapid_viewport_settings(scene, cfg: RapidViewportConfig = RapidViewportConfig()) -> None:
-    """Configure headless Cycles CPU for ~1.0-1.2s/shot rapid viewport preview screenshots."""
+    """Configure headless Cycles CPU for sub-1s to ~1.2s rapid viewport preview screenshots."""
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.use_adaptive_sampling = False
@@ -112,7 +117,6 @@ def apply_rapid_viewport_settings(scene, cfg: RapidViewportConfig = RapidViewpor
             bg.inputs[1].default_value = cfg.world_strength
 
 
-# Backwards-compatible alias
 apply_fast_preview_settings = apply_rapid_viewport_settings
 
 
@@ -122,11 +126,7 @@ def capture_rapid_viewport_shots(
     output_dir: str,
     cfg: RapidViewportConfig = RapidViewportConfig(),
 ) -> List[str]:
-    """
-    Capture rapid ~1s viewport preview screenshots inside a single Blender session.
-    Each entry in `shots` is: (name, cam_loc, target_loc, lens_mm, isolate_collection_name_or_None).
-    Returns list of saved JPEG paths.
-    """
+    """Capture rapid ~1s viewport preview stills (multi-angle or isolated-layer) in a single Blender session."""
     import os
     import bpy
     from mathutils import Vector
@@ -137,10 +137,8 @@ def capture_rapid_viewport_shots(
     if cam is None:
         raise RuntimeError("Scene has no active camera for rapid viewport preview.")
 
-    # Save original collection hide_render states so isolation is cleanly restored
     orig_hide = {col.name: col.hide_render for col in bpy.data.collections}
     saved_paths: List[str] = []
-
     try:
         for name, loc, target, lens, isolate_col in shots:
             if isolate_col:
@@ -163,8 +161,82 @@ def capture_rapid_viewport_shots(
         for col in bpy.data.collections:
             if col.name in orig_hide:
                 col.hide_render = orig_hide[col.name]
-
     return saved_paths
+
+
+def capture_rapid_motion_preview_mp4(
+    scene,
+    frame_start: int,
+    frame_end: int,
+    output_mp4: str,
+    num_samples_frames: int = 18,
+    playback_fps: int = 6,
+    portrait: bool = True,
+) -> str:
+    """
+    Screen-record a rapid 5-6s animated preview MP4 clip across [frame_start, frame_end]
+    inside a single Blender session so the agent can watch its own animation via view_file
+    and catch mesh interpenetration, detached bearings, framing crops, or reverse loops.
+    """
+    import os
+    import subprocess
+    import tempfile
+    import bpy
+
+    cfg = RapidViewportConfig(
+        resolution_x=240 if portrait else 426,
+        resolution_y=426 if portrait else 240,
+        samples=1,
+        max_bounces=1,
+    )
+    apply_rapid_viewport_settings(scene, cfg)
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
+
+    step = max(1, (frame_end - frame_start) // max(1, num_samples_frames - 1))
+    frames = list(range(frame_start, frame_end + 1, step))[:num_samples_frames]
+
+    with tempfile.TemporaryDirectory(prefix="ve_motion_vp_") as tmpdir:
+        for idx, fr in enumerate(frames):
+            scene.frame_set(fr)
+            scene.render.filepath = os.path.join(tmpdir, f"m_{idx:03d}.jpg")
+            bpy.ops.render.render(write_still=True)
+
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-framerate", str(playback_fps),
+                "-i", os.path.join(tmpdir, "m_%03d.jpg"),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24",
+                output_mp4,
+            ],
+            check=True,
+            capture_output=True,
+        )
+    return output_mp4
+
+
+def check_mesh_interpenetration_audit(
+    bbox_pairs: Sequence[Tuple[str, Tuple[float, float, float, float, float, float], str, Tuple[float, float, float, float, float, float]]],
+    tolerance: float = 0.02,
+) -> Dict[str, object]:
+    """
+    Verify ZERO unintended solid-mesh interpenetration across evaluated bounding boxes.
+    Each bbox is (xmin, xmax, ymin, ymax, zmin, zmax).
+    """
+    collisions = []
+    for name_a, a, name_b, b in bbox_pairs:
+        ox = min(a[1], b[1]) - max(a[0], b[0])
+        oy = min(a[3], b[3]) - max(a[2], b[2])
+        oz = min(a[5], b[5]) - max(a[4], b[4])
+        if ox > tolerance and oy > tolerance and oz > tolerance:
+            collisions.append({
+                "pair": (name_a, name_b),
+                "overlap_xyz": (round(ox, 4), round(oy, 4), round(oz, 4)),
+            })
+    return {
+        "passed": len(collisions) == 0,
+        "collisions": collisions,
+        "rule": ZERO_INTERPENETRATION_RULE,
+    }
 
 
 def validate_math_blueprint_md(markdown_text: str) -> Dict[str, object]:
@@ -195,11 +267,7 @@ def build_layer_audit_checklist(expected_counts: Dict[str, int], actual_counts: 
 
 
 def build_blind_critic_prompt(reference_paths: List[str], render_paths: List[str]) -> str:
-    """
-    Generate a ZERO-BIAS Vision-Diff Critic prompt.
-    Deliberately omits any list of 'recent fixes' so the Critic cannot suffer
-    from confirmation bias and MUST audit all 6 zones independently.
-    """
+    """Generate a ZERO-BIAS Vision-Diff Critic prompt covering all 6 zones + 4 safety checks."""
     refs = "\n".join(f"  - {p}" for p in reference_paths)
     rends = "\n".join(f"  - {p}" for p in render_paths)
     zones = "\n".join(f"  {i+1}. **{title}**: {desc}" for i, (title, desc) in enumerate(SIX_ZONES))
@@ -214,18 +282,20 @@ def build_blind_critic_prompt(reference_paths: List[str], render_paths: List[str
         "MANDATORY ARCHITECTURAL SAFETY & REALISM AUDIT (10% Scientific Correction):\n"
         f"{safety}\n\n"
         "Output ONLY:\n"
-        "- Verdict: `FAIL` (if ANY fixable geometry, per-face count, safety/railing, or major material flaw exists) or `PASS`.\n"
+        "- Verdict: `FAIL` (if ANY fixable geometry, per-face count, interpenetration, safety/railing, or major material flaw exists) or `PASS`.\n"
         "- Per-zone Defect List ordered by CRITICAL / MAJOR / MINOR with exact location and concrete Blender/Python fix."
     )
 
 
 if __name__ == "__main__":
     p = build_blind_critic_prompt(["ref.png"], ["render_v30.png", "zoom_crops.png"])
-    assert "Zone 1" in p and "Zone 6" in p and "unguarded drop-off" in p
+    assert "Zone 1" in p and "Zone 6" in p and "interpenetration" in p
     sample_bp = "\n".join(f"## {s}\n- verified" for s in MATH_BLUEPRINT_REQUIRED_SECTIONS)
     assert validate_math_blueprint_md(sample_bp)["passed"] is True
     assert build_layer_audit_checklist({"Columns": 12}, {"Columns": 12})["passed"] is True
+    assert check_mesh_interpenetration_audit([("A", (0, 1, 0, 1, 0, 1), "B", (2, 3, 0, 1, 0, 1))])["passed"] is True
+    assert check_mesh_interpenetration_audit([("A", (0, 1, 0, 1, 0, 1), "B", (0.5, 2, 0, 1, 0, 1))])["passed"] is False
     print(
-        f"SMOKE TEST PASS: {len(SIX_ZONES)} blind zones + {len(SAFETY_AUDIT_CHECKLIST)} safety checks + "
-        f"{len(MATH_BLUEPRINT_REQUIRED_SECTIONS)} math blueprint sections + 1s rapid viewport helper."
+        f"SMOKE TEST PASS: {len(SIX_ZONES)} zones + {len(SAFETY_AUDIT_CHECKLIST)} safety checks + "
+        f"{len(TACTILE_FLAT_ARROW_RULES)} flat-arrow rules + motion preview MP4 + zero-interpenetration audit."
     )
