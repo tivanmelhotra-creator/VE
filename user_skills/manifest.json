@@ -10,5 +10,6 @@
       "version": "2.2.0",
       "path": "user_skills/arch-3d-lookdev-pipeline/SKILL.md"
     }
-  }
+  },
+  "external_references": "user_skills/external_blender53_references.md"
 }
