@@ -88,6 +88,37 @@ def build_blind_critic_prompt(reference_paths: List[str], render_paths: List[str
     )
 
 
+
+
+ACTIVE_IMAGE_GEN_MODES = (
+    "1. Detail Zoom & Close-up Extraction (macro close-up of distant facade/joint/clothing details)",
+    "2. Hidden Angles & Multi-View Synthesis (back, side, top, or full turnaround preserving form & materials)",
+    "3. Texture & PBR Map Generation (seamless/tileable albedo plates + mathematically derived Normal/Roughness/Mask)",
+    "4. Editing, Isolation & Expansion (remove occluders, isolate sub-assemblies, or add harmonious structural elements)",
+)
+
+LAYER_BY_LAYER_AUDIT_CHECKS = (
+    "1. Layer Isolation: Toggle/render each semantic layer (Columns, Windows, Slabs, Pool, Guardrails, Louvers) independently without scene clutter.",
+    "2. Count & Inventory Verification: Count exact elements per layer against reference/blueprint (zero extra, duplicate, or missing items).",
+    "3. Placement & Alignment Check: Confirm correct semantic layer assignment and exact X/Y/Z axis, grid, elevation, and adjacent-layer contact.",
+)
+
+
+def build_layer_audit_checklist(expected_counts: dict[str, int], actual_counts: dict[str, int]) -> dict:
+    """Verify exact per-layer element inventory before full-scene Critic approval."""
+    mismatches = {}
+    for layer, expected in expected_counts.items():
+        actual = actual_counts.get(layer, 0)
+        if actual != expected:
+            mismatches[layer] = {"expected": expected, "actual": actual, "delta": actual - expected}
+    extra_layers = sorted(set(actual_counts.keys()) - set(expected_counts.keys()))
+    return {
+        "passed": (len(mismatches) == 0 and len(extra_layers) == 0),
+        "mismatches": mismatches,
+        "extra_layers": extra_layers,
+        "checks": list(LAYER_BY_LAYER_AUDIT_CHECKS),
+    }
+
 if __name__ == "__main__":
     p = build_blind_critic_prompt(["ref.png"], ["render_v11.png", "zoom_crops.png"])
     assert "Zone 1" in p and "Zone 6" in p and "unguarded drop-off" in p
