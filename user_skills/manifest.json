@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "sync_policy": "bidirectional_semver_never_downgrade",
+  "skills": {
+    "3d-lookdev-ruleset": {
+      "version": "2.2.0",
+      "path": "user_skills/3d-lookdev-ruleset/SKILL.md"
+    },
+    "arch-3d-lookdev-pipeline": {
+      "version": "2.2.0",
+      "path": "user_skills/arch-3d-lookdev-pipeline/SKILL.md"
+    }
+  },
+  "external_references": "user_skills/external_blender53_references.md"
+}
