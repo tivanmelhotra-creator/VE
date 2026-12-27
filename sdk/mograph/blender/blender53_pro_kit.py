@@ -516,3 +516,158 @@ def audit_animation_collisions_and_smoothness(
         "smoothness_issue_count": len(smoothness_issues),
         "smoothness_issues": smoothness_issues[:25],
     }
+
+
+def enforce_vse_single_tonemap(vse_scene) -> None:
+    """
+    Prevent Double Tone-Mapping foggy washout on VSE edit scenes.
+    When the 3D Scene already renders through AgX/Filmic, the VSE Master_Edit scene MUST use 'Standard'.
+    """
+    vse_scene.view_settings.view_transform = "Standard"
+    vse_scene.view_settings.look = "None"
+    vse_scene.view_settings.exposure = 0.0
+    vse_scene.view_settings.gamma = 1.0
+
+
+def apply_camera_facing_flat_arrow(
+    arrow_obj,
+    cam_obj,
+    shaft_axis: str = "X",
+    face_axis: str = "NEGATIVE_Y",
+) -> object:
+    """
+    Attach a LOCKED_TRACK constraint to a Flat-3D extruded arrow so its pointing shaft stays
+    100% locked along its true 3D force vector while its broad flat face continuously rotates
+    around the shaft to face the moving camera (never turning edge-on or skewed during orbits).
+    """
+    for c in list(arrow_obj.constraints):
+        if c.type == "LOCKED_TRACK" and c.name == "VE_FlatArrow_CamFace":
+            arrow_obj.constraints.remove(c)
+    con = arrow_obj.constraints.new(type="LOCKED_TRACK")
+    con.name = "VE_FlatArrow_CamFace"
+    con.target = cam_obj
+    con.track_axis = f"TRACK_{face_axis}"
+    con.lock_axis = f"LOCK_{shaft_axis}"
+    return con
+
+
+def setup_real_nishita_sky_backdrop(
+    scene,
+    *,
+    sun_elevation_deg: float = 26.0,
+    sun_rotation_deg: float = 40.0,
+    air_density: float = 1.15,
+    dust_density: float = 1.0,
+    cloud_opacity: float = 0.42,
+    sky_strength: float = 0.045,
+    camera_only: bool = True,
+) -> None:
+    """
+    Replace flat fog or synthetic 3-stop gradients with a real physical Blender 5.3 Nishita Sky
+    blended with soft procedural wispy clouds. When `camera_only=True`, routes via Light Path
+    `Is Camera Ray` so existing studio/sun lighting stays untouched while the camera sees a
+    photorealistic sunlit sky with natural clouds.
+    """
+    import math
+
+    world = scene.world
+    if world is None:
+        world = bpy.data.worlds.new("World")
+        scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nodes = nt.nodes
+    links = nt.links
+
+    wout = next((n for n in nodes if n.type == "OUTPUT_WORLD"), None)
+    if wout is None:
+        wout = nodes.new("ShaderNodeOutputMaterial") if False else nodes.new("ShaderNodeOutputWorld")
+
+    # Preserve existing lighting shader (first Background node not named VE_RealSky_BG)
+    old_bg = next((n for n in nodes if n.type == "BACKGROUND" and n.name != "VE_RealSky_BG"), None)
+    if old_bg is None:
+        old_bg = nodes.new("ShaderNodeBackground")
+        old_bg.inputs["Color"].default_value = (0.85, 0.90, 0.96, 1.0)
+        old_bg.inputs["Strength"].default_value = 0.8
+
+    # Remove previous VE_RealSky nodes if re-running
+    for n in list(nodes):
+        if n.name.startswith("VE_RealSky_"):
+            nodes.remove(n)
+
+    def _add(bl_id, name):
+        n = nodes.new(bl_id)
+        n.name = f"VE_RealSky_{name}"
+        return n
+
+    sky_tex = _add("ShaderNodeTexSky", "Nishita")
+    sky_enums = [it.identifier for it in sky_tex.bl_rna.properties["sky_type"].enum_items]
+    for _pref in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING", "HOSEK_WILKIE"):
+        if _pref in sky_enums:
+            sky_tex.sky_type = _pref
+            break
+    sky_tex.sun_disc = False
+    sky_tex.sun_elevation = math.radians(sun_elevation_deg)
+    sky_tex.sun_rotation = math.radians(sun_rotation_deg)
+    if hasattr(sky_tex, "air_density"):
+        sky_tex.air_density = air_density
+    if hasattr(sky_tex, "dust_density"):
+        sky_tex.dust_density = dust_density
+    elif hasattr(sky_tex, "aerosol_density"):
+        sky_tex.aerosol_density = dust_density
+    if hasattr(sky_tex, "ozone_density"):
+        sky_tex.ozone_density = 1.4
+
+    # Procedural wispy clouds projected onto upper sky hemisphere
+    tc = _add("ShaderNodeTexCoord", "TexCoord")
+    mapping = _add("ShaderNodeMapping", "CloudMap")
+    mapping.inputs["Scale"].default_value = (1.6, 1.6, 6.5)
+
+    noise = _add("ShaderNodeTexNoise", "CloudNoise")
+    noise.inputs["Scale"].default_value = 3.2
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.58
+
+    ramp = _add("ShaderNodeValToRGB", "CloudRamp")
+    ramp.color_ramp.elements[0].position = 0.48
+    ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+    ramp.color_ramp.elements[1].position = 0.78
+    ramp.color_ramp.elements[1].color = (cloud_opacity, cloud_opacity, cloud_opacity, 1.0)
+
+    # Mask clouds so they only appear above horizon (Z > 0.02)
+    sep = _add("ShaderNodeSeparateXYZ", "SepZ")
+    hmask = _add("ShaderNodeMapRange", "HorizonMask")
+    hmask.clamp = True
+    hmask.inputs["From Min"].default_value = 0.02
+    hmask.inputs["From Max"].default_value = 0.22
+
+    mult = _add("ShaderNodeMath", "CloudMask")
+    mult.operation = "MULTIPLY"
+
+    mix_col = _add("ShaderNodeMix", "SkyCloudMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs["B"].default_value = (9.5, 10.0, 10.8, 1.0)  # sunlit warm-white clouds in linear space
+
+    bg_sky = _add("ShaderNodeBackground", "BG")
+    bg_sky.inputs["Strength"].default_value = sky_strength
+
+    links.new(tc.outputs["Generated"], mapping.inputs["Vector"])
+    links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+    links.new(sep.outputs["Z"], hmask.inputs["Value"])
+    links.new(ramp.outputs["Color"], mult.inputs[0])
+    links.new(hmask.outputs["Result"], mult.inputs[1])
+    links.new(mult.outputs["Value"], mix_col.inputs["Factor"])
+    links.new(sky_tex.outputs["Color"], mix_col.inputs["A"])
+    links.new(mix_col.outputs["Result"], bg_sky.inputs["Color"])
+
+    if camera_only:
+        lp = _add("ShaderNodeLightPath", "LightPath")
+        mix_sh = _add("ShaderNodeMixShader", "CamMix")
+        links.new(lp.outputs["Is Camera Ray"], mix_sh.inputs["Fac"])
+        links.new(old_bg.outputs["Background"], mix_sh.inputs[1])
+        links.new(bg_sky.outputs["Background"], mix_sh.inputs[2])
+        links.new(mix_sh.outputs["Shader"], wout.inputs["Surface"])
+    else:
+        links.new(bg_sky.outputs["Background"], wout.inputs["Surface"])
