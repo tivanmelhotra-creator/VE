@@ -1,12 +1,12 @@
 ---
 name: 3d-lookdev-ruleset
-description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.2.0) for ANY subject in Blender 5.x, Three.js, and WebGL. Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
+description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.2.1) for ANY subject in Blender 5.x, Three.js, and WebGL. Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
 ---
 # Universal Non-Generative 3D Modeling, Lookdev, Rigging & Cinema Ruleset
-**Skill Version:** `2.2.0`
+**Skill Version:** `2.2.1`
 
 ## Pre-Flight 1: Bidirectional SemVer Sync (`VE/user_skills/manifest.json`)
-When working with the `VE` repository, compare this version (`2.2.0`) against `VE/user_skills/manifest.json`:
+When working with the `VE` repository, compare this version (`2.2.1`) against `VE/user_skills/manifest.json`:
 - If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/3d-lookdev-ruleset/SKILL.md`.
 - If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
 - If equal: proceed directly.
@@ -61,6 +61,7 @@ Use `VE/sdk/mograph/blender/blender53_pro_kit.py` standards in every Blender 5.3
      - **Step 1:** `[1] Preview` (fast `BLENDER_WORKBENCH` Studio/Material preview at `540p`, no Cycles/Eevee prompt) vs `[2] Final`.
      - **Step 2 (if Final):** `[1] Cycles` (GPU OptiX/CUDA + OIDN) vs `[2] Eevee` (`BLENDER_EEVEE_NEXT` / `BLENDER_EEVEE`).
      - **Step 3 (if Final):** `[1] 720p`, `[2] 1080p`, or `[3] Custom` (Width × Height).
+     - **2-Pass GPU Optimization (MANDATORY):** Never stall the GPU by rendering 3D Scene + VSE HUD overlays + H.264 encode frame-by-frame in one loop. **Pass 1:** Render the pure 3D `Scene` to an image sequence with `scene.render.use_persistent_data = True` so geometry/textures stay resident in VRAM (keeping GPU utilization at 85–99%). **Pass 2:** Fast decoupled VSE/FFmpeg pass compositing HUD overlays + narration audio into the final H.264/AAC MP4 (using hardware NVENC when available).
 
 ## 5. MANDATORY Layer-by-Layer Audit + PERMANENT BLOCKING Blind 6-Zone Critic & Safety Gate
 

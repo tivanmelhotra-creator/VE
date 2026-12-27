@@ -1,12 +1,12 @@
 ---
 name: arch-3d-lookdev-pipeline
-description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.2.0) for Blender 5.x and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, versioned SemVer sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
+description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.2.1) for Blender 5.x and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, versioned SemVer sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
 ---
 # Arch 3D Lookdev & Production Pipeline (Broadcast Edition — Unrestricted Non-Generative Blender 5.x)
-**Skill Version:** `2.2.0`
+**Skill Version:** `2.2.1`
 
 ## Pre-Flight 1: Bidirectional Version Sync (`VE/user_skills/manifest.json`)
-When working with the `VE` repository, compare this version (`2.2.0`) against `VE/user_skills/manifest.json`:
+When working with the `VE` repository, compare this version (`2.2.1`) against `VE/user_skills/manifest.json`:
 - If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/arch-3d-lookdev-pipeline/SKILL.md`.
 - If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
 - If equal: proceed directly.
@@ -56,3 +56,4 @@ Turn an architectural or structural narration, script, or client brief into a **
      - **Step 1:** `[1] Preview` (fast `BLENDER_WORKBENCH` Studio/Material preview at `540p`, no Cycles/Eevee prompt) vs `[2] Final`.
      - **Step 2 (if Final):** `[1] Cycles` (GPU OptiX/CUDA + OIDN) vs `[2] Eevee` (`BLENDER_EEVEE_NEXT` / `BLENDER_EEVEE`).
      - **Step 3 (if Final):** `[1] 720p`, `[2] 1080p`, or `[3] Custom` (Width × Height).
+     - **2-Pass GPU Optimization (MANDATORY):** Never stall the GPU by rendering 3D Scene + VSE HUD overlays + H.264 encode frame-by-frame in one loop. **Pass 1:** Render the pure 3D `Scene` to an image sequence with `scene.render.use_persistent_data = True` so geometry/textures stay resident in VRAM (keeping GPU utilization at 85–99%). **Pass 2:** Fast decoupled VSE/FFmpeg pass compositing HUD overlays + narration audio into the final H.264/AAC MP4 (using hardware NVENC when available).
