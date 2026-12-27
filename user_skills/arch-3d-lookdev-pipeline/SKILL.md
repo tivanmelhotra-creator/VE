@@ -1,12 +1,12 @@
 ---
 name: arch-3d-lookdev-pipeline
-description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.3.1) for Blender 5.x and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, versioned SemVer sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
+description: Broadcast-grade non-generative architectural & structural 3D explainer pipeline (v2.4.0) for Blender 5.x and Three.js (including Persian requests like ویدیو سه بعدی معماری، پروژه معماری با three.js یا بلندر، ساخت رفرنس تصویری معماری، ساخت انیمیشن سازه). Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), Pre-Flight Gates, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Dual-Track Modeling, Gorani urban context, Permanent Blocking Blind 6-Zone Critic + Safety Auditor loop until PASS, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, versioned SemVer sync with VE/user_skills/, and plain-language (پیشنهادی)/(Recommended) options.
 ---
 # Arch 3D Lookdev & Production Pipeline (Broadcast Edition — Unrestricted Non-Generative Blender 5.x)
-**Skill Version:** `2.3.1`
+**Skill Version:** `2.4.0`
 
 ## Pre-Flight 1: Bidirectional Version Sync (`VE/user_skills/manifest.json`)
-When working with the `VE` repository, compare this version (`2.3.1`) against `VE/user_skills/manifest.json`:
+When working with the `VE` repository, compare this version (`2.4.0`) against `VE/user_skills/manifest.json`:
 - If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/arch-3d-lookdev-pipeline/SKILL.md`.
 - If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
 - If equal: proceed directly.
@@ -65,7 +65,7 @@ Before delivering any animated `.blend` or video, spawn or execute a dedicated *
 2. **Visual Motion Clip Gate:** Render a rapid 5–6 second motion preview MP4 covering every animated beat and inspect it via `view_file` to confirm smooth, jitter-free, non-reversing motion and zero clipping.
 3. **Blocking Rule:** Any detected collision, arrow overlap, or animation snap is an automatic `FAIL` — fix geometry/clearance/keyframes and re-run until `PASS`.
 
-## Cinematic Camera, Real Sky, VSE Single-Tonemap & Dynamic Camera-Facing Arrows (v2.3.1)
+## Cinematic Camera, Real Sky, VSE Single-Tonemap & Dynamic Camera-Facing Arrows (v2.4.0)
 1. **Shot-Sheet Choreography (Before Keyframing):** Define `Claim / Moving Part / Fixed Datum Reference / Focal Target` per shot. Reveal the hero subject on Frame 1, use `BEZIER` with `AUTO_CLAMPED` handles, and add subtle fixed datum reference lines (`FX_Datum`) whenever demonstrating relative structural motion.
 2. **Zero Double Tone-Mapping in VSE:** Always enforce `Master_Edit.view_settings.view_transform = 'Standard'` (`enforce_vse_single_tonemap`) so an already AgX/Filmic tone-mapped 3D scene is never washed out into foggy low contrast.
 3. **3D-to-2D Camera-Projected HUD:** Project HUD leader dots/lines per frame using `world_to_camera_view` and scale all overlays by `width / 1080` so cards stay anchored to moving 3D parts and never clip at 720p or 1080p.
@@ -73,5 +73,12 @@ Before delivering any animated `.blend` or video, spawn or execute a dedicated *
 5. **Dynamic Camera-Facing Flat-3D Arrows (`LOCKED_TRACK`):** Attach `apply_camera_facing_flat_arrow` (`LOCK_X` along force shaft, `TRACK_NEGATIVE_Y` toward camera) to every Flat-3D arrow so broad faces stay 100% camera-facing throughout camera orbits without skewing or turning edge-on.
 
 
-## v2.3.1 Mandatory 8-Angle Holistic Material/Glass/Contrast Regression Audit
+## v2.4.0 Mandatory 8-Angle Holistic Material/Glass/Contrast Regression Audit
 - Never approve from 1–2 front shots or develop tunnel vision on a single fix. Always inspect an 8-angle contact sheet via `view_file` checking: (1) window & railing glass sky Fresnel readability in Cycles & EEVEE, (2) AgX S-curve color contrast & directional sun-to-sky shadow ratio, (3) pool/water vibrancy, (4) 360° real HDRI/sky & horizon continuity (`clip_end >= 15000m`), (5) flush ground/plinth contact, (6) Gorani/OSM urban context with architectural facade detail & zero sightline blocks, (7) zero BVH mesh/arrow collisions, and (8) `.blend` saved with 3D `Scene` active.
+
+## v2.4.0 Permanent Lookdev & Adversarial Regression Standards
+1. **Smart Sourcing Matrix:** Prefer real photographed 32-bit CC0 Poly Haven Pure Sky HDRIs and verified CC0 PBR/botanical libraries over stitched fake skies or crude procedural props. **STRICTLY FORBIDDEN:** toy faceted icosphere trees, flat untextured green grass polygons, or cheap repeating-grid city boxes.
+2. **Mandatory Ground Datum:** Always include a grounded, textured architectural floor/plaza extending to the horizon (`clip_end >= 15000m`) flush under the hero plinth — never expose an empty void/blue lower sky hemisphere.
+3. **Continuous Spatial Eyes:** Capture screenshots at every meaningful edit + 5–6s motion preview MP4 clips for animations + mandatory 8-angle Holistic Audit sheet before delivery.
+4. **Dedicated Adversarial Cross-Effect & Eye-Comfort Critic:** Whenever ANY parameter changes, relentlessly audit ALL coupled properties for side effects (vanishing glass, washed-out shadows, suffocating low contrast, unnatural context props, sky seams, buried plinths) and push until lighting, contrast, glass, sky, and ground feel crisp, breathable, and comfortable to the human eye.
+5. **Viewport Parity:** Save `.blend` with 3D `Scene` active, Camera view ready, and `VIEW_3D` `use_scene_world = True` / `use_scene_lights = True` so real sky & sun appear immediately even in Material Preview mode.
