@@ -32,3 +32,10 @@ Always-at-hand index of verified external Blender 5.3+ skills and Python librari
   - Always call `bpy.ops.object.transform_apply(scale=True)` immediately inside object-creation loops.
   - Derive spanning dimensions from verified world bounds (`verify_world_bounds`) and check joint contact (`verify_joint_contact`).
   - Prefer `Bevel` modifier over `Subsurf` on structural parts (or overshoot by 10–15% if `Subsurf` shrinkage applies).
+## 4. Verified Commercial Urban Asset Library Sources (`VE_Urban_Asset_Library` — v2.5.0)
+Full 6-repository audit, license manifest, and attributions live in `docs/urban_asset_library/`.
+- **Buildings & GeoNodes:** `achrefelouafi/ProceduralBuildingsThreeJS` (MIT + CC0: `FrenchBuilding.blend`, `NYC_CornerBuilding.blend`, `CN_ApartmentBuilding.blend`, `kit.glb`) and `Prithvi-Web/cinematic-city-blender` (MIT Python procedural modules: `tower.py`, `kit_roof.py`, `signs.py`).
+- **Vehicles (Commercial CC BY 4.0 — Meshopt Decompression Required):** `billpwchan/neon-zenith` (HK Bus, Taxi, Minibus, Van, Sedan, SUV + storefront kits) and `pedrosoandre/carros` (530 real cars including Audi A3/Q3/A6). Decompress `EXT_meshopt_compression` via Node `@gltf-transform/core@3.10.1` + `meshoptimizer@0.20.0` before `bpy.ops.import_scene.gltf()`.
+- **Pedestrians (MakeHuman CC0 1.0):** `vladi21k/3DSceneRenderer` (`assets/humans_mh/cast.json` + `cast.bin.gz`, 49 multi-LOD characters; decode `LOD 1` ~4–6k tris with soles grounded at `Z=0`).
+- **Street Props & Stalls:** `highsierralabs/Cyberpunk_alleyway_market` (MIT `Mercury Lane.blend` — exclude third-party audio) + Poly Haven CC0 trees/benches/lamps.
+- **Strict Exclusions:** `SpatiaOS/Wudaokou` (`GPL-3.0` code copyleft + `mint.gg` AI-generated vehicles violate Zero-Generative-3D rule) and `Mercury Lane` third-party audio.
