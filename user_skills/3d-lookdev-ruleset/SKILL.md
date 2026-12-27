@@ -1,12 +1,12 @@
 ---
 name: 3d-lookdev-ruleset
-description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.3.0) for ANY subject in Blender 5.x, Three.js, and WebGL. Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
+description: Universal non-generative 3D modeling, lookdev, rigging, and cinematic animation ruleset (v2.3.1) for ANY subject in Blender 5.x, Three.js, and WebGL. Enforces Pre-Flight latest Blender 5.x (bpy via uv + Python 3.13) check, Blender 5.3 Pro Kit (Light Linking rim accent, BSDF Dispersion/Thin Wall/Anisotropic, native Bloom Compositor, parametric SDF Cutaway with Threshold=0, bmesh directional beams, multi-frame NDC safe-area camera framing & asset QA), zero generative 3D meshes, Dual-Track Modeling, Active Image-Gen & Editing Exploitation, Mandatory Math-Coordinate Spatial Blueprint (.md), sub-1s rapid viewport stills + 5s motion preview MP4 clip audits, Mandatory Zero-Interpenetration / No-Clipping Rule, Tactile Flat-3D Architectural Arrows, Mandatory Layer-by-Layer Audit, Gorani urban context, self-contained packed .blend + interactive Preview/Final/Resolution RUN_RENDER.bat delivery, bidirectional SemVer sync with VE/user_skills/, and blocking Blind 6-Zone Critic + Safety Auditor loop until PASS. Use for any 3D modeling, rigging, or lookdev task (ساخت صحنه سه بعدی، لوک‌دو، ریگ‌بندی و انیمیت).
 ---
 # Universal Non-Generative 3D Modeling, Lookdev, Rigging & Cinema Ruleset
-**Skill Version:** `2.3.0`
+**Skill Version:** `2.3.1`
 
 ## Pre-Flight 1: Bidirectional SemVer Sync (`VE/user_skills/manifest.json`)
-When working with the `VE` repository, compare this version (`2.3.0`) against `VE/user_skills/manifest.json`:
+When working with the `VE` repository, compare this version (`2.3.1`) against `VE/user_skills/manifest.json`:
 - If `repo_version > installed_version`: sync the newer rules from `VE/user_skills/3d-lookdev-ruleset/SKILL.md`.
 - If `installed_version > repo_version`: keep the newer installed rules (never downgrade) and sync them back to `VE/user_skills/` when updating the repository.
 - If equal: proceed directly.
@@ -76,9 +76,13 @@ Before delivering any animated `.blend` or video, spawn or execute a dedicated *
 2. **Visual Motion Clip Gate:** Render a rapid 5–6 second motion preview MP4 covering every animated beat and inspect it via `view_file` to confirm smooth, jitter-free, non-reversing motion and zero clipping.
 3. **Blocking Rule:** Any detected collision, arrow overlap, or animation snap is an automatic `FAIL` — fix geometry/clearance/keyframes and re-run until `PASS`.
 
-## Cinematic Camera, Real Sky, VSE Single-Tonemap & Dynamic Camera-Facing Arrows (v2.3.0)
+## Cinematic Camera, Real Sky, VSE Single-Tonemap & Dynamic Camera-Facing Arrows (v2.3.1)
 1. **Shot-Sheet Choreography (Before Keyframing):** Define `Claim / Moving Part / Fixed Datum Reference / Focal Target` per shot. Reveal the hero subject on Frame 1, use `BEZIER` with `AUTO_CLAMPED` handles, and add subtle fixed datum reference lines (`FX_Datum`) whenever demonstrating relative structural motion.
 2. **Zero Double Tone-Mapping in VSE:** Always enforce `Master_Edit.view_settings.view_transform = 'Standard'` (`enforce_vse_single_tonemap`) so an already AgX/Filmic tone-mapped 3D scene is never washed out into foggy low contrast.
 3. **3D-to-2D Camera-Projected HUD:** Project HUD leader dots/lines per frame using `world_to_camera_view` and scale all overlays by `width / 1080` so cards stay anchored to moving 3D parts and never clip at 720p or 1080p.
 4. **Real Physical Sky Backdrop:** Use Blender 5.3's physical `ShaderNodeTexSky` (`MULTIPLE_SCATTERING` / `NISHITA`, calibrated strength ~`0.045`) + soft procedural clouds (`setup_real_nishita_sky_backdrop`) instead of flat gray fog or synthetic 3-stop gradients.
 5. **Dynamic Camera-Facing Flat-3D Arrows (`LOCKED_TRACK`):** Attach `apply_camera_facing_flat_arrow` (`LOCK_X` along force shaft, `TRACK_NEGATIVE_Y` toward camera) to every Flat-3D arrow so broad faces stay 100% camera-facing throughout camera orbits without skewing or turning edge-on.
+
+
+## v2.3.1 Mandatory 8-Angle Holistic Material/Glass/Contrast Regression Audit
+- Never approve from 1–2 front shots or develop tunnel vision on a single fix. Always inspect an 8-angle contact sheet via `view_file` checking: (1) window & railing glass sky Fresnel readability in Cycles & EEVEE, (2) AgX S-curve color contrast & directional sun-to-sky shadow ratio, (3) pool/water vibrancy, (4) 360° real HDRI/sky & horizon continuity (`clip_end >= 15000m`), (5) flush ground/plinth contact, (6) Gorani/OSM urban context with architectural facade detail & zero sightline blocks, (7) zero BVH mesh/arrow collisions, and (8) `.blend` saved with 3D `Scene` active.

@@ -3,11 +3,11 @@
   "sync_policy": "bidirectional_semver_never_downgrade",
   "skills": {
     "3d-lookdev-ruleset": {
-      "version": "2.3.0",
+      "version": "2.3.1",
       "path": "user_skills/3d-lookdev-ruleset/SKILL.md"
     },
     "arch-3d-lookdev-pipeline": {
-      "version": "2.3.0",
+      "version": "2.3.1",
       "path": "user_skills/arch-3d-lookdev-pipeline/SKILL.md"
     }
   },
