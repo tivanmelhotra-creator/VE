@@ -365,3 +365,154 @@ def audit_asset_qa(objs: Iterable) -> Dict[str, object]:
         "missing_materials": missing_materials,
         "unpacked_or_missing_images": unpacked_or_missing_images,
     }
+
+
+def audit_animation_collisions_and_smoothness(
+    scene,
+    target_objs: Iterable,
+    frames: Sequence[int],
+    *,
+    penetration_eps: float = 0.005,
+    ignore_pairs: Optional[Sequence[Tuple[str, str]]] = None,
+    clearance_objs: Optional[Iterable] = None,
+    min_clearance: float = 0.05,
+    jerk_ratio_threshold: float = 6.0,
+    min_motion_eps: float = 0.01,
+) -> Dict[str, object]:
+    """
+    Deterministic multi-frame Motion & Collision Auditor (Blender 5.3+):
+      1. Exact 3D mesh-to-mesh interpenetration check via AABB broad-phase + world-space BVHTree
+         across all sampled frames (catching solid-into-solid clipping like concrete slabs sliding
+         into tower walls during wind sway). Flush contact (gap >= -penetration_eps) is allowed.
+      2. Pairwise clearance check on `clearance_objs` (e.g., Flat-3D arrows, rings, dimension bars)
+         ensuring arrows never intersect or crowd each other or solid structures closer than `min_clearance`.
+      3. Animation smoothness check detecting sudden unintended velocity/jerk spikes on moving meshes.
+    Restores `scene.frame_current` on exit.
+    """
+    import bpy
+    import bmesh
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    orig_frame = scene.frame_current
+    targets = [o for o in target_objs if getattr(o, "type", None) == "MESH"]
+    clearance_set = {o.name for o in (clearance_objs or []) if getattr(o, "type", None) == "MESH"}
+    ignored = {tuple(sorted((a, b))) for a, b in (ignore_pairs or [])}
+
+    collisions: List[Dict[str, object]] = []
+    clearance_violations: List[Dict[str, object]] = []
+    smoothness_issues: List[Dict[str, object]] = []
+    pos_history: Dict[str, List[Tuple[int, Vector]]] = {o.name: [] for o in targets}
+
+    def _world_aabb(obj) -> Tuple[Vector, Vector]:
+        pts = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        return mn, mx
+
+    def _aabb_penetration(mn_a, mx_a, mn_b, mx_b) -> float:
+        ox = min(mx_a.x, mx_b.x) - max(mn_a.x, mn_b.x)
+        oy = min(mx_a.y, mx_b.y) - max(mn_a.y, mn_b.y)
+        oz = min(mx_a.z, mx_b.z) - max(mn_a.z, mn_b.z)
+        return min(ox, oy, oz)
+
+    def _aabb_gap(mn_a, mx_a, mn_b, mx_b) -> float:
+        dx = max(0.0, max(mn_a.x - mx_b.x, mn_b.x - mx_a.x))
+        dy = max(0.0, max(mn_a.y - mx_b.y, mn_b.y - mx_a.y))
+        dz = max(0.0, max(mn_a.z - mx_b.z, mn_b.z - mx_a.z))
+        return (dx * dx + dy * dy + dz * dz) ** 0.5
+
+    def _build_world_bvh(obj, depsgraph):
+        eval_obj = obj.evaluated_get(depsgraph)
+        mesh = eval_obj.to_mesh()
+        bm = bmesh.new()
+        try:
+            bm.from_mesh(mesh)
+            bmesh.ops.transform(bm, matrix=eval_obj.matrix_world, verts=bm.verts)
+            bmesh.ops.triangulate(bm, faces=bm.faces)
+            bvh = BVHTree.FromBMesh(bm)
+        finally:
+            bm.free()
+            eval_obj.to_mesh_clear()
+        return bvh
+
+    try:
+        for f in frames:
+            scene.frame_set(f)
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            visible = [o for o in targets if not o.hide_render and not o.hide_viewport]
+            aabbs = {}
+            for o in visible:
+                mn, mx = _world_aabb(o)
+                aabbs[o.name] = (mn, mx)
+                pos_history[o.name].append((f, (mn + mx) * 0.5))
+
+            bvh_cache: Dict[str, object] = {}
+            n = len(visible)
+            for i in range(n):
+                oa = visible[i]
+                mn_a, mx_a = aabbs[oa.name]
+                for j in range(i + 1, n):
+                    ob = visible[j]
+                    pair_key = tuple(sorted((oa.name, ob.name)))
+                    if pair_key in ignored:
+                        continue
+                    mn_b, mx_b = aabbs[ob.name]
+                    pen = _aabb_penetration(mn_a, mx_a, mn_b, mx_b)
+
+                    if pen > penetration_eps:
+                        if oa.name not in bvh_cache:
+                            bvh_cache[oa.name] = _build_world_bvh(oa, depsgraph)
+                        if ob.name not in bvh_cache:
+                            bvh_cache[ob.name] = _build_world_bvh(ob, depsgraph)
+                        overlap = bvh_cache[oa.name].overlap(bvh_cache[ob.name])
+                        if overlap:
+                            collisions.append({
+                                "frame": f,
+                                "obj_a": oa.name,
+                                "obj_b": ob.name,
+                                "overlap_tris": len(overlap),
+                                "aabb_penetration_m": round(pen, 4),
+                            })
+                            continue
+
+                    if clearance_set and (oa.name in clearance_set or ob.name in clearance_set):
+                        gap = _aabb_gap(mn_a, mx_a, mn_b, mx_b)
+                        if gap < min_clearance:
+                            clearance_violations.append({
+                                "frame": f,
+                                "obj_a": oa.name,
+                                "obj_b": ob.name,
+                                "gap_m": round(gap, 4),
+                                "required_gap_m": round(min_clearance, 4),
+                            })
+
+        for name, hist in pos_history.items():
+            if len(hist) < 3:
+                continue
+            deltas = [(hist[k][0], (hist[k][1] - hist[k - 1][1]).length) for k in range(1, len(hist))]
+            for k in range(1, len(deltas)):
+                f_cur, d_cur = deltas[k]
+                _, d_prev = deltas[k - 1]
+                if d_prev >= min_motion_eps and d_cur > d_prev * jerk_ratio_threshold:
+                    smoothness_issues.append({
+                        "frame": f_cur,
+                        "object": name,
+                        "delta_m": round(d_cur, 4),
+                        "prev_delta_m": round(d_prev, 4),
+                        "reason": "sudden_velocity_spike",
+                    })
+    finally:
+        scene.frame_set(orig_frame)
+
+    ok = not (collisions or clearance_violations or smoothness_issues)
+    return {
+        "pass": ok,
+        "frames_checked": len(frames),
+        "collision_count": len(collisions),
+        "collisions": collisions[:25],
+        "clearance_violation_count": len(clearance_violations),
+        "clearance_violations": clearance_violations[:25],
+        "smoothness_issue_count": len(smoothness_issues),
+        "smoothness_issues": smoothness_issues[:25],
+    }
